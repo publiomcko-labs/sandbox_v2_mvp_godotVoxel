@@ -1,12 +1,13 @@
 extends SceneTree
 # Isolated visual lab: actual Scout, implicit DOM and serial overflow.
-# No production publication, fixed fixture or automatic camera path.
+# No production publication. Synthetic terrain/automation require explicit opt-in.
 const BACKEND := preload("res://scripts/scout_native_backend.gd")
 const JOB := preload("res://scripts/hydraulics/hybrid_scout_job.gd")
 const RIM := preload("res://scripts/hydraulics/hydraulic_lab_rim.gd")
 const REQUEST := preload("res://scripts/hydraulics/hydraulic_procedural_request.gd")
 const IMPLICIT_VIEW := preload("res://scripts/hydraulics/hydraulic_implicit_view.gd")
 const OVERFLOW := preload("res://scripts/hydraulics/hydraulic_overflow_launch.gd")
+const FIXTURE := preload("res://scripts/hydraulics/hydraulic_network_fixture.gd")
 const MERGE := preload("res://scripts/hydraulics/hydraulic_merge_nomination.gd")
 var runtime: Node
 var original_camera: Camera3D
@@ -83,6 +84,18 @@ var _implicit_view: Node3D
 var _implicit_cursor:=0
 var _implicit_mode:=false
 var _network:=false
+var _fixture:=false
+var _fixture_auto:=false
+var _fixture_ids: Array[int]=[]
+var _fixture_started:=0
+var _fixture_generation:=0
+var _fixture_stable:=0
+var _fixture_next:=0
+var _fixture_camera:=false
+var _fixture_result:=false
+var _fixture_split:=false
+var _fixture_join:=false
+var _fixture_reused:=false
 var _network_from:=0
 var _network_index:=0
 var _network_inventory: Array=[]
@@ -134,6 +147,8 @@ func _initialize() -> void:
 func _start() -> void:
     _implicit_mode=OS.get_environment("HYD_LAB_BASIN_PRODUCER")=="implicit"
     _network=_implicit_mode and OS.get_environment("HYD_LAB_NETWORK")=="1"
+    _fixture=_network and OS.get_environment("HYD_LAB_NETWORK_FIXTURE")=="1"
+    _fixture_auto=_fixture and OS.get_environment("HYD_LAB_NETWORK_AUTORUN")=="1"
     var base:=ProjectSettings.globalize_path("user://hyd_scout_lab_"+str(Time.get_ticks_usec()))
     var mod:=base.path_join("mods/preview")
     if DirAccess.make_dir_recursive_absolute(mod.path_join("content"))!=OK:
@@ -173,7 +188,13 @@ func _start() -> void:
     root.close_requested.connect(_session_summary)
     process_frame.connect(_on_frame)
     Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
-    print("HYD_LAB WORLD_NORMAL PASS seed=",OS.get_environment("V3_WORLD_SEED")," fixture=",OS.get_environment("HYD_SCOUT_V7_FIXTURE")," world=",base)
+    if _fixture:
+        _dose_l=5000
+        _implicit_speed=10
+        _fixture_started=Time.get_ticks_msec()
+        print("HYD_LAB WORLD_SYNTHETIC PASS fixture=DIAMOND world=",base," auto=",_fixture_auto)
+    else:
+        print("HYD_LAB WORLD_NORMAL PASS seed=",OS.get_environment("V3_WORLD_SEED")," fixture=",OS.get_environment("HYD_SCOUT_V7_FIXTURE")," world=",base)
     print("HYD_LAB BASIN_PRODUCER ","IMPLICIT_SDF_AFFINE" if _implicit_mode else "LEGACY_EXPLICIT")
     if _network:
         print("HYD_LAB NETWORK_MODE PROVISIONAL")
@@ -412,6 +433,7 @@ func _clear_visuals() -> void:
         for mark: MeshInstance3D in marks:
             if is_instance_valid(mark) and not mark.is_queued_for_deletion():
                 mark.queue_free()
+    _fixture_ids.clear()
     _network_inventory.clear()
     _network_used.clear()
     _network_markers.clear()
@@ -450,10 +472,22 @@ func _clear_visuals() -> void:
 
 func _start_inspection() -> void:
     _launch_transform=original_camera.global_transform
+    if _fixture:
+        _launch_transform=Transform3D(Basis.looking_at(Vector3(0.035,-1.0,0.02),Vector3.FORWARD),Vector3(0,17,-8))
+        _fixture_started=Time.get_ticks_msec()
+        _fixture_result=false
+        _fixture_split=false
+        _fixture_join=false
+        _fixture_reused=false
+        _fixture_camera=false
+        _fixture_ids.clear()
     _lock_player()
     inspection=Camera3D.new()
     root.add_child(inspection)
     inspection.global_transform=_launch_transform
+    if _fixture:
+        inspection.position=Vector3(0,47,38)
+        inspection.look_at(Vector3(0,8,1))
     inspection.fov=original_camera.fov
     inspection.near=original_camera.near
     inspection.far=original_camera.far
@@ -515,7 +549,7 @@ func _start_inspection() -> void:
     _show_cubes=true
     _stable_generation=0
     _stable_since=Time.get_ticks_msec()
-    _deadline=_stable_since+10000
+    _deadline=_stable_since+(60000 if _fixture else 10000)
     _last_steps=-1
     _last_draw=0
     _last_phase=""
@@ -635,6 +669,8 @@ func _retire() -> void:
     runtime.hydraulic_preview_cancel()
     _clear_visuals()
     _mode="DRENAR"
+    if _fixture:
+        _fixture_auto=false
     _show("Cancelando e drenando; camera continua livre.")
 
 func _inconclusive(reason: String, hide: bool=false) -> void:
@@ -647,6 +683,9 @@ func _inconclusive(reason: String, hide: bool=false) -> void:
     _mode="INCONCLUSIVO"
     _show(reason+" | F10 volta a exploracao")
     print("HYD_LAB INCONCLUSIVE scenario=",_scenario," reason=",reason)
+    if _fixture and not _fixture_result:
+        _fixture_result=true
+        print("HYD_LAB NETWORK_SYNTHETIC INCONCLUSIVE scenario=",_scenario," reason=",reason)
 
 func _epoch_current() -> bool:
     return _launch_generation>0 and runtime.geo7_observation_generation()==_launch_generation and runtime.geometry_query.revision==_launch_revision
@@ -658,6 +697,8 @@ func _on_frame() -> void:
     var delta:=minf(float(now-_last_frame)/1000.0,0.05) if _last_frame>0 else 0.0
     _last_frame=now
     _free_camera(delta)
+    if _fixture:
+        _fixture_drive(now)
     var camera_changed:=false
     if is_instance_valid(inspection):
         camera_changed=not inspection.global_transform.is_equal_approx(_previous_camera)
@@ -1004,6 +1045,13 @@ func _implicit_fill_ready() -> void:
     # A tiny basin can finish between drawn frames. Keep the functional
     # cascade available, but require actual live observation for its PASS.
     print("HYD_LAB IMPLICIT_BASIN_VIEW scenario=",_scenario," basin=",_implicit_views.size()+1," motion=",_motion_observed," live_shell=",_dom_progress)
+    var fixture_id: int=-1
+    if _fixture:
+        fixture_id=_fixture_identity(_implicit_current_model)
+        var expected: int=FIXTURE.outlet_target(_fixture_ids[_network_from],_implicit_mouth.position) if _implicit_receiver else 0
+        if fixture_id!=expected or fixture_id<0 or fixture_id in _fixture_ids:
+            _inconclusive("Fixture: receptor observado nao corresponde ao ramal esperado")
+            return
     if not _implicit_receiver:
         _implicit_source_ready=true
         _implicit_flow=ClassDB.instantiate("HydraulicLinkPreview") as RefCounted
@@ -1053,6 +1101,9 @@ func _implicit_fill_ready() -> void:
     _implicit_mouths.append(_implicit_current_mouth.duplicate(true))
     _implicit_mouth=_implicit_current_mouth
     _implicit_pause_seen=false
+    if _fixture:
+        _fixture_ids.append(fixture_id)
+        print("HYD_LAB SYNTHETIC_BASIN ",FIXTURE.NAMES[fixture_id]," index=",_implicit_models.size()," capacity_ml=",_implicit_final_capacity)
     if _network:
         _network_store()
         if _implicit_receiver and _network_select(false):
@@ -1092,6 +1143,10 @@ func _network_select(cycle: bool) -> bool:
             continue
         for m in range(_network_inventory[b].size()):
             if not _network_used[b][m]:
+                if _fixture:
+                    var target:=FIXTURE.outlet_target(_fixture_ids[b],_network_inventory[b][m].position)
+                    if target<0 or _fixture_edge_exists(state,b,target):
+                        continue
                 choices.append(Vector2i(b,m))
     if choices.is_empty():
         return false
@@ -1131,10 +1186,15 @@ func _network_existing_receiver() -> bool:
         _pause_overflow("Receptor existente ambiguo")
         return true
     var to:=candidates[0]
+    if _fixture and _fixture_ids[to]!=FIXTURE.outlet_target(_fixture_ids[_network_from],_implicit_mouth.position):
+        _pause_overflow("Fixture: receptor existente nao corresponde ao ramal esperado")
+        return true
     if not _implicit_flow.connect_implicit_receiver(_network_from,to,_implicit_route_steps,_implicit_route_length,_dose_l*100,_launch_revision,_launch_generation,_rest):
         _pause_overflow("Retorno de mesma cota, ciclo ou link repetido: exige arbitragem de fusao")
         return true
     _network_used[_network_from][_network_index]=true
+    if _fixture:
+        _fixture_reused=true
     print("HYD_LAB NETWORK_LINK PASS scenario=",_scenario," from=",_network_from+1," to=",to+1," mouth=",_network_index+1," existing=true")
     _implicit_routes.append(_implicit_route)
     var link_node:=MeshInstance3D.new()
@@ -1178,6 +1238,8 @@ func _implicit_fill_hud() -> void:
             note=_overflow_note+" | P tenta novamente; agua preservada."
     elif _mode in ["IMPLICIT_FLUXO","IMPLICIT_FLUXO_PAUSADO","IMPLICIT_DESTINO_CHEIO"]:
         note="Cascata: cada link tem atraso; somente a bacia 1 recebe fonte externa."
+    if _fixture and _fixture_result and _mode=="IMPLICIT_LIMITE":
+        note="Fixture DIAMANTE: 4 bacias, 4 links | teste concluido. Feche para registrar."
     var tail_text: String="Ultima %d: %.1f / %.1f L | nivel %.3f m\n"%[basins.size(),float(tail.stock_ml)/1000.0,float(tail.capacity_ml)/1000.0,float(tail.height_m)] if basins.size()>1 else ""
     _show("%s\nBacia 1: %.1f / %.1f L | nivel %.3f m\n%s%d bacias | %d links | total %.1f L\nTransito %.1f L | pendente %.1f L\nDose %d L/s | tempo %dx | massa %s"%[note,float(source.stock_ml)/1000.0,float(source.capacity_ml)/1000.0,float(source.height_m),tail_text,basins.size(),int(state.link_count),float(state.total_ml)/1000.0,float(state.transit_ml)/1000.0,float(state.pending_ml)/1000.0,_dose_l,_implicit_speed,"conservada" if state.conserved else "INVALIDA"])
 
@@ -1533,6 +1595,8 @@ func _advance_implicit_fill(now: int) -> void:
         if not state.conserved:
             _inconclusive("Conservacao violada",true)
             return
+        if _fixture:
+            _fixture_observe_transit(state)
         if state.full:
             if _network:
                 if _network_select(false):
@@ -1589,6 +1653,8 @@ func _advance_implicit_fill(now: int) -> void:
             branch=branch or int(outgoing[link.from])>=2
         if branch and _camera_moved and _network_has_water():
             print("HYD_LAB NETWORK_FULL PASS scenario=",_scenario," basins=",state.basin_count," links=",state.link_count," total_ml=",state.total_ml," input_ml=",state.input_ml," transit_ml=0 pending_ml=0 conserved=true camera=true no_authority=true")
+    if _fixture and state.full and basins.size()==4 and state.link_count==4:
+        _fixture_verify(state,all_visible)
     if basins.size()==1 and state.full and all_visible and _camera_moved and _implicit_merge_pending_fill and not _implicit_mouth.is_empty() and _no_authority():
         _implicit_merge_pending_fill=false
         print("HYD_LAB IMPLICIT_MERGE_CONTINUED PASS scenario=",_scenario," basins=1 links=0 merge_count=",state.merge_count," source_identity=",state.source_identity," source_group=",state.source_group," total_ml=",state.total_ml," input_ml=",state.input_ml," transit_ml=0 pending_ml=0 conserved=true camera=true no_authority=true")
@@ -2412,3 +2478,97 @@ func _native_surface_focal(camera_before: Transform3D) -> bool:
     ok=ok and drained.get("status")=="IDLE"
     print("HYD LAB NATIVE SURFACE 12.5CM PASS" if ok else "HYD LAB NATIVE SURFACE 12.5CM FAIL: "+str(r))
     return ok
+
+# Lab-only driver. It uses the same F9/P actions, native Scout, measured
+# receiver coverage, mouth inventory and existing graph ledger as manual mode.
+func _fixture_identity(model: RefCounted) -> int:
+    var found: int=-1
+    for id in range(5):
+        if model.water_contains(_launch_revision,_launch_generation,FIXTURE.center(id)):
+            if found!=-1:
+                return -1
+            found=id
+    return found
+
+func _fixture_edge_exists(state: Dictionary,from: int,target: int) -> bool:
+    for link: Dictionary in state.links:
+        if int(link.from)==from and _fixture_ids[int(link.to)]==target:
+            return true
+    return false
+
+func _fixture_observe_transit(state: Dictionary) -> void:
+    var active: Dictionary={}
+    for link: Dictionary in state.links:
+        if int(link.emitted_ml)>int(link.arrived_ml):
+            active[FIXTURE.edge(_fixture_ids[int(link.from)],_fixture_ids[int(link.to)])]=true
+    if not _fixture_split and active.has("A>B") and active.has("A>C"):
+        _fixture_split=true
+        print("HYD_LAB SYNTHETIC_SPLIT PASS tick=",state.tick," A>B A>C simultaneous_transit=true")
+    if not _fixture_join and active.has("B>D") and active.has("C>D"):
+        _fixture_join=true
+        print("HYD_LAB SYNTHETIC_JOIN PASS tick=",state.tick," B>D C>D simultaneous_transit=true")
+
+func _fixture_verify(state: Dictionary,all_visible: bool) -> void:
+    if _fixture_result:
+        return
+    var edges: Array[String]=[]
+    var balances: Dictionary={}
+    for link: Dictionary in state.links:
+        var label: String=FIXTURE.edge(_fixture_ids[int(link.from)],_fixture_ids[int(link.to)])
+        edges.append(label)
+        balances[label]=int(link.arrived_ml)
+    edges.sort()
+    var d: int=_fixture_ids.find(3)
+    var a: int=_fixture_ids.find(0)
+    var b: int=_fixture_ids.find(1)
+    var c: int=_fixture_ids.find(2)
+    var exact: bool=edges==FIXTURE.EXPECTED_EDGES and a==0 and b>=0 and c>=0 and d>=0
+    var stored: bool=false
+    if exact:
+        stored=balances["A>B"]+balances["A>C"]==int(state.input_ml)-int(state.basins[a].stock_ml) and balances["B>D"]+balances["C>D"]==int(state.basins[d].stock_ml) and balances["A>B"]==int(state.basins[b].stock_ml)+balances["B>D"] and balances["A>C"]==int(state.basins[c].stock_ml)+balances["C>D"]
+    var ok: bool=exact and stored and balances.values().all(func(v: int) -> bool: return v>0) and _fixture_split and _fixture_join and _fixture_reused and all_visible and _camera_moved and _implicit_flow_pass and _no_authority() and state.conserved and state.full and state.source_identity==1 and state.total_ml==state.input_ml and state.transit_ml==0 and state.pending_ml==0 and not state.serial
+    if not ok:
+        _inconclusive("Fixture: grafo / massa / transito simultaneo / observacao nao comprovados")
+        return
+    _fixture_result=true
+    _mode="IMPLICIT_LIMITE"
+    _implicit_mouth={}
+    print("HYD_LAB NETWORK_SYNTHETIC PASS scenario=",_scenario," basins=4 links=4 edges=A>B,A>C,B>D,C>D split=true convergence=true reused=true total_ml=",state.total_ml," input_ml=",state.input_ml," transit_ml=0 pending_ml=0 conserved=true camera=true no_authority=true")
+    print("HYD_LAB SYNTHETIC_EDGE_MASS ",balances," live_shell_all=",_implicit_all_live)
+
+func _fixture_drive(now: int) -> void:
+    if _fixture_result or not _fixture_auto:
+        return
+    if now-_fixture_started>600000:
+        _inconclusive("Fixture: tempo maximo do ensaio excedido")
+        return
+    if _mode=="EXPLORAR" and _scenario==0:
+        var generation: int=runtime.geo7_observation_generation()
+        if generation<=0 or generation!=_fixture_generation:
+            _fixture_generation=generation
+            _fixture_stable=now
+            return
+        if now-_fixture_stable<3000 or now<_fixture_next:
+            return
+        _fixture_next=now+500
+        var field: Dictionary=runtime.geometry_query.capture_field(Vector3i(-2,11,-10),Vector3i(5,7,5))
+        if field.get("available",false) and runtime.hydraulic_preview_idle() and runtime.geometry_query.ordered_idle():
+            _start_inspection()
+        return
+    if _mode=="VOO" and not _fixture_camera and is_instance_valid(inspection):
+        inspection.position.x+=0.25
+        _fixture_camera=true
+        print("HYD_LAB SYNTHETIC_CAMERA auto_motion=true")
+    if now<_fixture_next:
+        return
+    if _mode=="IMPLICIT_PRONTO" and is_instance_valid(_implicit_flow):
+        _fixture_next=now+750
+        _toggle_implicit_fill()
+    elif _mode=="IMPLICIT_BOCA_PAUSADA":
+        if not _overflow_note.is_empty():
+            _inconclusive("Fixture: "+_overflow_note)
+            return
+        _fixture_next=now+750
+        _toggle_implicit_fill()
+    elif _mode=="IMPLICIT_LIMITE":
+        _inconclusive("Fixture: sem boca apta antes de fechar os 4 links")

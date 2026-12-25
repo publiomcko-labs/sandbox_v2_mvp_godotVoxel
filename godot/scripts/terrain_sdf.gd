@@ -23,9 +23,14 @@ func _enter_tree() -> void:
             var rgb: Array = data["albedo"]
             surface.set_shader_parameter("u_geo_mat%d" % i, Color(float(rgb[0]),float(rgb[1]),float(rgb[2]),float(data["roughness"])))
         material = surface
-    var sdf_graph := build_generator(world_seed, geology_config, cave_config)
-    if OS.get_environment("HYD_SCOUT_V7_FIXTURE") == "1":
+    var sdf_graph: VoxelGeneratorGraph
+    if OS.get_environment("HYD_LAB_NETWORK_FIXTURE") == "1" and OS.get_environment("HYD_SCOUT_VISUAL_LAB") == "1" and OS.get_environment("HYD_LAB_NETWORK") == "1" and OS.get_environment("HYD_LAB_BASIN_PRODUCER") == "implicit":
+        sdf_graph = build_network_fixture_generator()
+        print("HYD NETWORK FIXTURE GENERATOR DIAMOND")
+    elif OS.get_environment("HYD_SCOUT_V7_FIXTURE") == "1":
         sdf_graph = build_scout_v7_generator()
+    else:
+        sdf_graph = build_generator(world_seed, geology_config, cave_config)
     if sdf_graph == null:
         push_error("A1_GRAPH_FAIL: failed to build deterministic SDF")
         return
@@ -334,5 +339,35 @@ static func build_scout_v7_generator() -> VoxelGeneratorGraph:
     var status: Dictionary = result.compile()
     if not status.get("success", false):
         push_error("V7_GRAPH_FAIL: " + str(status))
+        return null
+    return result
+
+# Deterministic branching topology using the real VoxelGeneratorGraph.
+# No override of the Scout, collision, SDF capture or implicit DOM.
+static func build_network_fixture_generator() -> VoxelGeneratorGraph:
+    const FIXTURE = preload("res://scripts/hydraulics/hydraulic_network_fixture.gd")
+    var result := VoxelGeneratorGraph.new()
+    result.use_xz_caching = true
+    result.use_optimized_execution_map = true
+    result.use_subdivision = true
+    result.subdivision_size = 16
+    var g := result.get_main_function()
+    var x := g.create_node(VoxelGraphFunction.NODE_INPUT_X, Vector2.ZERO)
+    var y := g.create_node(VoxelGraphFunction.NODE_INPUT_Y, Vector2.ZERO)
+    var z := g.create_node(VoxelGraphFunction.NODE_INPUT_Z, Vector2.ZERO)
+    var height := -1
+    for w: Array in FIXTURE.WELLS:
+        var dx := _unary(g,VoxelGraphFunction.NODE_ABS,_offset(g,VoxelGraphFunction.NODE_SUBTRACT,x,w[0],Vector2.ZERO),Vector2.ZERO)
+        var dz := _unary(g,VoxelGraphFunction.NODE_ABS,_offset(g,VoxelGraphFunction.NODE_SUBTRACT,z,w[1],Vector2.ZERO),Vector2.ZERO)
+        var a := _offset(g,VoxelGraphFunction.NODE_MULTIPLY,dx,w[3],Vector2.ZERO)
+        var b := _offset(g,VoxelGraphFunction.NODE_MULTIPLY,dz,w[4],Vector2.ZERO)
+        var bowl := _offset(g,VoxelGraphFunction.NODE_ADD,_binary(g,VoxelGraphFunction.NODE_ADD,a,b,Vector2.ZERO),w[2],Vector2.ZERO)
+        height = bowl if height<0 else _binary(g,VoxelGraphFunction.NODE_MIN,height,bowl,Vector2.ZERO)
+    var sdf := _binary(g,VoxelGraphFunction.NODE_SUBTRACT,y,height,Vector2.ZERO)
+    var output := g.create_node(VoxelGraphFunction.NODE_OUTPUT_SDF, Vector2.ZERO)
+    g.add_connection(sdf,0,output,0)
+    var status: Dictionary = result.compile()
+    if not status.get("success",false):
+        push_error("NETWORK_FIXTURE_GRAPH_FAIL: "+str(status))
         return null
     return result
