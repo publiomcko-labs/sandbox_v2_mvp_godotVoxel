@@ -83,6 +83,7 @@ struct PitState {
     bool mouth_added = false;
     bool spill_dir_valid = false;
     Vec3 spill_at{}, spill_dir{};
+    Vec3 anchor{};  // first certification seed of the RPL basin (identifies it across rebuilds)
 };
 struct Twin {
     std::uint64_t revision = ~0ull;
@@ -112,6 +113,8 @@ struct Twin {
     bool force_rebuild = false;                        // communicating scout pits must be certified as one
     std::vector<std::vector<Vec3>> merge_groups;       // landing points of pits that proved to be one basin
     std::size_t merges = 0;
+    struct RplMerge { Vec3 anchor, landing; std::string rpl_id; };
+    std::vector<RplMerge> rpl_merges;  // scout pits that proved to be part of an RPL basin's body
     std::size_t scout_seq = 0;
     std::vector<std::string> pit_log;  // last certifications (diagnostics)
     double pit_ms = 0;
@@ -294,6 +297,14 @@ inline void pit_extend(Twin& tw, const sandbox::rpl::ReservoirSystem& sim, doubl
                 }
             }
         }
+        const Vec3 anchor = seeds.empty() ? Vec3{} : seeds.front();
+        for (const auto& rm : tw.rpl_merges) {  // pits proven to belong to this body are certified with it
+            bool mine = false;
+            for (const Vec3& q : seeds) mine = mine || (std::abs(q.x - rm.anchor.x) < 0.75 && std::abs(q.z - rm.anchor.z) < 0.75);
+            if (!mine) continue;
+            seeds.push_back({rm.landing.x, rm.landing.y + 0.25, rm.landing.z});
+            ref_y = std::min(ref_y, rm.landing.y + 0.5);
+        }
         if (seeds.empty()) {
             PitState fail;
             fail.state = PitExtension::State::Inconclusive;
@@ -327,6 +338,7 @@ inline void pit_extend(Twin& tw, const sandbox::rpl::ReservoirSystem& sim, doubl
         st.spill_at = ext.spill_at;
         st.spill_dir = ext.spill_dir;
         st.spill_dir_valid = ext.state == PitExtension::State::Spill;
+        st.anchor = anchor;
         {
             std::ostringstream o;
             o << id << '|' << static_cast<int>(ext.state) << '|' << ext.reason << "|floor=" << ext.floor_y
@@ -374,7 +386,41 @@ inline std::optional<VisualOverride> visual_override(const Twin& tw, const std::
 // Scout pits whose spills end in each other's water level are communicating vessels: one basin that was
 // certified as several. Union them (surface of the receiver at the source level while the source is above
 // its own sill) and ask for a rebuild that certifies each group together.
+// A certified RPL basin whose spill lands in a scout pit that spills straight back is one body: the ridge
+// between them is as low as the floor (an edit, or cell quantisation). Record the pit as part of the basin.
+inline void detect_rpl_merges(Twin& tw) {
+    if (!tw.graph || tw.force_rebuild) return;
+    const auto same = [](const Vec3& a, const Vec3& b) {
+        return std::abs(a.x - b.x) < 1.0 && std::abs(a.z - b.z) < 1.0 && std::abs(a.y - b.y) < 1.0;
+    };
+    const auto basin_of = [&](const Link& l) -> std::string {
+        const auto m = tw.graph->mouths().find(l.mouth);
+        return m == tw.graph->mouths().end() ? std::string() : m->second.basin;
+    };
+    for (const auto& [lid, l] : tw.graph->links()) {
+        if (l.sink || l.state != LinkState::Active) continue;
+        const std::string src = basin_of(l);
+        if (src.empty() || !tw.scout_points.count(l.receiver)) continue;
+        if (std::find(tw.basin_ids.begin(), tw.basin_ids.end(), src) == tw.basin_ids.end()) continue;
+        const auto pit = tw.pits.find(src);
+        if (pit == tw.pits.end() || pit->second.state != PitExtension::State::Spill) continue;
+        bool back = false;
+        for (const auto& [lid2, l2] : tw.graph->links())
+            if (!l2.sink && l2.state == LinkState::Active && l2.receiver == src && basin_of(l2) == l.receiver) back = true;
+        if (!back) continue;
+        const Vec3 landing = tw.scout_points.at(l.receiver);
+        bool known = false;
+        for (const auto& rm : tw.rpl_merges) known = known || same(rm.landing, landing);
+        if (known) continue;
+        tw.rpl_merges.push_back({pit->second.anchor, landing, src});
+        tw.force_rebuild = true;
+        ++tw.merges;
+        return;
+    }
+}
+
 inline void detect_merges(Twin& tw) {
+    detect_rpl_merges(tw);
     if (!tw.graph || tw.scout_points.size() < 2 || tw.force_rebuild) return;
     std::map<std::string, std::string> parent;
     const std::function<std::string(const std::string&)> find = [&](const std::string& x) {
@@ -551,6 +597,17 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
             {
                 std::vector<std::pair<std::string, std::function<bool(Vec3)>>> made;
                 for (const auto& [pt, n] : tw.scout_saved) {  // restore carried scout pits with their water
+                    bool in_rpl = false;  // a pit that is part of an RPL basin: its water joins that basin
+                    for (const auto& rm : tw.rpl_merges) {
+                        if (!(std::abs(rm.landing.x - pt.x) < 1.0 && std::abs(rm.landing.z - pt.z) < 1.0 && std::abs(rm.landing.y - pt.y) < 1.0)) continue;
+                        in_rpl = true;
+                        if (std::find(tw.basin_ids.begin(), tw.basin_ids.end(), rm.rpl_id) != tw.basin_ids.end())
+                            tw.go[rm.rpl_id] += n;
+                        else
+                            rep.lost_litres += static_cast<double>(n);
+                        break;
+                    }
+                    if (in_rpl) continue;
                     bool merged = false;
                     for (const auto& [mid, test] : made)
                         if (test(pt)) {
