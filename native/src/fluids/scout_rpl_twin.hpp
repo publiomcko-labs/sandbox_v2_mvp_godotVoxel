@@ -231,7 +231,30 @@ inline std::optional<Certified> make_scout_basin(Twin& tw, Vec3 pit, const std::
         ++tw.pit_runs;
         if (body && dirty_seeds > 0) ++tw.local_recerts;
     }
-    if (!ext.knots.empty() && !ext.layer_cells.empty()) {
+    if (ext.knots.empty() && ext.reason == "no_free_seed") {  // rest point inside a freshly edited wall: lift it
+        for (int k = 1; k <= 6 && ext.knots.empty(); ++k) {
+            std::vector<Vec3> lifted = seeds;
+            for (Vec3& q : lifted) q.y += 0.5 * k;
+            ext = certify_basin(tw.terrain->view(), lifted, ref_y + 0.5 * k, pp);
+            ++tw.pit_runs;
+            if (!ext.knots.empty()) ref_y += 0.5 * k;
+        }
+    }
+    bool provisional = false;
+    if ((ext.knots.size() < 2 || ext.layer_cells.empty()) && ext.reason != "max_rise" && ext.reason != "open_terrain") {
+        // The scout rested somewhere the certifier cannot bound (huge or unloaded terrain). The water must not
+        // stall at an unresolved link: it is held in a provisional basin at the landing (no footprint, no spill).
+        provisional = true;
+        const std::string why = ext.reason;
+        ext = PitExtension{};
+        ext.state = PitExtension::State::Closed;
+        ext.reason = "provisional:" + why;
+        ext.floor_y = pit.y - 0.5;
+        ext.origin_y = ext.floor_y;
+        ext.knots = {{ext.floor_y, 0}, {ext.floor_y + 20.0, 4.0e6}};
+        ext.cells = 0;
+    }
+    if (!provisional && !ext.knots.empty() && !ext.layer_cells.empty()) {
         Twin::Body nb;
         nb.landings = landings;
         ext_bounds(ext, nb.lo, nb.hi);
@@ -245,7 +268,7 @@ inline std::optional<Certified> make_scout_basin(Twin& tw, Vec3 pit, const std::
             if (tw.bodies.size() > 96) tw.bodies.erase(tw.bodies.begin());
         }
     }
-    if (ext.knots.size() < 2 || ext.layer_cells.empty()) {
+    if (ext.knots.size() < 2 || (ext.layer_cells.empty() && !provisional)) {
         std::ostringstream o;
         o << "SCOUT_PIT_FAIL|reason=" << ext.reason << "|state=" << static_cast<int>(ext.state) << "|cells=" << ext.cells
           << "|landings=" << landings.size() << "|at=" << pit.x << ',' << pit.y << ',' << pit.z;
@@ -314,7 +337,11 @@ inline std::optional<Certified> make_scout_basin(Twin& tw, Vec3 pit, const std::
     tw.pits[id] = std::move(st);
     tw.scout_points[id] = pit;
     tw.scout_landings[id] = landings;
-    c.contains = [cols, col_key](Vec3 p) {
+    c.contains = [cols, col_key, landings, provisional](Vec3 p) {
+        // A landing that was certified into this body is inside it by definition.
+        for (const Vec3& q : landings)
+            if (std::abs(q.x - p.x) < 1.0 && std::abs(q.z - p.z) < 1.0 && std::abs(q.y - p.y) < (provisional ? 20.0 : 1.0))
+                return true;
         if (cols->layers.empty()) return false;
         const std::int64_t last = static_cast<std::int64_t>(cols->layers.size()) - 1;
         const std::int64_t raw =
