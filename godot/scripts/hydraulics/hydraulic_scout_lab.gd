@@ -6,6 +6,7 @@ const JOB := preload("res://scripts/hydraulics/hybrid_scout_job.gd")
 const RIM := preload("res://scripts/hydraulics/hydraulic_lab_rim.gd")
 const REQUEST := preload("res://scripts/hydraulics/hydraulic_procedural_request.gd")
 const IMPLICIT_VIEW := preload("res://scripts/hydraulics/hydraulic_implicit_view.gd")
+const OVERFLOW := preload("res://scripts/hydraulics/hydraulic_overflow_launch.gd")
 var runtime: Node
 var original_camera: Camera3D
 var inspection: Camera3D
@@ -110,6 +111,11 @@ var _implicit_cascade_pass:=false
 var _implicit_all_live:=true
 var _implicit_water_seen:=false
 var _implicit_speed:=10
+var _overflow_plans: Array[Dictionary]=[]
+var _overflow_attempt:=0
+var _overflow_plan: Dictionary={}
+var _overflow_note: String=""
+var _overflow_before: Dictionary={}
 
 func _initialize() -> void:
     call_deferred("_focal" if OS.get_environment("HYD_LAB_FOCAL")=="1" else "_start")
@@ -434,6 +440,11 @@ func _start_inspection() -> void:
     _implicit_pass=false
     _implicit_flow=null
     _implicit_receiver=false
+    _overflow_plans.clear()
+    _overflow_plan={}
+    _overflow_attempt=0
+    _overflow_note=""
+    _overflow_before={}
     _implicit_pause_seen=false
     _implicit_source_ready=false
     _implicit_flow_pass=false
@@ -613,7 +624,7 @@ func _on_frame() -> void:
         _previous_camera=inspection.global_transform
     if _mode=="INCONCLUSIVO" and _launch_generation>0 and not _epoch_current() and is_instance_valid(_marker):
         _clear_visuals()
-    if _mode in ["VOO","REPOUSO","DOM","PRONTO","ENCHENDO","PAUSADO","BOCA_PAUSADA","LIMITE_OBSERVADO","IMPLICIT_FINAL_DRAW","IMPLICIT_PRONTO","IMPLICIT_ENCHENDO","IMPLICIT_PAUSADO","IMPLICIT_BOCA_PAUSADA","IMPLICIT_LIMITE","IMPLICIT_FLUXO","IMPLICIT_FLUXO_PAUSADO","IMPLICIT_DESTINO_CHEIO"] and not _epoch_current():
+    if _mode in ["VOO","REPOUSO","DOM","PRONTO","ENCHENDO","PAUSADO","BOCA_PAUSADA","LIMITE_OBSERVADO","IMPLICIT_FINAL_DRAW","IMPLICIT_PRONTO","IMPLICIT_ENCHENDO","IMPLICIT_PAUSADO","IMPLICIT_BOCA_PAUSADA","IMPLICIT_LIMITE","IMPLICIT_FLUXO","IMPLICIT_FLUXO_PAUSADO","IMPLICIT_DESTINO_CHEIO","IMPLICIT_OVERFLOW_RETRY"] and not _epoch_current():
         _inconclusive("STALE: terreno/streaming mudou",true)
         return
     if (_mode in ["VOO","REPOUSO","DOM"] or (_implicit_mode and _mode.begins_with("IMPLICIT_"))) and not _camera_moved and is_instance_valid(inspection) and _epoch_current() and camera_changed:
@@ -639,6 +650,11 @@ func _on_frame() -> void:
             _mode="VOO"
             print("HYD_LAB LAUNCH PASS scenario=",_scenario," origin=",_launch_transform.origin," velocity=",-_launch_transform.basis.z.normalized()*6.0," generation=",generation)
             _show("Scout em voo; amarelo = caminho observado. Despacho ate 6x." if _implicit_mode else "Scout em voo; amarelo = posicao e caminho realmente observados.")
+        "IMPLICIT_OVERFLOW_RETRY":
+            if now>_deadline:
+                _pause_overflow("Liberacao do Scout expirou")
+            elif runtime.geometry_query.ordered_idle() and runtime.hydraulic_preview_idle() and not is_instance_valid(runtime._hybrid_job):
+                _start_overflow_attempt()
         "VOO":
             var job: Node=runtime._hybrid_job
             if is_instance_valid(job):
@@ -671,10 +687,17 @@ func _on_frame() -> void:
             print("HYD_LAB SCOUT_RESULT scenario=",_scenario," status=",result.get("status")," steps=",result.get("steps")," proof=",proof," failure=",result.get("failure",{}))
             if result.get("status")!="SPILL_REST_CANDIDATE" or not segment.get("rest",false) or not segment.get("terrain_hit",false) or proof.get("status")!="VALIDATED" or Vector3i(proof.get("physical_blocked_by_kind",Vector3i(-1,-1,-1))).z!=0 or result.get("authorized",true) or result.get("certified",true):
                 print("HYD_LAB SCOUT_FAILURE scenario=",_scenario," status=",result.get("status")," steps=",result.get("steps")," chunks=",result.get("lab_chunks",[]).size()," failure=",result.get("failure",{})," proof_status=",proof.get("status")," blocked=",proof.get("physical_blocked_by_kind")," last=",points[-1] if not points.is_empty() else Vector3.ZERO)
-                _inconclusive("Scout: "+str(result.get("status","UNKNOWN"))+" / "+str(result.get("failure",{}).get("stage","sem repouso observado")))
+                var reason: String="Scout: "+str(result.get("status","UNKNOWN"))+" / "+str(result.get("failure",{}).get("stage","sem repouso observado"))
+                if _implicit_mode and _implicit_receiver and not _overflow_plan.is_empty() and _epoch_current():
+                    _pause_overflow(reason)
+                else:
+                    _inconclusive(reason)
                 return
             if not _dynamics_observed:
-                _inconclusive("Resposta dissipativa nao observada")
+                if _implicit_mode and _implicit_receiver and not _overflow_plan.is_empty():
+                    _pause_overflow("Resposta dissipativa nao observada")
+                else:
+                    _inconclusive("Resposta dissipativa nao observada")
                 return
             if _implicit_mode and _implicit_receiver:
                 _implicit_route=points
@@ -683,8 +706,13 @@ func _on_frame() -> void:
                 for i in range(1,points.size()):
                     _implicit_route_length+=points[i-1].distance_to(points[i])
                 if _implicit_route_steps<=0 or points.size()!=_implicit_route_steps+1 or _implicit_route_length<=0.0:
-                    _inconclusive("Rota de transbordamento incompleta")
+                    _pause_overflow("Rota de transbordamento incompleta")
                     return
+                var departure: Dictionary=OVERFLOW.departure(_overflow_plan,points,segment.to,_implicit_models[-1],_launch_revision,_launch_generation)
+                if not departure.ok:
+                    _retry_overflow(str(departure.reason),departure)
+                    return
+                print("HYD_LAB IMPLICIT_OVERFLOW_DEPARTURE PASS scenario=",_scenario," basin=",_implicit_models.size()," attempt=",_overflow_attempt," peak_m=",departure.peak_m," outside=",departure.outside)
                 print("HYD_LAB IMPLICIT_OVERFLOW_ROUTE PASS scenario=",_scenario," steps=",_implicit_route_steps," length_m=",_implicit_route_length)
             _rest=segment.to
             _rest_observed=true
@@ -916,7 +944,6 @@ func _implicit_fill_ready() -> void:
         return
     # A tiny basin can finish between drawn frames. Keep the functional
     # cascade available, but require actual live observation for its PASS.
-    _implicit_all_live=_implicit_all_live and _motion_observed and _dom_progress
     print("HYD_LAB IMPLICIT_BASIN_VIEW scenario=",_scenario," basin=",_implicit_views.size()+1," motion=",_motion_observed," live_shell=",_dom_progress)
     if not _implicit_receiver:
         _implicit_source_ready=true
@@ -930,14 +957,21 @@ func _implicit_fill_ready() -> void:
     else:
         # The native single ledger checks against ALL admitted shapes and
         # rejects overlap, uphill ceiling, invalid epoch or a non-full tail.
+        if not _overflow_stock_unchanged():
+            _inconclusive("Ledger alterado antes da admissao",true)
+            return
         if not is_instance_valid(_implicit_flow) or not _implicit_flow.append_implicit_cascade(_implicit_current_model,_implicit_route_steps,_implicit_route_length,_dose_l*100):
-            _inconclusive("Receptor sobreposto, cota superior ou link recusado; sem nova transferencia")
+            _retry_overflow("Receptor sobreposto, cota superior ou link recusado",{})
             return
         if not _implicit_marks.is_empty():
             var old_mark: MeshInstance3D=_implicit_marks[-1]
             if is_instance_valid(old_mark):
                 old_mark.material_override.albedo_color=Color(1.0,0.58,0.09)
                 old_mark.scale=Vector3.ONE
+        _overflow_plans.clear()
+        _overflow_plan={}
+        _overflow_note=""
+        _overflow_before={}
         _implicit_routes.append(_implicit_route)
         var link_node:=MeshInstance3D.new()
         link_node.mesh=_trail.mesh
@@ -947,6 +981,7 @@ func _implicit_fill_ready() -> void:
         _mode="IMPLICIT_FLUXO"
         _fill_due=Time.get_ticks_msec()
         print("HYD_LAB IMPLICIT_LINK_READY PASS scenario=",_scenario," link=",_implicit_routes.size()," destination_ml=",_implicit_final_capacity," steps=",_implicit_route_steps," rate_model=DECLARED_LAB_RATE")
+    _implicit_all_live=_implicit_all_live and _motion_observed and _dom_progress
     _implicit_views.append(_implicit_view)
     _implicit_models.append(_implicit_current_model)
     _implicit_marks.append(_selected_mark)
@@ -967,6 +1002,8 @@ func _implicit_fill_hud() -> void:
     var note:="Soleira local observada; minimo global nao provado." if not _implicit_mouth.is_empty() else "Sem boca unida; parada na cota observada."
     if _mode=="IMPLICIT_BOCA_PAUSADA":
         note="BOCA COMPARTILHADA: P verifica fusao sem lancar Scout." if _shared_tail_rim() else "PAUSA na boca vermelha da bacia %d. Posicione a camera; P emite Scout."%basins.size()
+        if not _overflow_note.is_empty():
+            note=_overflow_note+" | P tenta novamente; agua preservada."
     elif _mode in ["IMPLICIT_FLUXO","IMPLICIT_FLUXO_PAUSADO","IMPLICIT_DESTINO_CHEIO"]:
         note="Cascata: cada link tem atraso; somente a bacia 1 recebe fonte externa."
     var tail_text: String="Ultima %d: %.1f / %.1f L | nivel %.3f m
@@ -1011,14 +1048,82 @@ func _launch_implicit_overflow() -> void:
         if _implicit_models[i].water_covers(_launch_revision,_launch_generation,_implicit_mouth.downstream):
             _inconclusive("Boca aponta para bacia existente; sem novo link circular")
             return
-    var crest: Vector3=_implicit_mouth.position
-    var direction: Vector3=_implicit_mouth.launch_direction
-    direction.y=minf(0.0,direction.y)
-    # The observed rim supplies origin and direction; no camera teleport or
-    # arbitrary downstream destination. The slow launch differs from F9.
-    var start: Vector3=crest+Vector3.UP*0.12
-    if not runtime.hybrid_submit_seed_observation(runtime.terrain.to_global(start),direction,material,0.8):
-        _inconclusive("Scout de transbordamento recusado na soleira")
+    _overflow_before=state.duplicate(true)
+    _overflow_plans=OVERFLOW.plans(_implicit_mouth)
+    _overflow_attempt=0
+    _overflow_note=""
+    if _overflow_plans.is_empty():
+        _pause_overflow("Soleira sem direcao jusante utilizavel")
+        return
+    _mode="IMPLICIT_OVERFLOW_RETRY"
+    _deadline=Time.get_ticks_msec()+60000
+    _show("Preparando Scout na soleira; sem nova entrada de agua.")
+
+# Discard only the provisional receiver. Admitted basin views, marks,
+# routes and the detached ledger retain their identities and stock.
+func _discard_overflow_candidate() -> void:
+    if is_instance_valid(_implicit_view) and not _implicit_views.has(_implicit_view):
+        _implicit_view.queue_free()
+    if is_instance_valid(_selected_mark) and not _implicit_marks.has(_selected_mark):
+        _selected_mark.queue_free()
+    _implicit_view=null
+    _selected_mark=null
+    _selected_material=null
+    _implicit_current_model=null
+    _implicit_current_mouth={}
+    _implicit_final_shell=PackedVector3Array()
+    _implicit_final_top=PackedVector3Array()
+    _implicit_route=PackedVector3Array()
+    _implicit_route_steps=0
+    _implicit_route_length=0.0
+    _implicit_cursor=0
+
+func _overflow_stock_unchanged() -> bool:
+    if not _epoch_current() or not is_instance_valid(_implicit_flow) or not _no_authority():
+        return false
+    var state: Dictionary=_implicit_flow.state()
+    return OVERFLOW.same_full_stock(_overflow_before,state) and int(state.get("link_count",-1))==_implicit_routes.size() and state.get("basins",[]).size()==_implicit_views.size()
+
+func _pause_overflow(reason: String) -> void:
+    if not _epoch_current() or not is_instance_valid(_implicit_flow):
+        _inconclusive(reason,true)
+        return
+    var state: Dictionary=_implicit_flow.state()
+    if not _overflow_stock_unchanged():
+        _inconclusive("Ledger alterado durante tentativa",true)
+        return
+    runtime.hybrid_cancel_observation()
+    runtime.hydraulic_preview_cancel()
+    _discard_overflow_candidate()
+    _overflow_plans.clear()
+    _overflow_plan={}
+    _overflow_note=reason
+    _implicit_pause_seen=true
+    _mode="IMPLICIT_BOCA_PAUSADA"
+    print("HYD_LAB IMPLICIT_OVERFLOW_PAUSED scenario=",_scenario," basin=",_implicit_models.size()," reason=",reason," total_ml=",state.total_ml," input_ml=",state.input_ml," conserved=",state.conserved)
+    _implicit_fill_hud()
+
+func _retry_overflow(reason: String, diagnostic: Dictionary) -> void:
+    print("HYD_LAB IMPLICIT_OVERFLOW_REJECT scenario=",_scenario," basin=",_implicit_models.size()," attempt=",_overflow_attempt," reason=",reason," witness=",diagnostic)
+    if not _overflow_stock_unchanged() or _overflow_attempt>=_overflow_plans.size():
+        _pause_overflow(reason)
+        return
+    _discard_overflow_candidate()
+    _mode="IMPLICIT_OVERFLOW_RETRY"
+    _deadline=Time.get_ticks_msec()+60000
+    _show("Saida nao confirmada. Nova tentativa fisica; agua preservada.")
+
+func _start_overflow_attempt() -> void:
+    if _overflow_attempt>=_overflow_plans.size() or not _overflow_stock_unchanged():
+        _pause_overflow("Tentativas da soleira esgotadas")
+        return
+    _overflow_plan=_overflow_plans[_overflow_attempt]
+    _overflow_attempt+=1
+    var start: Vector3=_overflow_plan.start
+    var direction: Vector3=_overflow_plan.direction
+    var speed: float=_overflow_plan.speed
+    if not runtime.hybrid_submit_seed_observation(runtime.terrain.to_global(start),direction,material,speed):
+        _pause_overflow("Scout de transbordamento recusado na soleira")
         return
     _implicit_receiver=true
     _selected_mark=null
@@ -1047,7 +1152,7 @@ func _launch_implicit_overflow() -> void:
     _trail.mesh=null
     _draw_trace(PackedVector3Array([start]))
     _mode="VOO"
-    print("HYD_LAB IMPLICIT_OVERFLOW_LAUNCH PASS scenario=",_scenario," from_basin=",_implicit_views.size()," start=",start," direction=",direction.normalized()," speed=0.8")
+    print("HYD_LAB IMPLICIT_OVERFLOW_LAUNCH PASS scenario=",_scenario," from_basin=",_implicit_views.size()," start=",start," direction=",direction.normalized()," speed=",speed," attempt=",_overflow_attempt)
     _show("Scout da boca %d em voo; bacias anteriores cheias, sem nova transferencia ate receptor."%_implicit_views.size())
 
 # Nomination only: opposite approaches to the same observed rim,

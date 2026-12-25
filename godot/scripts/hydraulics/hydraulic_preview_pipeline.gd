@@ -588,7 +588,7 @@ func work(ops: int, us: int) -> int:
             if crest.is_finite() and approach.is_finite() and downstream.is_finite() and drop_ok and crest.y>=float(_ceiling)/16.0 and crest.y-float(_ceiling)/16.0<=0.06251 and _rim.current() and _source.implicit_current() and water.water_covers(_revision,_generation,approach) and not water.water_covers(_revision,_generation,downstream):
                 var crest_index:=path.find(crest)
                 if crest_index>0 and crest_index<path.size()-1:
-                    _receipt.source["lab_rim_witness"]={"status":"OBSERVED_LOCAL_RIM","authorized":false,"certified":false,"minimum_proven":false,"position":crest,"approach":approach,"downstream":downstream,"launch_direction":path[crest_index+1]-crest,"activation_ticks":_ceiling,"revision":_revision,"generation":_generation,"upstream_contact":upstream_contact}
+                    _receipt.source["lab_rim_witness"]={"status":"OBSERVED_LOCAL_RIM","authorized":false,"certified":false,"minimum_proven":false,"position":crest,"approach":approach,"downstream":downstream,"launch_direction":path[crest_index+1]-crest,"launch_path":path.slice(crest_index),"activation_ticks":_ceiling,"revision":_revision,"generation":_generation,"upstream_contact":upstream_contact}
                     _receipt.source["rim_join_reason"]="IMPLICIT_KNOWN_UPSTREAM_CONTACT" if upstream_contact else "IMPLICIT_APPROACH_AND_SEPARATE_DOWNSTREAM"
             _receipt["decision"]="IMPLICIT_PROFILE_ONLY_TRIAL_CEILING"
             _stop("INCONCLUSIVE")
