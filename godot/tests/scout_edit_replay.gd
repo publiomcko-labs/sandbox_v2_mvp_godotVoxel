@@ -13,6 +13,11 @@ var sim_s: float = 0.0
 var wait_since_ms: int = 0
 
 func _initialize() -> void:
+    call_deferred("_start")
+
+func _start() -> void:
+    DisplayServer.window_set_size(Vector2i(1280, 720))
+    root.size = Vector2i(1280, 720)
     var path := OS.get_environment("SCOUT_REPLAY_EDITS")
     var f := FileAccess.open(path, FileAccess.READ)
     if f == null:
