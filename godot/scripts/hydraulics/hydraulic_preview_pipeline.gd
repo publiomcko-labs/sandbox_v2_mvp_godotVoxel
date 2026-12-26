@@ -599,7 +599,7 @@ func work(ops: int, us: int) -> int:
                     _receipt.source["rim_join_reason"]="IMPLICIT_KNOWN_UPSTREAM_CONTACT" if upstream_contact else "IMPLICIT_APPROACH_AND_SEPARATE_DOWNSTREAM"
             if OS.get_environment("HYD_LAB_NETWORK")=="1":
                 _mouth_inventory=MOUTH_INVENTORY.new()
-                _mouth_inventory.begin(_rim,water,_implicit_top,_receipt.source.get("lab_rim_witness",{}),_revision,_generation,_ceiling)
+                _mouth_inventory.begin(_rim,water,_implicit_top,_receipt.source.get("lab_rim_witness",{}),_revision,_generation,_ceiling,OS.get_environment("HYD_LAB_PHYSICAL_RATING")=="1")
                 _enter("LAB_IMPLICIT_MOUTHS",300000)
                 return 1
             _receipt["decision"]="IMPLICIT_PROFILE_ONLY_TRIAL_CEILING"

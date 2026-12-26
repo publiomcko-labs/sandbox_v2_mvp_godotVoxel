@@ -1,6 +1,7 @@
 extends RefCounted
 # Local, provisional same-level outward paths. Only the surface is scanned;
 # interior volume is never voxelized. A missing/unknown sample is NOT a wall.
+const RATING = preload("res://scripts/hydraulics/hydraulic_mouth_rating.gd")
 const DIRS := [Vector2i(1,0),Vector2i(-1,0),Vector2i(0,1),Vector2i(0,-1)]
 const MAX_SAMPLES := 524288
 const MAX_MOUTHS := 64
@@ -21,8 +22,12 @@ var _scan:=0
 var _partial:=false
 var _done:=false
 var _groups: Array[Dictionary]=[]
+var _measure_sections:=false
+var _grouped:=false
+var _section_index:=0
+var _section: RefCounted
 
-func begin(rim: RefCounted,water: RefCounted,top: PackedVector3Array,primary: Dictionary,revision: int,generation: int,ceiling: int) -> void:
+func begin(rim: RefCounted,water: RefCounted,top: PackedVector3Array,primary: Dictionary,revision: int,generation: int,ceiling: int,measure_sections: bool=false) -> void:
     _rim=rim
     _water=water
     _top=top
@@ -31,6 +36,7 @@ func begin(rim: RefCounted,water: RefCounted,top: PackedVector3Array,primary: Di
     _generation=generation
     _ceiling=ceiling
     _level=float(ceiling)/16.0
+    _measure_sections=measure_sections
 
 func _point(id: Vector2i,y: float) -> Vector3:
     return Vector3(float(id.x)*0.5,y,float(id.y)*0.5)
@@ -146,11 +152,28 @@ func _group() -> void:
         _groups.append(best)
     if not primary_used and not _primary.is_empty():
         _groups.push_front(_primary)
-    _done=true
+    _grouped=true
+    _done=not _measure_sections or _groups.is_empty()
+
+func _rate_work(budget: int,time_us: int) -> bool:
+    if _section_index>=_groups.size():
+        _done=true
+        return true
+    if not is_instance_valid(_section):
+        _section=RATING.new()
+        _section.begin(_rim,_groups[_section_index],_revision,_generation)
+    if _section.work(budget,time_us):
+        _groups[_section_index]["rating_section"]=_section.result()
+        _section=null
+        _section_index+=1
+    _done=_section_index>=_groups.size()
+    return _done
 
 func work(budget: int=128,time_us: int=1500) -> bool:
     if _done:
         return true
+    if _grouped:
+        return _rate_work(budget,time_us)
     var deadline:=Time.get_ticks_usec()+time_us
     var count:=0
     while count<budget and Time.get_ticks_usec()<deadline:
@@ -174,7 +197,7 @@ func work(budget: int=128,time_us: int=1500) -> bool:
             _scan+=1
         else:
             _group()
-            return true
+            return _done
     return false
 
 func result() -> Dictionary:

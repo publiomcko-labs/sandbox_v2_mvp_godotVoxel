@@ -10,6 +10,7 @@ const OVERFLOW := preload("res://scripts/hydraulics/hydraulic_overflow_launch.gd
 const FIXTURE := preload("res://scripts/hydraulics/hydraulic_network_fixture.gd")
 const MERGE_FIXTURE := preload("res://scripts/hydraulics/hydraulic_network_merge_fixture.gd")
 const MULTILINK_FIXTURE := preload("res://scripts/hydraulics/hydraulic_network_multilink_fixture.gd")
+const RATING := preload("res://scripts/hydraulics/hydraulic_mouth_rating.gd")
 const MERGE := preload("res://scripts/hydraulics/hydraulic_merge_nomination.gd")
 var runtime: Node
 var original_camera: Camera3D
@@ -90,6 +91,10 @@ var _fixture:=false
 var _fixture_auto:=false
 var _fixture_merge:=false
 var _fixture_multilink:=false
+var _rating_mode:=false
+const RATING_GRAVITY:=9.81
+const RATING_DENSITY:=1000.0 # matches this lab's registered material
+const RATING_CD:=1.0 # ideal critical section; not calibrated
 var _fixture_definition: GDScript=FIXTURE
 var _fixture_merge_stage:=0
 var _fixture_merge_full: Dictionary={}
@@ -156,6 +161,7 @@ func _initialize() -> void:
 func _start() -> void:
     _implicit_mode=OS.get_environment("HYD_LAB_BASIN_PRODUCER")=="implicit"
     _network=_implicit_mode and OS.get_environment("HYD_LAB_NETWORK")=="1"
+    _rating_mode=_network and OS.get_environment("HYD_LAB_PHYSICAL_RATING")=="1"
     _fixture=_network and OS.get_environment("HYD_LAB_NETWORK_FIXTURE")=="1"
     _fixture_merge=_fixture and OS.get_environment("HYD_LAB_NETWORK_MERGE_FIXTURE")=="1"
     _fixture_multilink=_fixture_merge and OS.get_environment("HYD_LAB_NETWORK_MULTILINK_FIXTURE")=="1"
@@ -1148,6 +1154,22 @@ func _network_store(index_to_replace: int=-1) -> void:
         mark.material_override=_material_for(Color(1.0,0.58,0.09))
         runtime.terrain.add_child(mark)
         mark.position=mouths[index].position
+        if _rating_mode:
+            var section: Dictionary=mouths[index].get("rating_section",{})
+            if section.get("status")=="OBSERVED_SECTION":
+                var points: PackedVector3Array=section.points
+                var mesh:=ImmediateMesh.new()
+                mesh.surface_begin(Mesh.PRIMITIVE_LINE_STRIP)
+                for point in points:
+                    mesh.surface_add_vertex(point-mark.position+Vector3.UP*0.06)
+                mesh.surface_end()
+                var line:=MeshInstance3D.new()
+                line.name="RatingSection"
+                line.mesh=mesh
+                line.material_override=_material_for(Color(1.0,0.25,0.95))
+                line.material_override.no_depth_test=true
+                mark.add_child(line)
+            _log_rating(mouths[index],index)
         marks.append(mark)
     if index_to_replace<0:
         _network_inventory.append(mouths)
@@ -1161,6 +1183,31 @@ func _network_store(index_to_replace: int=-1) -> void:
         _network_rest[index_to_replace]=_rest
     if is_instance_valid(_selected_mark):
         _selected_mark.visible=false
+
+func _rating_at(mouth: Dictionary,head: float) -> Dictionary:
+    var crest: Vector3=mouth.get("position",Vector3.INF)
+    return RATING.evaluate(mouth.get("rating_section",{}),crest.y+head,crest.y,RATING_GRAVITY,RATING_DENSITY,RATING_CD,_launch_revision,_launch_generation)
+
+func _log_rating(mouth: Dictionary,index: int) -> void:
+    var small_head:=_rating_at(mouth,0.10)
+    var large_head:=_rating_at(mouth,0.25)
+    var section: Dictionary=mouth.get("rating_section",{})
+    if small_head.get("status")!="ESTIMATED_FREE_DISCHARGE" or large_head.get("status")!="ESTIMATED_FREE_DISCHARGE":
+        print("HYD_LAB MOUTH_RATING INCONCLUSIVE scenario=",_scenario," mouth=",index+1," reason=",section.get("reason",small_head.get("reason","UNKNOWN")))
+        return
+    print("HYD_LAB MOUTH_RATING PASS scenario=",_scenario," mouth=",index+1," crest=",mouth.position," width_25cm_m=",large_head.width_m," q_10cm_lps=",small_head.q_l_s," q_25cm_lps=",large_head.q_l_s," model=IDEAL_CRITICAL_FREE_OVERFLOW hypothetical=true authorized=false")
+
+func _rating_hud(state: Dictionary) -> String:
+    if not _epoch_current() or _implicit_mouth.is_empty():
+        return "Vazao: secao indisponivel ou antiga."
+    var a:=_rating_at(_implicit_mouth,0.10)
+    var b:=_rating_at(_implicit_mouth,0.25)
+    if a.get("status")!="ESTIMATED_FREE_DISCHARGE" or b.get("status")!="ESTIMATED_FREE_DISCHARGE":
+        return "Vazao: secao inconclusiva (sem taxa inventada)."
+    var crest: Vector3=_implicit_mouth.position
+    var level: float=state.basins[_network_from].height_m
+    var actual: String="0 (sem sobrecarga)" if level<=crest.y else "nao acoplada"
+    return "Secao rosa | largura a +25 cm: %.2f m | Q ideal +10 cm: %.2f L/s; +25 cm: %.2f L/s\nNivel %.3f m | soleira %.3f m | Q atual: %s. N alterna bocas."%[b.width_m,a.q_l_s,b.q_l_s,level,crest.y,actual]
 
 func _network_select(cycle: bool) -> bool:
     var state: Dictionary=_implicit_flow.state()
@@ -1273,6 +1320,8 @@ func _implicit_fill_hud() -> void:
         note="Cascata: cada link tem atraso; somente a bacia 1 recebe fonte externa."
     if _fixture and _fixture_result and _mode=="IMPLICIT_LIMITE":
         note="Fixture MULTILINK: 3 fusoes, 2 links internos retirados, nova bacia | teste concluido. Feche para registrar." if _fixture_multilink else "Fixture FUSAO: 2 fusoes, 2 bacias, 2 links | teste concluido. Feche para registrar." if _fixture_merge else "Fixture DIAMANTE: 4 bacias, 4 links | teste concluido. Feche para registrar."
+    if _rating_mode and _mode=="IMPLICIT_BOCA_PAUSADA":
+        note=("Teste de secao concluido. Feche para salvar. " if _fixture_result else "Medicao provisoria, sem emissao. ")+_rating_hud(state)
     var tail_text: String="Ultima %d: %.1f / %.1f L | nivel %.3f m\n"%[basins.size(),float(tail.stock_ml)/1000.0,float(tail.capacity_ml)/1000.0,float(tail.height_m)] if basins.size()>1 else ""
     _show("%s\nBacia 1: %.1f / %.1f L | nivel %.3f m\n%s%d bacias | %d links | total %.1f L\nTransito %.1f L | pendente %.1f L\nDose %d L/s | tempo %dx | massa %s"%[note,float(source.stock_ml)/1000.0,float(source.capacity_ml)/1000.0,float(source.height_m),tail_text,basins.size(),int(state.link_count),float(state.total_ml)/1000.0,float(state.transit_ml)/1000.0,float(state.pending_ml)/1000.0,_dose_l,_implicit_speed,"conservada" if state.conserved else "INVALIDA"])
 
@@ -1296,6 +1345,9 @@ func _toggle_implicit_fill() -> void:
     _implicit_fill_hud()
 
 func _launch_implicit_overflow() -> void:
+    if _rating_mode:
+        _show("Curva hipotetica; transferencia bloqueada nesta entrega. N alterna bocas, F9 nova busca.")
+        return
     if not is_instance_valid(_implicit_flow) or not _implicit_pause_seen or not _epoch_current() or _implicit_mouth.is_empty():
         print("HYD_LAB IMPLICIT_MOUTH_ACTION_REJECT scenario=",_scenario," reason=NO_CURRENT_PAUSED_MOUTH")
         _show("P recusado: boca ou snapshot nao atual. F10 volta a exploracao.")
@@ -1730,7 +1782,9 @@ func _advance_implicit_fill(now: int) -> void:
         if branch and _camera_moved and _network_has_water():
             print("HYD_LAB NETWORK_FULL PASS scenario=",_scenario," basins=",state.basin_count," links=",state.link_count," total_ml=",state.total_ml," input_ml=",state.input_ml," transit_ml=0 pending_ml=0 conserved=true camera=true no_authority=true")
     if _fixture and state.full:
-        if basins.size()==4 and state.link_count==4 and _fixture_merge_stage==0:
+        if _rating_mode and basins.size()==1:
+            _fixture_verify_rating(state,all_visible)
+        elif basins.size()==4 and state.link_count==4 and _fixture_merge_stage==0:
             _fixture_verify(state,all_visible)
         elif _fixture_merge and _fixture_merge_stage>0:
             _fixture_verify_merge(state,all_visible)
@@ -2681,6 +2735,27 @@ func _fixture_verify_multilink(state: Dictionary,all_visible: bool) -> void:
     _mode="IMPLICIT_LIMITE"
     _implicit_mouth={}
     print("HYD_LAB NETWORK_MULTILINK_SYNTHETIC PASS scenario=",_scenario," merges=3 retired=2 basins=2 links=1 source_identity=1 source_group=",state.source_group," total_ml=",state.total_ml," input_ml=",state.input_ml," transit_ml=0 pending_ml=0 conserved=true camera=true no_authority=true")
+
+func _fixture_verify_rating(state: Dictionary,all_visible: bool) -> void:
+    if _fixture_result:
+        return
+    var mouths: Array=_network_inventory[0]
+    var ok: bool=mouths.size()==2 and state.full and state.conserved and state.link_count==0 and state.pending_ml==0 and state.transit_ml==0 and state.total_ml==state.input_ml and all_visible and _camera_moved and _no_authority() and _epoch_current() and not _network_partial
+    var values: Array[float]=[]
+    for mouth: Dictionary in mouths:
+        var a:=_rating_at(mouth,0.10)
+        var b:=_rating_at(mouth,0.25)
+        var crest: Vector3=mouth.position
+        var actual:=RATING.evaluate(mouth.get("rating_section",{}),float(state.basins[0].height_m),crest.y,RATING_GRAVITY,RATING_DENSITY,RATING_CD,_launch_revision,_launch_generation)
+        ok=ok and a.get("status")=="ESTIMATED_FREE_DISCHARGE" and b.get("status")=="ESTIMATED_FREE_DISCHARGE" and float(a.get("q_l_s",0.0))>0.0 and float(b.get("q_l_s",0.0))>float(a.get("q_l_s",0.0)) and actual.get("status")=="ZERO_FORWARD_FLOW" and actual.get("q_l_s",-1.0)==0.0
+        values.append(float(b.get("q_l_s",0.0)))
+    ok=ok and values.size()==2 and absf(values[0]-values[1])<=0.01
+    if not ok:
+        _inconclusive("Fixture vazao: secoes/simetria/estoque nao comprovados")
+        return
+    _fixture_result=true
+    print("HYD_LAB MOUTH_RATING_SYNTHETIC PASS scenario=",_scenario," mouths=2 q_25cm_lps=",values," actual_q_lps=0 total_ml=",state.total_ml," input_ml=",state.input_ml," links=0 conserved=true camera=true no_authority=true")
+    _implicit_fill_hud()
 
 func _fixture_drive(now: int) -> void:
     if _fixture_result or not _fixture_auto:
