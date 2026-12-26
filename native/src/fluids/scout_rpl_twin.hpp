@@ -507,6 +507,44 @@ inline void pit_extend(Twin& tw, const sandbox::rpl::ReservoirSystem& sim, doubl
         tw.pit_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         ++tw.pit_runs;
         PitState st;
+        PitExtension ext2 = ext;
+        bool rpl_breach = false;
+        if (ext.state == PitExtension::State::Inconclusive && ext.knots.empty() &&
+            (ext.reason == "cell_budget_body" || ext.reason == "unknown_sdf_in_body" || ext.reason == "no_free_seed")) {
+            // An edit opened this body onto unbounded terrain: the exit is the breach itself. Put the spill at the
+            // lowest free cell of the edit (touching the footprint) so the pool drains by the weir law.
+            Vec3 lo{1e30, 0, 1e30}, hi{-1e30, 0, -1e30}, cen{0, 0, 0};
+            for (const auto& [x, z] : top->centers_xz) {
+                lo.x = std::min(lo.x, x); hi.x = std::max(hi.x, x);
+                lo.z = std::min(lo.z, z); hi.z = std::max(hi.z, z);
+                cen.x += x; cen.z += z;
+            }
+            cen.x /= static_cast<double>(n); cen.z /= static_cast<double>(n);
+            bool found = false;
+            Vec3 best{0, 1e30, 0};
+            for (std::size_t i = tw.edits.size() > 24 ? tw.edits.size() - 24 : 0; i < tw.edits.size(); ++i) {
+                const auto& e = tw.edits[i];
+                if (!box_hit(e.lo, e.hi, {lo.x, top->head - 3.0, lo.z}, {hi.x, top->head + 1.0, hi.z}, 2.0)) continue;
+                const Vec3 c{(e.lo.x + e.hi.x) * 0.5, 0, (e.lo.z + e.hi.z) * 0.5};
+                for (double y = e.lo.y - 0.5; y <= e.hi.y + 2.0; y += 0.5) {
+                    const auto sd = tv.sdf({c.x, y, c.z});
+                    if (sd && *sd > 0.0) {
+                        if (y < best.y) { best = {c.x, y, c.z}; found = true; }
+                        break;
+                    }
+                }
+            }
+            if (found) {
+                rpl_breach = true;
+                ext2.state = PitExtension::State::Spill;
+                ext2.reason = "breach_rpl:" + ext.reason;
+                ext2.spill_y = std::max(best.y, b.floor_y_m + 0.1);
+                ext2.spill_at = {best.x, ext2.spill_y, best.z};
+                const double dx = best.x - cen.x, dz = best.z - cen.z, nn = std::sqrt(dx * dx + dz * dz);
+                ext2.spill_dir = nn > 1e-9 ? Vec3{dx / nn, 0, dz / nn} : Vec3{1, 0, 0};
+            }
+        }
+        (void)rpl_breach;
         st.base_max = b.capacity.maximum();
         st.knots = ext.knots;
         st.layer_cells = ext.layer_cells;
@@ -514,14 +552,14 @@ inline void pit_extend(Twin& tw, const sandbox::rpl::ReservoirSystem& sim, doubl
         st.cell_m = pp.cell_m;
         st.layer_min = ext.layer_min;
         st.floor_y = ext.floor_y;
-        st.state = ext.state;
-        st.reason = ext.reason;
-        st.spill_y = ext.spill_y;
+        st.state = ext2.state;
+        st.reason = ext2.reason;
+        st.spill_y = ext2.spill_y;
         st.cells = ext.cells;
         st.next_try_s = sim_s + 30.0;
-        st.spill_at = ext.spill_at;
-        st.spill_dir = ext.spill_dir;
-        st.spill_dir_valid = ext.state == PitExtension::State::Spill;
+        st.spill_at = ext2.spill_at;
+        st.spill_dir = ext2.spill_dir;
+        st.spill_dir_valid = ext2.state == PitExtension::State::Spill;
         st.anchor = anchor;
         {
             std::ostringstream o;
