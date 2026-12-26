@@ -2795,13 +2795,27 @@ func _begin_surcharge(base: Dictionary,mouths: Array) -> void:
         _inconclusive("Sobrecarga: secoes sobrepostas")
         return
     var crest: Vector3=mouths[0].position
-    var cap: float=base.basins[0].height_m
-    var proof:=SURCHARGE.capture_planform(runtime.geometry_query,_implicit_final_top,cap,crest.y+0.25,_launch_revision,_launch_generation)
-    if proof.is_empty() or not _epoch_current() or not _no_authority():
-        _inconclusive("Sobrecarga: envelope SDF desconhecido ou nao monotono")
+    # Drawing buffers are already cleared in _draw_implicit_final().
+    # The source water model stays alive with its native profile/sections.
+    if _implicit_models.size()!=1 or _implicit_views.size()!=1 or not is_instance_valid(_implicit_views[0]):
+        _inconclusive("Sobrecarga: modelo de origem ausente",true)
         return
+    var proof:=SURCHARGE.capture_full_source(runtime.geometry_query,_implicit_models[0],base,crest.y+0.25,_launch_revision,_launch_generation)
+    if proof.get("status")!="OBSERVED_FIXED_PLANFORM":
+        print("HYD_LAB SURCHARGE_GEOMETRY_DIAGNOSTIC scenario=",_scenario," detail=",proof," transient_vertices=",_implicit_final_top.size())
+        _inconclusive("Sobrecarga: "+str(proof.get("reason","UNKNOWN")))
+        return
+    if not _epoch_current() or not _no_authority():
+        _inconclusive("Sobrecarga: epoch/autoridade alterado",true)
+        return
+    var cap: float=proof.cap_m
+    var top: PackedVector3Array=proof.vertices
+    if _implicit_views[0].water_count!=top.size() or absf(_implicit_views[0].water_height-cap)>0.0001:
+        _inconclusive("Sobrecarga: recorte nativo difere da agua visivel",true)
+        return
+    print("HYD_LAB SURCHARGE_RETIRED_SECTION PASS scenario=",_scenario," transient_vertices=",_implicit_final_top.size()," native_vertices=",top.size()," cap_m=",cap," base_ml=",base.source_ml)
     _surcharge=SURCHARGE.new()
-    if not _surcharge.begin(proof,_implicit_final_top,int(base.source_ml),sections,_launch_revision,_launch_generation):
+    if not _surcharge.begin(proof,top,int(base.source_ml),sections,_launch_revision,_launch_generation):
         _inconclusive("Sobrecarga: volume/portas incompatíveis")
         return
     _surcharge_base=base.duplicate(true)
@@ -2821,7 +2835,7 @@ func _advance_surcharge(now: int) -> void:
         _inconclusive("Sobrecarga: epoch/autoridade alterado",true)
         return
     var base: Dictionary=_implicit_flow.state()
-    if not base.conserved or base.source_ml!=_surcharge_base.source_ml or base.input_ml!=_surcharge_base.input_ml or base.tick!=_surcharge_base.tick or base.link_count!=0 or base.transit_ml!=0 or base.pending_ml!=0:
+    if not base.conserved or base.source_ml!=_surcharge_base.source_ml or base.input_ml!=_surcharge_base.input_ml or base.tick!=_surcharge_base.tick or base.source_identity!=_surcharge_base.source_identity or base.source_group!=_surcharge_base.source_group or base.link_count!=0 or base.transit_ml!=0 or base.pending_ml!=0:
         _inconclusive("Sobrecarga: estoque base alterado",true)
         return
     if _fixture_result or now<_fill_due:

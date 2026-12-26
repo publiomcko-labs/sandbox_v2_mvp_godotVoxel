@@ -26,13 +26,50 @@ var _fraction:=PackedFloat64Array()
 var _tick:=0
 var _ready:=false
 
+static func _refused(reason: String,details: Dictionary={}) -> Dictionary:
+    var result: Dictionary={"status":"INCONCLUSIVE","reason":reason,"authorized":false,"certified":false}
+    result.merge(details)
+    return result
+
+# Obtain the cap from the RETIRED native model, not the transient
+# discovery/drawing buffer (cleared before filling starts). Verify that the
+# same retained model owns the geometry represented by the full ledger.
+static func capture_full_source(geo: RefCounted,model: RefCounted,base: Dictionary,limit: float,revision: int,generation: int) -> Dictionary:
+    if not is_instance_valid(model) or not model.has_method("water_profile") or not model.has_method("water_section"):
+        return _refused("SOURCE_MODEL_UNAVAILABLE")
+    var basins: Array=base.get("basins",[])
+    var stock:=int(base.get("source_ml",-1))
+    if base.get("status")!="EXPERIMENTAL" or not base.get("source_only",false) or not base.get("full",false) or not base.get("conserved",false) or base.get("authorized",true) or base.get("certified",true) or base.get("transfer_authorized",true) or basins.size()!=1 or base.get("link_count",-1)!=0 or base.get("pending_ml",-1)!=0 or base.get("transit_ml",-1)!=0 or stock<=0 or base.get("total_ml")!=stock or base.get("input_ml")!=stock or base.get("source_capacity_ml")!=stock:
+        return _refused("SOURCE_LEDGER_NOT_FULL")
+    var profile: Dictionary=model.water_profile(revision,generation)
+    if profile.get("status")!="OBSERVED_PROFILE" or not profile.get("implicit_sdf",false) or profile.get("authorized",true) or profile.get("certified",true) or profile.get("revision")!=revision or profile.get("generation")!=generation or profile.get("capacity_ml")!=stock or not profile.has("ceiling_ticks"):
+        return _refused("SOURCE_PROFILE_MISMATCH",{"profile_status":profile.get("status","MISSING"),"expected_stock_ml":stock,"profile_capacity_ml":profile.get("capacity_ml",-1)})
+    var cap:=float(profile.ceiling_ticks)/16.0
+    var basin_level:=float(basins[0].get("height_m",INF))
+    var source_level:=float(base.get("source_height_m",INF))
+    if not is_finite(cap) or not is_finite(basin_level) or not is_finite(source_level) or basins[0].get("stock_ml")!=stock or basins[0].get("capacity_ml")!=stock or absf(basin_level-cap)>EPS or absf(source_level-cap)>EPS:
+        return _refused("SOURCE_LEVEL_MISMATCH",{"profile_cap_m":cap,"ledger_level_m":base.get("source_height_m","MISSING")})
+    var section: Dictionary=model.water_section(revision,generation,cap)
+    var section_height:=float(section.get("height_m",INF))
+    if section.get("status")!="OBSERVED_WATER_SECTION" or section.get("authorized",true) or section.get("certified",true) or section.get("revision")!=revision or section.get("generation")!=generation or not is_finite(section_height) or absf(section_height-cap)>EPS:
+        return _refused("SOURCE_SECTION_MISMATCH",{"section_status":section.get("status","MISSING"),"cap_m":cap})
+    var vertices: PackedVector3Array=section.get("vertices",PackedVector3Array())
+    var result:=capture_planform(geo,vertices,cap,limit,revision,generation)
+    if result.get("status")=="OBSERVED_FIXED_PLANFORM":
+        result["vertices"]=vertices
+        result["base_ml"]=stock
+        result["section_source"]="RETIRED_NATIVE_WATER_MODEL"
+    return result
+
 # Covers every lattice root intersecting the original horizontal section.
 # In the native six-tetrahedra interpolant, each Y gradient is a vertical
 # lattice-edge difference. Nonnegative differences imply that rising at
 # fixed XZ cannot enter solid from an already free top point.
 static func capture_planform(geo: RefCounted,top: PackedVector3Array,cap: float,limit: float,revision: int,generation: int) -> Dictionary:
-    if not is_instance_valid(geo) or top.is_empty() or top.size()%3!=0 or not is_finite(cap) or not is_finite(limit) or limit<=cap or limit-cap>1.0 or generation<=0:
-        return {}
+    if not is_instance_valid(geo) or not is_finite(cap) or not is_finite(limit) or limit<=cap or limit-cap>1.0 or generation<=0:
+        return _refused("INVALID_ENVELOPE",{"cap_m":cap,"limit_m":limit})
+    if top.is_empty() or top.size()%3!=0:
+        return _refused("SOURCE_SECTION_EMPTY_OR_MALFORMED",{"vertices":top.size()})
     var lo:=top[0]
     var hi:=top[0]
     var area:=0.0
@@ -40,30 +77,36 @@ static func capture_planform(geo: RefCounted,top: PackedVector3Array,cap: float,
         for j in range(3):
             var v:=top[i+j]
             if not v.is_finite() or absf(v.y-cap)>0.0001:
-                return {}
+                return _refused("SOURCE_SECTION_NONPLANAR",{"vertex_index":i+j,"cap_m":cap,"vertex":v})
             lo=lo.min(v)
             hi=hi.max(v)
         area+=absf((top[i+1]-top[i]).cross(top[i+2]-top[i]).y)*0.5
     if not is_finite(area) or area<=EPS:
-        return {}
+        return _refused("SOURCE_SECTION_ZERO_AREA",{"area_m2":area})
     var origin:=Vector3i(floori(lo.x),floori(cap),floori(lo.z))
     var upper:=Vector3i(ceili(hi.x),ceili(limit),ceili(hi.z))
     var size:=upper-origin+Vector3i.ONE
     if size.x<2 or size.y<2 or size.z<2 or int(size.x)*size.y*size.z>MAX_SAMPLES:
-        return {}
+        return _refused("ENVELOPE_SAMPLE_LIMIT",{"origin":origin,"size":size})
     var field: Dictionary=geo.capture_field(origin,size)
-    if not field.get("available",false) or field.get("origin")!=origin or field.get("size")!=size or field.get("revision")!=revision or field.get("generation")!=generation:
-        return {}
+    if not field.get("available",false):
+        return _refused("SDF_CAPTURE_UNAVAILABLE",{"origin":origin,"size":size,"capture_revision":field.get("revision",-1),"capture_generation":field.get("generation",0)})
+    if field.get("origin")!=origin or field.get("size")!=size or field.get("revision")!=revision or field.get("generation")!=generation:
+        return _refused("SDF_CAPTURE_MISMATCH",{"origin":origin,"size":size,"capture_revision":field.get("revision",-1),"capture_generation":field.get("generation",0)})
     var bytes: PackedByteArray=field.get("bytes",PackedByteArray())
-    if bytes.size()!=size.x*size.y*size.z*2 or not monotone_y(bytes,size):
-        return {}
+    if bytes.size()!=size.x*size.y*size.z*2:
+        return _refused("SDF_BYTE_COUNT_MISMATCH",{"origin":origin,"size":size,"bytes":bytes.size()})
+    var violation:=first_decreasing_edge(bytes,size)
+    if not violation.is_empty():
+        violation["grid_point"]=origin+Vector3i(violation.local_point)
+        return _refused("SDF_NONMONOTONE_Y",violation)
     if geo.revision!=revision or not geo._generation_matches(generation):
-        return {}
+        return _refused("SDF_EPOCH_CHANGED",{"origin":origin,"size":size})
     return {"status":"OBSERVED_FIXED_PLANFORM","area_m2":area,"cap_m":cap,"limit_m":limit,"revision":revision,"generation":generation,"samples":int(bytes.size()/2),"authorized":false,"certified":false}
 
-static func monotone_y(bytes: PackedByteArray,size: Vector3i) -> bool:
-    if size.x<2 or size.y<2 or size.z<2 or bytes.size()!=size.x*size.y*size.z*2:
-        return false
+# Only called after exact size validation; witness the first decreasing
+# vertical edge. The monotonicity threshold and signed decode are unchanged.
+static func first_decreasing_edge(bytes: PackedByteArray,size: Vector3i) -> Dictionary:
     for z in range(size.z):
         for x in range(size.x):
             var offset:=2*((z*size.x+x)*size.y)
@@ -71,9 +114,9 @@ static func monotone_y(bytes: PackedByteArray,size: Vector3i) -> bool:
             for y in range(1,size.y):
                 var value:=maxi(-32767,bytes.decode_s16(offset+2*y))
                 if value<previous:
-                    return false
+                    return {"local_point":Vector3i(x,y-1,z),"lower_raw":previous,"upper_raw":value}
                 previous=value
-    return true
+    return {}
 
 func begin(proof: Dictionary,top: PackedVector3Array,base_ml: int,sections: Array[Dictionary],revision: int,generation: int) -> bool:
     if _ready or base_ml<=0 or base_ml>MAX_STOCK or sections.size()<1 or sections.size()>16 or proof.get("status")!="OBSERVED_FIXED_PLANFORM" or proof.get("revision")!=revision or proof.get("generation")!=generation or proof.get("authorized",true) or proof.get("certified",true):

@@ -46,10 +46,10 @@ Get-FileHash -LiteralPath $dll -Algorithm SHA256 | Out-File "$out/dll.txt"
 'HYD SURCHARGE PRIOR RATING NATIVE AND ENGINE REUSED PASS (no build)' | Tee-Object -FilePath "$out/reuse_verdict.txt"
 $focalLog="$out/surcharge.focal.log"
 $focalErr="$out/surcharge.focal.stderr.log"
-$f=Start-Process -FilePath $godot -ArgumentList @('--headless','--path','godot','--script','res://tests/test_hydraulic_surcharge.gd') -WorkingDirectory $root -RedirectStandardOutput $focalLog -RedirectStandardError $focalErr -PassThru
+$f=Start-Process -FilePath $godot -ArgumentList @('--headless','--path','godot','--script','res://tests/test_hydraulic_surcharge.gd','--','--require-retired-native') -WorkingDirectory $root -RedirectStandardOutput $focalLog -RedirectStandardError $focalErr -PassThru
 if (-not $f.WaitForExit(180000)) { $f.Kill(); $f.WaitForExit(); throw 'Surcharge focal timeout' }
 Get-Content -LiteralPath $focalLog
-if ($f.ExitCode -ne 0 -or -not (Select-String -LiteralPath $focalLog -Pattern '^HYD SURCHARGE FOCAL PASS ' -Quiet) -or (Select-String -LiteralPath $focalErr -Pattern 'SCRIPT ERROR|Parse Error' -Quiet)) {
+if ($f.ExitCode -ne 0 -or -not (Select-String -LiteralPath $focalLog -Pattern '^HYD SURCHARGE RETIRED NATIVE PASS transient_vertices=0 .*conserved=true' -Quiet) -or -not (Select-String -LiteralPath $focalLog -Pattern '^HYD SURCHARGE FOCAL PASS ' -Quiet) -or (Select-String -LiteralPath $focalErr -Pattern 'SCRIPT ERROR|Parse Error' -Quiet)) {
     Get-Content -LiteralPath $focalErr -Tail 40
     throw 'Surcharge focal failed'
 }
@@ -93,7 +93,7 @@ Write-Host "SUMMARY=$summary"
 Write-Host "FULL_LOG=$log"
 Write-Host "STDERR=$err"
 $ok=$run -eq 0 -and (Select-String -LiteralPath $log -Pattern '^V3_RUNTIME_CLEAN_CLOSE_PASS' -Quiet) -and (-not (Select-String -LiteralPath $err -Pattern 'SCRIPT ERROR|Parse Error|V3_RUNTIME_FAIL' -Quiet))
-$pass=$ok -and (Select-String -LiteralPath $log -Pattern '^HYD_LAB WORLD_SYNTHETIC PASS fixture=MERGE_DIAMOND ' -Quiet) -and (Select-String -LiteralPath $log -Pattern '^HYD_LAB SURCHARGE_PROFILE PASS .*model=FIXED_PLANFORM_FREE_EXPORT certified=false' -Quiet) -and (Select-String -LiteralPath $log -Pattern '^HYD_LAB SURCHARGE_SOURCE_OFF PASS ' -Quiet) -and (Select-String -LiteralPath $log -Pattern '^HYD_LAB SURCHARGE_SYNTHETIC PASS .*conserved=true camera=true no_authority=true' -Quiet)
+$pass=$ok -and (Select-String -LiteralPath $log -Pattern '^HYD_LAB WORLD_SYNTHETIC PASS fixture=MERGE_DIAMOND ' -Quiet) -and (Select-String -LiteralPath $log -Pattern '^HYD_LAB SURCHARGE_RETIRED_SECTION PASS .*transient_vertices=0 native_vertices=[1-9][0-9]* ' -Quiet) -and (Select-String -LiteralPath $log -Pattern '^HYD_LAB SURCHARGE_PROFILE PASS .*model=FIXED_PLANFORM_FREE_EXPORT certified=false' -Quiet) -and (Select-String -LiteralPath $log -Pattern '^HYD_LAB SURCHARGE_SOURCE_OFF PASS ' -Quiet) -and (Select-String -LiteralPath $log -Pattern '^HYD_LAB SURCHARGE_SYNTHETIC PASS .*conserved=true camera=true no_authority=true' -Quiet)
 $verdict=if (-not $ok) { "HYD SURCHARGE RUNTIME FAIL exit=$run" } elseif ($pass) { 'HYD SURCHARGE SYNTHETIC VISUAL PASS (fixed-planform head and conserved two-port export)' } else { 'HYD SURCHARGE SYNTHETIC INCONCLUSIVE' }
 $verdict | Tee-Object -FilePath "$out/verdict.txt"
 'HYD PHYSICAL NETWORK TRANSFER NOT QUALIFIED (receivers, expanded shoreline and backwater pending)' | Tee-Object -FilePath "$out/flow_verdict.txt"
