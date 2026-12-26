@@ -108,6 +108,8 @@ var _local_level:=0.0
 var _local_events: Array=[]
 var _local_reference:=PackedVector3Array()
 var _local_water: MeshInstance3D
+var _local_label: Label3D
+var _local_water_kind:="PLANO FIXO"
 var _local_bounds:=AABB()
 var _local_running:=true
 var _local_export_ml:=0
@@ -386,7 +388,7 @@ func _show(message: String) -> void:
         _less_button.disabled=not ready or _dose_l<=100
         _more_button.disabled=not ready or _dose_l>=100000
     if _local_mode:
-        _hud.text="SCOUT + BOCA LOCAL | SAIDA LIVRE | "+_mode+"\n"+message+"\nF9 Scout | F10 voltar | WASD/EQ + mouse | Esc cursor\n+/- nivel absoluto 25cm | N boca | J/K escava/eleva | LMB/RMB mira\nP pausa descarga | R remede secao | X raio-X | Azul = nivel imposto"
+        _hud.text="SCOUT + BOCA LOCAL | SAIDA LIVRE | "+_mode+"\n"+message+"\nF9 Scout | F10 voltar | WASD/EQ + mouse | Esc cursor\n+/- nivel absoluto 25cm | N boca | J/K escava/eleva | LMB/RMB mira\nP pausa descarga | R remede | C referencia | X raio-X\nAzul = plano de agua; rosa = secao; laranja = boca candidata"
         return
     if _adaptive_mode:
         _hud.text="SCOUT + BOCA ADAPTATIVA | OBSERVACAO | "+_mode+"\n"+message+"\nF9 Scout | F10 voltar | WASD/EQ + mouse | Esc cursor\n+/- carga 25cm | N boca | J/K edita soleira | LMB/RMB edita na mira\nR repetir busca | X raio-X | Rosa = terreno; azul = secao hipotetica."
@@ -566,6 +568,9 @@ func _clear_visuals() -> void:
     if is_instance_valid(_local_water):
         _local_water.queue_free()
     _local_water=null
+    if is_instance_valid(_local_label):
+        _local_label.queue_free()
+    _local_label=null
     _adaptive_job=null
     _adaptive_mouths.clear()
     _adaptive_last={}
@@ -787,7 +792,7 @@ func _on_input(event: InputEvent) -> void:
         root.set_input_as_handled()
         return
     if _adaptive_mode and is_instance_valid(inspection) and event is InputEventMouseButton and event.pressed and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED and event.button_index in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT]:
-        if _mode=="IMPLICIT_ADAPTIVE_READY":
+        if _mode=="IMPLICIT_ADAPTIVE_READY" or (_local_mode and _mode=="IMPLICIT_ADAPTIVE_UNAVAILABLE"):
             _adaptive_edit_aim(event.button_index==MOUSE_BUTTON_RIGHT)
         root.set_input_as_handled()
         return
@@ -804,7 +809,7 @@ func _on_input(event: InputEvent) -> void:
                     _local_before={}
                     _local_request()
                 KEY_J, KEY_K:
-                    if _mode=="IMPLICIT_ADAPTIVE_READY":
+                    if _mode in ["IMPLICIT_ADAPTIVE_READY","IMPLICIT_ADAPTIVE_UNAVAILABLE"]:
                         _adaptive_edit(event.keycode==KEY_K)
                 KEY_R:
                     if is_instance_valid(_adaptive_job):
@@ -876,6 +881,8 @@ func _on_input(event: InputEvent) -> void:
                 for m in [_mouth_material,_selected_material]:
                     if is_instance_valid(m):
                         m.no_depth_test=_xray
+                if _local_mode and is_instance_valid(_selected_material):
+                    _selected_material.no_depth_test=true
                 _show(_message)
             KEY_N:
                 if _network and _mode=="IMPLICIT_BOCA_PAUSADA":
@@ -1360,7 +1367,13 @@ func _adaptive_ready() -> void:
         return
     print("HYD_LAB ADAPTIVE_INVENTORY scenario=",_scenario," mouths=",_adaptive_mouths.size()," partial=",_network_partial," revision=",_launch_revision," generation=",_launch_generation)
     if _local_mode:
-        _local_level=float(_adaptive_mouths[0].position.y)+0.25
+        # Start at the actual nominated sill, not an unmeasured head. The
+        # next + tests the new bank extent at absolute H + 25 cm.
+        _local_level=float(_adaptive_mouths[0].position.y)
+        # Retire the visible volumetric discovery shell and old top before
+        # presenting the single water plane. C can deliberately show it.
+        _show_cubes=false
+        _implicit_view.set_search_visible(false)
         _local_select(0)
     else:
         _adaptive_select(0)
@@ -1368,10 +1381,42 @@ func _adaptive_ready() -> void:
 # Local edit boundary experiment. The original native DOM is retired only
 # as an *authority*; the immutable drawn footprint remains a reference.
 # No old native profile is passed off as current after any terrain edit.
+func _local_anchor_visual(state: String,center: Vector3=Vector3.INF) -> void:
+    if _adaptive_mouths.is_empty() or _adaptive_index>=_adaptive_mouths.size():
+        return
+    var anchor: Vector3=_adaptive_mouths[_adaptive_index].position
+    var base:=center if center.is_finite() else anchor
+    if not is_instance_valid(_selected_mark):
+        _selected_material=_material_for(Color(1.0,0.58,0.09))
+        _selected_mark=MeshInstance3D.new()
+        var sphere:=SphereMesh.new()
+        sphere.radius=0.20
+        sphere.height=0.40
+        _selected_mark.mesh=sphere
+        _selected_mark.material_override=_selected_material
+        runtime.terrain.add_child(_selected_mark)
+    _selected_material.no_depth_test=true
+    _selected_material.albedo_color=Color(1.0,0.08,0.04) if state=="MEDIDA" else Color(1.0,0.58,0.09)
+    _selected_mark.position=base+Vector3.UP*0.20
+    _selected_mark.visible=true
+    if not is_instance_valid(_local_label):
+        _local_label=Label3D.new()
+        _local_label.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+        _local_label.no_depth_test=true
+        _local_label.font_size=40
+        _local_label.pixel_size=0.012
+        _local_label.outline_size=8
+        runtime.terrain.add_child(_local_label)
+    _local_label.position=base+Vector3.UP*0.80
+    _local_label.text="Boca %d/%d | %s"%[_adaptive_index+1,_adaptive_mouths.size(),state]
+    _local_label.modulate=_selected_material.albedo_color
+    _local_label.visible=true
+
 func _local_select(index: int) -> void:
     if _adaptive_mouths.is_empty() or runtime.geo7_observation_generation()<=0:
         return
     _adaptive_index=index
+    _local_anchor_visual("CANDIDATA")
     _local_before={}
     _local_control_before={}
     _adaptive_last={}
@@ -1387,8 +1432,7 @@ func _local_select(index: int) -> void:
 
 func _local_request() -> void:
     _adaptive_clear_mesh()
-    if is_instance_valid(_selected_mark):
-        _selected_mark.visible=false
+    _local_anchor_visual("MEDINDO")
     _adaptive_last={}
     _local_last_tick=0
     _local_draw_water()
@@ -1397,14 +1441,26 @@ func _local_request() -> void:
         _show("Boca %d | nivel %.3f m | medindo secao local..."%[_adaptive_index+1,_local_level])
     else:
         _mode="IMPLICIT_ADAPTIVE_UNAVAILABLE"
-        _show("Secao sem epoca valida; aguardando captura.")
+        _local_anchor_visual("PENDENTE")
+        _show("Boca %d/%d | nivel %.3f m | secao sem epoca valida; descarga suspensa."%[_adaptive_index+1,_adaptive_mouths.size(),_local_level])
 
 func _local_draw_water() -> void:
     if _local_reference.is_empty():
         return
     var vertices:=_local_reference.duplicate()
-    for i in range(vertices.size()):
-        vertices[i].y=_local_level
+    _local_water_kind="PLANO FIXO (margem de referencia)"
+    # Native section only below original cap, only while original epoch
+    # is still current. No stale native storage model after terrain edit.
+    if _epoch_current() and is_instance_valid(_implicit_current_model) and _local_level<=float(_implicit_final_ceiling)/16.0:
+        var section: Dictionary=_implicit_current_model.water_section(_launch_revision,_launch_generation,_local_level)
+        if section.get("status")=="OBSERVED_WATER_SECTION" and not section.get("authorized",true) and not section.get("certified",true) and section.get("revision")==_launch_revision and section.get("generation")==_launch_generation:
+            vertices=section.get("vertices",PackedVector3Array())
+            _local_water_kind="SECAO NATIVA"
+    vertices=LOCAL_MOUTH.flat_preview(vertices,_local_level)
+    if vertices.is_empty():
+        if is_instance_valid(_local_water):
+            _local_water.visible=false
+        return
     var arrays: Array=[]
     arrays.resize(Mesh.ARRAY_MAX)
     arrays[Mesh.ARRAY_VERTEX]=vertices
@@ -1418,6 +1474,7 @@ func _local_draw_water() -> void:
         _local_water.material_override=mat
         runtime.terrain.add_child(_local_water)
     _local_water.mesh=mesh
+    _local_water.visible=true
 
 func _local_on_edit(bounds: AABB,revision: int,command: int) -> void:
     if not is_instance_valid(_adaptive_job) or _local_reference.is_empty():
@@ -1429,8 +1486,10 @@ func _local_on_edit(bounds: AABB,revision: int,command: int) -> void:
         _local_changed_reference=true
     _local_last_tick=0
     _adaptive_clear_mesh()
-    if is_instance_valid(_selected_mark):
-        _selected_mark.visible=false
+    _local_anchor_visual("EDITADA")
+    # The old native section must become a reference plane immediately.
+    if _local_water_kind=="SECAO NATIVA":
+        _local_draw_water()
     print("HYD_LAB LOCAL_EDIT_EVENT scenario=",_scenario," mouth=",_adaptive_index+1," revision=",revision," command=",command," bounds=",bounds," reference_hit=",_local_changed_reference)
 
 func _local_frame(now: int) -> void:
@@ -1441,9 +1500,11 @@ func _local_frame(now: int) -> void:
     if generation<=0:
         _local_last_tick=0
         _adaptive_clear_mesh()
-        if is_instance_valid(_selected_mark):
-            _selected_mark.visible=false
-        _show("Streaming pendente; descarga suspensa, bacia mantida.")
+        _local_anchor_visual("PENDENTE")
+        _mode="IMPLICIT_ADAPTIVE_SCAN"
+        if _local_water_kind=="SECAO NATIVA":
+            _local_draw_water()
+        _show("Boca %d/%d | streaming pendente; descarga suspensa, bacia mantida."%[_adaptive_index+1,_adaptive_mouths.size()])
         return
     if not _adaptive_job.current() or not _local_events.is_empty():
         var had_edit:=not _local_events.is_empty()
@@ -1459,8 +1520,9 @@ func _local_frame(now: int) -> void:
             _adaptive_job.request_absolute(_local_level)
         _mode="IMPLICIT_ADAPTIVE_SCAN"
         _adaptive_clear_mesh()
-        if is_instance_valid(_selected_mark):
-            _selected_mark.visible=false
+        _local_anchor_visual("MEDINDO")
+        if _local_water_kind=="SECAO NATIVA" and not _epoch_current():
+            _local_draw_water()
     if _mode=="IMPLICIT_ADAPTIVE_SCAN":
         if not _adaptive_job.work(24,2000):
             return
@@ -1469,13 +1531,13 @@ func _local_frame(now: int) -> void:
         if q.status!="OBSERVED_LOCAL_ESTIMATE" or not _adaptive_visual(section,q):
             _mode="IMPLICIT_ADAPTIVE_UNAVAILABLE"
             _adaptive_clear_mesh()
-            _show("Secao inconclusiva: "+str(section.reason)+" | R remede; N outra boca.")
+            _local_anchor_visual("INCONCLUSIVA",section.get("center_observed",Vector3.INF))
+            print("HYD_LAB LOCAL_SECTION_INCONCLUSIVE scenario=",_scenario," mouth=",_adaptive_index+1," revision=",revision," generation=",generation," anchor=",section.anchor," level_m=",_local_level," reason=",section.reason," column_xz=",section.column_failure," capture_origin=",section.capture_failure," capture_size=",section.capture_size," left_span_m=",section.left_span_m," right_span_m=",section.right_span_m," reads=",section.new_reads)
+            _show("Boca %d/%d | nivel %.3f m | vazao suspensa\n%s | %.2f / %.2f m observados\n%s | R remede; N outra boca."%[_adaptive_index+1,_adaptive_mouths.size(),_local_level,str(section.reason),section.left_span_m,section.right_span_m,_local_water_kind])
             return
         var previous:=_local_before
         _adaptive_last={"revision":revision,"generation":generation,"crest":section.crest,"anchor":section.anchor,"normal":section.normal,"level":_local_level,"sill":section.sill_m,"q":q.free_lps,"width":q.width_m,"area":q.area_m2}
-        if is_instance_valid(_selected_mark):
-            _selected_mark.position=section.crest
-            _selected_mark.visible=true
+        _local_anchor_visual("MEDIDA",section.crest)
         print("HYD_LAB LOCAL_SECTION PASS scenario=",_scenario," mouth=",_adaptive_index+1," revision=",revision," anchor=",section.anchor," sill_m=",section.sill_m," level_m=",_local_level," width_m=",q.width_m," area_m2=",q.area_m2," q_lps=",q.free_lps," reads=",section.new_reads)
         if not previous.is_empty() and revision>int(previous.revision) and previous.anchor==section.anchor and previous.normal==section.normal and absf(previous.level-_local_level)<0.00001:
             var changed: bool=absf(previous.sill-section.sill_m)>0.001 or absf(previous.width-q.width_m)>0.001 or absf(previous.area-q.area_m2)>0.0001
@@ -1503,7 +1565,7 @@ func _local_frame(now: int) -> void:
     _local_last_tick=now
     if now>=_local_hud_due:
         _local_hud_due=now+200
-        _show("Bacia %d | boca %d/%d | rev %d | nivel %.3f m\nSoleira %.3f m | carga %.3f m | largura %.3f m | area %.3f m2\nVazao livre estimada %.2f L/s | %s | exportado %.1f L\n%s; sem estoque fisico, destino infinito."%[_scenario,_adaptive_index+1,_adaptive_mouths.size(),revision,_local_level,_adaptive_last.sill,_local_level-_adaptive_last.sill,_adaptive_last.width,_adaptive_last.area,_adaptive_last.q,"ativa" if _local_running else "pausada",float(_local_export_ml)/1000.0,"Bacia de referencia editada" if _local_changed_reference else "Bacia de referencia fixa"])
+        _show("Bacia %d | boca %d/%d | rev %d | nivel %.3f m\nSoleira %.3f m | carga %.3f m | largura %.3f m | area %.3f m2\nVazao livre estimada %.2f L/s | %s | exportado %.1f L\n%s; sem estoque fisico, destino infinito."%[_scenario,_adaptive_index+1,_adaptive_mouths.size(),revision,_local_level,_adaptive_last.sill,_local_level-_adaptive_last.sill,_adaptive_last.width,_adaptive_last.area,_adaptive_last.q,"ativa" if _local_running else "pausada",float(_local_export_ml)/1000.0,_local_water_kind+(" | referencia editada" if _local_changed_reference else "")])
 
 func _adaptive_select(index: int) -> void:
     if not _epoch_current() or _adaptive_mouths.is_empty():
@@ -1588,7 +1650,7 @@ func _adaptive_visual(section: Dictionary,estimate: Dictionary) -> bool:
                 break
     if not is_instance_valid(_adaptive_wet):
         _adaptive_wet=MeshInstance3D.new()
-        var m:=_material_for(Color(0.06,0.52,1.0,0.65))
+        var m:=_material_for(Color(1.0,0.24,0.62,0.58) if _local_mode else Color(0.06,0.52,1.0,0.65))
         m.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
         m.cull_mode=BaseMaterial3D.CULL_DISABLED
         _adaptive_wet.material_override=m
@@ -1642,6 +1704,15 @@ func _adaptive_advance(now: int) -> void:
     _show("Boca %d/%d | revisao %d | carga de teste +%.2f m\nLargura %.3f m | area %.3f m2 | vazao livre ESTIMADA %.1f L/s%s\n%d amostras / %d leituras SDF | %s"%[_adaptive_index+1,_adaptive_mouths.size(),_launch_revision,_adaptive_head,q.width_m,q.area_m2,q.free_lps,note,section.samples,section.reads,"edicao reobservada" if _adaptive_after_edit else "J/K edita esta soleira (raio 1.5 m)"])
 
 func _adaptive_edit(add: bool) -> void:
+    if _local_mode:
+        var center: Vector3=Vector3.INF
+        if is_instance_valid(_adaptive_job) and _adaptive_job.current():
+            center=_adaptive_job.result().get("center_observed",Vector3.INF)
+        if not center.is_finite():
+            _show("Centro da boca nao observado nesta revisao. Mire no terreno para editar ou R remede.")
+            return
+        _adaptive_edit_at(runtime.terrain.to_global(center),add)
+        return
     if _adaptive_last.is_empty():
         return
     _adaptive_edit_at(runtime.terrain.to_global(_adaptive_last.crest),add)
@@ -1660,9 +1731,16 @@ func _adaptive_edit_aim(add: bool) -> void:
     _adaptive_edit_at(contact+direction*(1.5*(-0.55 if add else 0.55)),add)
 
 func _adaptive_edit_at(center: Vector3,add: bool) -> void:
-    if (not _adaptive_job.current() if _local_mode else not _epoch_current()) or _adaptive_last.is_empty() or not _no_authority():
+    if not _no_authority():
+        return
+    if _local_mode:
+        if not is_instance_valid(_adaptive_job) or not _adaptive_job.current():
+            _show("Aguarde captura valida antes de editar.")
+            return
+    elif not _epoch_current() or _adaptive_last.is_empty():
         return
     var before:=_adaptive_last.duplicate(true)
+    var before_revision: int=runtime.geometry_query.revision
     # Same V3 coordinator, transaction, radius and SDF revision as the game
     # editor. Explicit key/mouse edits actual game terrain, not a fixture.
     var status: String=runtime.submit_brush(center,add,1.5)

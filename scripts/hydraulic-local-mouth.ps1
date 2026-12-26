@@ -56,7 +56,7 @@ $focalErr="$out/local.focal.stderr.log"
 $f=Start-Process -FilePath $godot -ArgumentList @('--headless','--path','godot','--script','res://tests/test_hydraulic_local_mouth.gd') -WorkingDirectory $root -RedirectStandardOutput $focalLog -RedirectStandardError $focalErr -PassThru
 if (-not $f.WaitForExit(120000)) { $f.Kill(); $f.WaitForExit(); throw 'Local mouth focal timeout' }
 Get-Content -LiteralPath $focalLog
-if ($f.ExitCode -ne 0 -or -not (Select-String -LiteralPath $focalLog -Pattern '^HYD LOCAL MOUTH FOCAL PASS .*disjoint=DISJOINT_REUSED reset=LOCAL_RECAPTURE gap=LOCAL_RECAPTURE' -Quiet) -or (Select-String -LiteralPath $focalErr -Pattern 'SCRIPT ERROR|Parse Error' -Quiet)) {
+if ($f.ExitCode -ne 0 -or -not (Select-String -LiteralPath $focalLog -Pattern '^HYD LOCAL MOUTH FOCAL PASS .*disjoint=DISJOINT_REUSED reset=LOCAL_RECAPTURE gap=LOCAL_RECAPTURE' -Quiet) -or -not (Select-String -LiteralPath $focalLog -Pattern '^HYD LOCAL RECOVERY FOCAL PASS .*cavity=OVERHANG_OR_CAVITY_IN_LOCAL_BAND unknown=SDF_CELL_UNAVAILABLE bankless=NO_DRY_BANK_WITHIN_LOCAL_32M single_flat_plane=true' -Quiet) -or (Select-String -LiteralPath $focalErr -Pattern 'SCRIPT ERROR|Parse Error' -Quiet)) {
     Get-Content -LiteralPath $focalErr -Tail 40
     throw 'Local mouth focal failed'
 }
@@ -95,7 +95,7 @@ try {
     while (-not $p.HasExited -and (Get-Date) -lt $deadline -and -not (Select-String -LiteralPath $log -Pattern '^HYD_LAB READY\s*$' -Quiet)) { Start-Sleep -Milliseconds 500 }
     if (-not $p.HasExited -and -not (Select-String -LiteralPath $log -Pattern '^HYD_LAB READY\s*$' -Quiet)) { $p.Kill(); $p.WaitForExit(); throw 'Adaptive mouth lab startup timeout' }
     if (-not $p.HasExited) {
-        Write-Host 'HYD LOCAL MOUTH REAL: F9 em bacia natural. Aguarde a secao rosa; +/- muda nivel absoluto. J escava e K eleva a MESMA boca sem novo Scout. Observe vazao; P pausa/retoma. LMB/RMB edita na mira. R remede so a secao; N boca; feche para salvar.'
+        Write-Host 'HYD LOCAL MOUTH REAL: F9 em bacia natural. Boca laranja candidata, vermelha medida; perfil rosa. Inicio na soleira; + sobe 25 cm, - desce. J escava e K eleva a MESMA boca quando centro observado; LMB/RMB edita na mira. Se inconclusiva, marcador permanece, vazao suspensa. R remede; N outra boca; C referencia DOM desligada por padrao. P pausa/retoma; feche para salvar.'
         $p.WaitForExit()
     }
     $run=$p.ExitCode

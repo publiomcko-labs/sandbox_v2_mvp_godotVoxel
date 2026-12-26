@@ -1,10 +1,32 @@
 extends "res://scripts/hydraulics/hydraulic_adaptive_mouth.gd"
 # Fixed horizontal section identity, mutable measured bed. This is a local
 # free-outfall boundary experiment, not a current native reservoir profile.
+# The previous 17-row pages could require unrelated deep or unloaded
+# terrain. Measure the near-sill band with four-metre slabs; use exact
+# individual cell-height captures only if a larger capture is unavailable.
+const LOCAL_PAGE:=4
+const LOCAL_MAX_PAGES:=64
+const LOCAL_MAX_SIDE:=256
+var _column_reason: String=""
+var _column_failure:=Vector2.INF
+var _capture_failure:=Vector3i.ZERO
+var _capture_size:=Vector3i.ZERO
 var _extent_left:=1
 var _extent_right:=1
 var _intervals:=0
 var _minimum:=INF
+
+# Rendering only: never extrude a vertical side from the fixed cap.
+# The caller may instead supply a fresh native section at the same H.
+static func flat_preview(top: PackedVector3Array,level: float) -> PackedVector3Array:
+    if not is_finite(level) or top.size()%3!=0:
+        return PackedVector3Array()
+    var vertices:=top.duplicate()
+    for i in range(vertices.size()):
+        if not vertices[i].is_finite():
+            return PackedVector3Array()
+        vertices[i].y=level
+    return vertices
 
 func open_anchor(geo: RefCounted,mouth: Dictionary,revision: int,generation: int) -> bool:
     # The original mouth witness defines identity/orientation, not a new
@@ -32,6 +54,8 @@ func request_absolute(level: float) -> bool:
     _right.clear()
     _minimum=INF
     _intervals=0
+    _column_reason=""
+    _column_failure=Vector2.INF
     _status="PENDING"
     _reason=""
     return true
@@ -73,6 +97,120 @@ func apply_epoch(revision: int,generation: int,events: Array) -> String:
     request_absolute(_level)
     return "LOCAL_RECAPTURE" if reset else "LOCAL_PATCH"
 
+# Full shape key: a small vertical fallback may overlap a normal slab
+# at the same origin; never reinterpret one cached byte array as another.
+func _field(origin: Vector3i,size: Vector3i) -> Dictionary:
+    var key:=str(origin)+":"+str(size)
+    if _tiles.has(key):
+        return _tiles[key]
+    if _tiles.size()>=MAX_TILES or not current():
+        return {}
+    _reads+=1
+    var f: Dictionary=_geo.capture_field(origin,size)
+    if not _exact(f,origin,size):
+        _capture_failure=origin
+        _capture_size=size
+        return {}
+    _tiles[key]=f
+    return f
+
+func _rows(p: Vector2,origin: Vector3i,size: Vector3i,f: Dictionary) -> PackedFloat64Array:
+    var bytes: PackedByteArray=f.bytes
+    var x:=floori(p.x)
+    var z:=floori(p.y)
+    var ix:=x-origin.x
+    var iz:=z-origin.z
+    var fx:=p.x-float(x)
+    var fz:=p.y-float(z)
+    var rows:=PackedFloat64Array()
+    for y in range(size.y):
+        rows.append(lerpf(lerpf(_raw(bytes,size,ix,y,iz),_raw(bytes,size,ix+1,y,iz),fx),lerpf(_raw(bytes,size,ix,y,iz+1),_raw(bytes,size,ix+1,y,iz+1),fx),fz))
+    return rows
+
+func _column_page(p: Vector2,y0: int) -> PackedFloat64Array:
+    var x:=floori(p.x)
+    var z:=floori(p.y)
+    var tx:=floori(float(x)/TILE)*TILE
+    var tz:=floori(float(z)/TILE)*TILE
+    var origin:=Vector3i(tx,y0,tz)
+    var size:=Vector3i(TILE+1,LOCAL_PAGE+1,TILE+1)
+    var f:=_field(origin,size)
+    if not f.is_empty():
+        return _rows(p,origin,size,f)
+    origin=Vector3i(x,y0,z)
+    size=Vector3i(2,LOCAL_PAGE+1,2)
+    f=_field(origin,size)
+    if not f.is_empty():
+        return _rows(p,origin,size,f)
+    # Minimal SDF cells are still exact full interpolation neighborhoods.
+    # Do not accept incomplete rows or fabricate a dry endpoint.
+    var rows:=PackedFloat64Array()
+    size=Vector3i(2,2,2)
+    for step in range(LOCAL_PAGE):
+        origin=Vector3i(x,y0+step,z)
+        f=_field(origin,size)
+        if f.is_empty():
+            _column_reason="SECTION_CACHE_LIMIT" if _tiles.size()>=MAX_TILES else "SDF_CELL_UNAVAILABLE"
+            return PackedFloat64Array()
+        var pair:=_rows(p,origin,size,f)
+        if rows.is_empty():
+            rows.append(pair[0])
+        elif absf(rows[-1]-pair[0])>EPS:
+            _column_reason="SDF_SEAM_MISMATCH"
+            return PackedFloat64Array()
+        rows.append(pair[1])
+    return rows
+
+func _height(p: Vector2) -> float:
+    _samples+=1
+    _column_reason=""
+    _column_failure=p
+    # Begin close to the original saddle. Only follow actual crossings
+    # up/down as required for a solid lower row and air above imposed H.
+    # Deep caves outside this observed band are not measured/certified.
+    var y0:=floori((minf(_crest.y,_level)-2.0)/LOCAL_PAGE)*LOCAL_PAGE
+    var rows:=_column_page(p,y0)
+    if rows.is_empty():
+        return NAN
+    var pages:=1
+    while rows[0]>0.0 and pages<LOCAL_MAX_PAGES:
+        var lower:=_column_page(p,y0-LOCAL_PAGE)
+        if lower.is_empty():
+            return NAN
+        if absf(lower[-1]-rows[0])>EPS:
+            _column_reason="SDF_SEAM_MISMATCH"
+            return NAN
+        lower.resize(LOCAL_PAGE)
+        lower.append_array(rows)
+        rows=lower
+        y0-=LOCAL_PAGE
+        pages+=1
+    while (rows[-1]<=0.0 or float(y0+rows.size()-1)<_level+1.0) and pages<LOCAL_MAX_PAGES:
+        var upper:=_column_page(p,y0+rows.size()-1)
+        if upper.is_empty():
+            return NAN
+        if absf(upper[0]-rows[-1])>EPS:
+            _column_reason="SDF_SEAM_MISMATCH"
+            return NAN
+        rows.append_array(upper.slice(1))
+        pages+=1
+    if rows[0]>0.0 or rows[-1]<=0.0 or float(y0+rows.size()-1)<_level+1.0:
+        _column_reason="SECTION_VERTICAL_LIMIT"
+        return NAN
+    var h:=NAN
+    for i in range(rows.size()-1):
+        if rows[i]<=0.0 and rows[i+1]>0.0:
+            if is_finite(h):
+                _column_reason="MULTIPLE_SURFACE_CROSSINGS"
+                return NAN
+            h=float(y0+i)-rows[i]/(rows[i+1]-rows[i])
+        elif rows[i]>0.0 and rows[i+1]<=0.0:
+            _column_reason="OVERHANG_OR_CAVITY_IN_LOCAL_BAND"
+            return NAN
+    if not is_finite(h):
+        _column_reason="NO_SURFACE_CROSSING"
+    return h
+
 # Retain the previously observed transverse span even when the centre is
 # raised above water; do not miss a remaining opening on either shoulder.
 # Extend only at wet ends, never skip over a dry bank into another valley.
@@ -89,7 +227,7 @@ func work(budget: int=24,time_us: int=2000) -> bool:
         if _left.is_empty():
             var h:=_height(Vector2(_crest.x,_crest.z))
             if not is_finite(h):
-                _fail("UNKNOWN_OR_NON_MONOTONE_COLUMN")
+                _fail(_column_reason if not _column_reason.is_empty() else "STALE_OR_MISSING_COLUMN")
                 return true
             _left.append(h)
             _right.append(h)
@@ -117,13 +255,13 @@ func work(budget: int=24,time_us: int=2000) -> bool:
             return true
         var side: int=-1 if not ld else 1
         var hs: PackedFloat64Array=_left if side<0 else _right
-        if hs.size()>=MAX_SIDE:
-            _fail("SECTION_RESOURCE_LIMIT")
+        if hs.size()>=LOCAL_MAX_SIDE:
+            _fail("NO_DRY_BANK_WITHIN_LOCAL_32M")
             return true
         var p:=Vector2(_crest.x,_crest.z)+_normal*(float(hs.size())*STEP*side)
         var h:=_height(p)
         if not current() or not is_finite(h):
-            _fail("UNKNOWN_OR_NON_MONOTONE_COLUMN")
+            _fail(_column_reason if not _column_reason.is_empty() else "STALE_OR_MISSING_COLUMN")
             return true
         hs.append(h)
         if side<0:
@@ -138,6 +276,12 @@ func result() -> Dictionary:
     r["level_m"]=_level
     r["sill_m"]=_minimum
     r["intervals"]=_intervals
+    r["center_observed"]=Vector3(_crest.x,_left[0],_crest.z) if current() and not _left.is_empty() else Vector3.INF
+    r["column_failure"]=_column_failure if not _column_reason.is_empty() else Vector2.INF
+    r["capture_failure"]=_capture_failure
+    r["capture_size"]=_capture_size
+    r["left_span_m"]=maxi(0,_left.size()-1)*STEP
+    r["right_span_m"]=maxi(0,_right.size()-1)*STEP
     r["model"]="ANCHORED_SDF16_FREE_OUTFALL"
     if r.status=="OBSERVED_ADAPTIVE_SECTION":
         # Anchor stays fixed in XZ even if the bed at that point changes.
