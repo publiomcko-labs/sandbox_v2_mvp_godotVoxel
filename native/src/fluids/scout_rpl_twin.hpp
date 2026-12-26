@@ -111,6 +111,8 @@ struct Twin {
     std::map<std::string, Vec3> scout_points;  // scout-discovered pit basins (graph-only): id -> landing point
     std::vector<std::pair<Vec3, Litres>> scout_saved;  // carried across a rebuild
     bool force_rebuild = false;                        // communicating scout pits must be certified as one
+    struct Delayed { Vec3 pt; Litres litres = 0; double due_s = 0; };
+    std::vector<Delayed> delayed;  // in-flight litres of a replaced graph, delivered when they would have arrived
     std::vector<Vec3> blocked_rims;                    // rims whose scout landed back in their own body
     std::vector<std::vector<Vec3>> merge_groups;       // landing points of pits that proved to be one basin
     std::size_t merges = 0;
@@ -724,9 +726,12 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
                 for (const auto& [sid, pt] : tw.scout_points) {
                     if (!tw.graph->has_basin(sid)) continue;
                     Litres n = tw.graph->basin(sid).total();
+                    // Packets in transit keep flying: they land at the same receiver when they would have
+                    // (dumping them at once overfilled the pool for a moment and gave a huge weir head).
                     for (const auto& [lid, l] : tw.graph->links())
                         if (!l.sink && l.receiver == sid)
-                            for (const auto& pk : l.queue) n += pk.litres;
+                            for (const auto& pk : l.queue)
+                                tw.delayed.push_back({pt, pk.litres, sim_s + std::max(0.0, pk.arrive_s - tw.graph->now())});
                     tw.scout_saved.emplace_back(pt, n);
                 }
                 for (auto it2 = tw.carry_inflight.begin(); it2 != tw.carry_inflight.end();)
@@ -932,6 +937,23 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
                     tw.injected_total += d;
                 }
                 tw.last_received[id] = now_r;
+            }
+            for (auto it = tw.delayed.begin(); it != tw.delayed.end();) {  // deliver carried in-flight water on time
+                if (it->due_s > sim_s && it->due_s < sim_s + 120.0) { ++it; continue; }  // (a time reset delivers at once)
+                std::string target;
+                for (const auto& [sid, pt] : tw.scout_points) {
+                    bool hit = std::abs(pt.x - it->pt.x) < 1.0 && std::abs(pt.z - it->pt.z) < 1.0 && std::abs(pt.y - it->pt.y) < 1.0;
+                    if (const auto lit = tw.scout_landings.find(sid); lit != tw.scout_landings.end())
+                        for (const Vec3& q : lit->second)
+                            hit = hit || (std::abs(q.x - it->pt.x) < 1.0 && std::abs(q.z - it->pt.z) < 1.0 && std::abs(q.y - it->pt.y) < 1.0);
+                    if (hit && tw.graph->has_basin(sid)) { target = sid; break; }
+                }
+                if (target.empty())  // the pit is no longer a basin of its own: nearest scout basin, else lost
+                    for (const auto& [sid, pt] : tw.scout_points)
+                        if (tw.graph->has_basin(sid) && std::abs(pt.x - it->pt.x) < 6.0 && std::abs(pt.z - it->pt.z) < 6.0) { target = sid; break; }
+                if (target.empty()) rep.lost_litres += static_cast<double>(it->litres);
+                else if (it->litres > 0) tw.graph->inject(target, it->litres);
+                it = tw.delayed.erase(it);
             }
             double left = rep.dt_s;
             while (left > 1e-9) {
