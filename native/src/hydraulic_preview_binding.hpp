@@ -232,7 +232,7 @@ public:
         Array result;
         for(const auto& edge:merge.retired_links){
             Dictionary item;item["link_id"]=int64_t(edge.id);item["from_group"]=int64_t(edge.from_group);item["to_group"]=int64_t(edge.to_group);
-            item["travel_ticks"]=int64_t(edge.delay);item["rate_ml_tick"]=cascade_->physical_direct()?int64_t(0):edge.quota;item["length_m"]=edge.length;
+            item["travel_ticks"]=int64_t(edge.delay);item["rate_ml_tick"]=edge.quota;item["length_m"]=edge.length;
             item["emitted_ml"]=edge.emitted;item["arrived_ml"]=edge.arrived;result.push_back(item);
         }
         return result;

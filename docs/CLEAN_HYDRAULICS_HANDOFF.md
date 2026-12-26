@@ -1,3 +1,7 @@
+## 9B.2 binding recovery R1 (2026-12-26)
+
+Owner receipt `hydraulic_physical_network_20261226_102741_429` on `fb3468bb1c608046ab8eed4586c2ade9207c40df`: prior surcharge/engine reuse and MSVC Core PASS (exact 45,000 mL), incremental native build FAIL C2227 at `hydraulic_preview_binding.hpp:235`. Cause: physical-direct rate presentation was accidentally applied inside static `retired_links()`, which cannot access the instance's cascade_. Restore that serializer byte-for-byte to the prior approved version, preserving historical declared quotas; only the live edge serializer selects physical-direct presentation. No Core, ledger, geometry, fixture, or test criteria change. Static method equivalence and live/retired separation checked online; actual MSVC/Godot native rebuild remains pending. Rerun the same `hydraulic-physical-network.ps1`; engine build is not needed.
+
 ## 9B.1 owner PASS / 9B.2 direct physical receiver delivery candidate (2026-12-26)
 
 Owner Windows custom Godot receipt: `worlds/scout_certifications/hydraulic_surcharge_20261226_101536_230`, source `5bd5c919e3dabe9e8ea125d1ee0de37c2903b056`. Native retained 1116 vertices, runtime fixed-planform area 47.563562553376 m2, base 38,626,664 mL. Peak head 0.18022967330914 m; final 0.11994344061196 m. Both ports 2,031,170 mL each; final stock 47,304,324 mL plus export 4,062,340 mL exactly equals 51,366,664 mL input. Camera, clean close, no authority PASS. Fixed planform only.
