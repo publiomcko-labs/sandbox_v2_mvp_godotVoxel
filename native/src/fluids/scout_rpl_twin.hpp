@@ -111,6 +111,7 @@ struct Twin {
     std::map<std::string, Vec3> scout_points;  // scout-discovered pit basins (graph-only): id -> landing point
     std::vector<std::pair<Vec3, Litres>> scout_saved;  // carried across a rebuild
     bool force_rebuild = false;                        // communicating scout pits must be certified as one
+    std::vector<Vec3> blocked_rims;                    // rims whose scout landed back in their own body
     std::vector<std::vector<Vec3>> merge_groups;       // landing points of pits that proved to be one basin
     std::size_t merges = 0;
     struct RplMerge { Vec3 anchor, landing; std::string rpl_id; };
@@ -197,6 +198,7 @@ inline std::optional<Certified> make_scout_basin(Twin& tw, Vec3 pit, const std::
     pp.cell_m = 0.5;
     pp.max_cells = 40000;
     pp.max_rise_m = 60.0;
+    pp.blocked = tw.blocked_rims;
     std::vector<Vec3> landings{pit};
     for (const auto& g : tw.merge_groups) {  // pits that proved to be one basin are certified together
         bool hit = false;
@@ -497,6 +499,7 @@ inline void pit_extend(Twin& tw, const sandbox::rpl::ReservoirSystem& sim, doubl
         pp.cell_m = 0.5;
         pp.max_cells = 60000;
         pp.max_rise_m = 60.0;
+        pp.blocked = tw.blocked_rims;
         const auto t0 = std::chrono::steady_clock::now();
         const PitExtension ext = certify_basin(tw.terrain->view(), seeds, ref_y, pp);
         tw.pit_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
@@ -652,7 +655,26 @@ inline void detect_merges(Twin& tw) {
             }
             known = known || all;
         }
-        if (known) continue;
+        if (known) {
+            // Already certified together yet still two basins spilling into each other: the rim between them is
+            // false (it only separates parts of one body). Wall it off and re-certify up to the next real exit.
+            for (const auto& [lid, l] : tw.graph->links()) {
+                if (l.sink || l.state != LinkState::Active || tw.blocked_rims.size() >= 16) continue;
+                const auto m = tw.graph->mouths().find(l.mouth);
+                if (m == tw.graph->mouths().end()) continue;
+                if (!tw.scout_points.count(m->second.basin) || !tw.scout_points.count(l.receiver) || m->second.basin == l.receiver) continue;
+                bool dup = false;
+                for (const Vec3& b : tw.blocked_rims)
+                    dup = dup || (std::abs(b.x - m->second.position.x) < 1.0 && std::abs(b.z - m->second.position.z) < 1.0 && std::abs(b.y - m->second.position.y) < 1.5);
+                if (dup) continue;
+                tw.blocked_rims.push_back(m->second.position);
+                tw.bodies.clear();
+                tw.force_rebuild = true;
+                ++tw.merges;
+                tw.pit_log.push_back("BLOCK_FALSE_RIM|" + m->second.basin);
+            }
+            continue;
+        }
         tw.merge_groups.push_back(pts);
         tw.force_rebuild = true;
         ++tw.merges;

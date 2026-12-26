@@ -25,6 +25,10 @@ struct PitParams {
     std::size_t max_cells = 200000;
     double max_rise_m = 8.0;
     std::size_t max_layer_cells = 4096;  // a wetted layer larger than this is open terrain, not a pit
+    // Rims proven false (their scout landed back in the same body): treated as wall so the body is certified up
+    // to its next real exit (open-reservoir search). Cells within block_r horizontally, y in [b.y-1.5, b.y+0.6].
+    std::vector<Vec3> blocked;
+    double block_r = 1.0;
 };
 struct PitKnot {
     double level_y = 0;      // absolute y of the water surface
@@ -202,6 +206,12 @@ inline PitExtension certify_basin(const TerrainView& t, const std::vector<Vec3>&
     };
     bool unknown = false;
     const auto free_at = [&](std::int64_t x, std::int64_t y, std::int64_t z) {
+        if (!p.blocked.empty()) {
+            const Vec3 cc = centre(x, y, z);
+            for (const Vec3& b : p.blocked)
+                if (std::abs(cc.x - b.x) <= p.block_r && std::abs(cc.z - b.z) <= p.block_r && cc.y >= b.y - 1.5 && cc.y <= b.y + 0.6)
+                    return false;
+        }
         const auto sd = t.sdf(centre(x, y, z));
         if (!sd) {
             unknown = true;
