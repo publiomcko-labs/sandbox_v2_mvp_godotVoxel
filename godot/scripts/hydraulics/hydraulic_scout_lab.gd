@@ -10,6 +10,7 @@ const OVERFLOW := preload("res://scripts/hydraulics/hydraulic_overflow_launch.gd
 const FIXTURE := preload("res://scripts/hydraulics/hydraulic_network_fixture.gd")
 const MERGE_FIXTURE := preload("res://scripts/hydraulics/hydraulic_network_merge_fixture.gd")
 const MULTILINK_FIXTURE := preload("res://scripts/hydraulics/hydraulic_network_multilink_fixture.gd")
+const SURCHARGE := preload("res://scripts/hydraulics/hydraulic_surcharge.gd")
 const RATING := preload("res://scripts/hydraulics/hydraulic_mouth_rating.gd")
 const MERGE := preload("res://scripts/hydraulics/hydraulic_merge_nomination.gd")
 var runtime: Node
@@ -92,6 +93,12 @@ var _fixture_auto:=false
 var _fixture_merge:=false
 var _fixture_multilink:=false
 var _rating_mode:=false
+var _surcharge_mode:=false
+var _surcharge: RefCounted
+var _surcharge_base: Dictionary={}
+var _surcharge_stage:=0
+var _surcharge_peak:=0.0
+var _surcharge_log_tick:=0
 const RATING_GRAVITY:=9.81
 const RATING_DENSITY:=1000.0 # matches this lab's registered material
 const RATING_CD:=1.0 # ideal critical section; not calibrated
@@ -167,6 +174,7 @@ func _start() -> void:
     _fixture_multilink=_fixture_merge and OS.get_environment("HYD_LAB_NETWORK_MULTILINK_FIXTURE")=="1"
     _fixture_definition=MULTILINK_FIXTURE if _fixture_multilink else MERGE_FIXTURE if _fixture_merge else FIXTURE
     _fixture_auto=_fixture and OS.get_environment("HYD_LAB_NETWORK_AUTORUN")=="1"
+    _surcharge_mode=_rating_mode and _fixture_auto and _fixture_merge and not _fixture_multilink and OS.get_environment("HYD_LAB_PHYSICAL_SURCHARGE")=="1"
     var base:=ProjectSettings.globalize_path("user://hyd_scout_lab_"+str(Time.get_ticks_usec()))
     var mod:=base.path_join("mods/preview")
     if DirAccess.make_dir_recursive_absolute(mod.path_join("content"))!=OK:
@@ -447,6 +455,11 @@ func _draw_cells(cells: PackedInt32Array,stride: int = 4) -> bool:
     return true
 
 func _clear_visuals() -> void:
+    _surcharge=null
+    _surcharge_base={}
+    _surcharge_stage=0
+    _surcharge_peak=0.0
+    _surcharge_log_tick=0
     for marks: Array in _network_markers:
         for mark: MeshInstance3D in marks:
             if is_instance_valid(mark) and not mark.is_queued_for_deletion():
@@ -650,7 +663,9 @@ func _on_input(event: InputEvent) -> void:
             KEY_F8:
                 if _implicit_mode:
                     _implicit_speed=10 if _implicit_speed==1 else 100 if _implicit_speed==10 else 1
-                    if is_instance_valid(_implicit_flow) and _mode.begins_with("IMPLICIT_"):
+                    if _mode=="IMPLICIT_SOBRECARGA" and is_instance_valid(_surcharge):
+                        _surcharge_hud(_surcharge.state())
+                    elif is_instance_valid(_implicit_flow) and _mode.begins_with("IMPLICIT_"):
                         _implicit_fill_hud()
             KEY_EQUAL, KEY_PLUS, KEY_KP_ADD: _adjust_dose(100)
             KEY_MINUS, KEY_KP_SUBTRACT: _adjust_dose(-100)
@@ -921,6 +936,8 @@ func _on_frame() -> void:
                 _inconclusive("Sem soleira local unida ao DOM: "+str(source.get("rim_join_reason","perfil preservado")))
                 return
             _fill_hud()
+        "IMPLICIT_SOBRECARGA":
+            _advance_surcharge(now)
         "IMPLICIT_FINAL_DRAW":
             _draw_implicit_final()
         "IMPLICIT_PRONTO","IMPLICIT_ENCHENDO","IMPLICIT_PAUSADO","IMPLICIT_BOCA_PAUSADA","IMPLICIT_LIMITE","IMPLICIT_FLUXO","IMPLICIT_FLUXO_PAUSADO","IMPLICIT_DESTINO_CHEIO":
@@ -1326,6 +1343,8 @@ func _implicit_fill_hud() -> void:
     _show("%s\nBacia 1: %.1f / %.1f L | nivel %.3f m\n%s%d bacias | %d links | total %.1f L\nTransito %.1f L | pendente %.1f L\nDose %d L/s | tempo %dx | massa %s"%[note,float(source.stock_ml)/1000.0,float(source.capacity_ml)/1000.0,float(source.height_m),tail_text,basins.size(),int(state.link_count),float(state.total_ml)/1000.0,float(state.transit_ml)/1000.0,float(state.pending_ml)/1000.0,_dose_l,_implicit_speed,"conservada" if state.conserved else "INVALIDA"])
 
 func _toggle_implicit_fill() -> void:
+    if _mode=="IMPLICIT_SOBRECARGA":
+        return
     print("HYD_LAB IMPLICIT_MOUTH_ACTION scenario=",_scenario," mode=",_mode," basin=",_implicit_models.size())
     if _mode=="IMPLICIT_BOCA_PAUSADA":
         _launch_implicit_overflow()
@@ -2753,9 +2772,93 @@ func _fixture_verify_rating(state: Dictionary,all_visible: bool) -> void:
     if not ok:
         _inconclusive("Fixture vazao: secoes/simetria/estoque nao comprovados")
         return
-    _fixture_result=true
+    _fixture_result=not _surcharge_mode
     print("HYD_LAB MOUTH_RATING_SYNTHETIC PASS scenario=",_scenario," mouths=2 q_25cm_lps=",values," actual_q_lps=0 total_ml=",state.total_ml," input_ml=",state.input_ml," links=0 conserved=true camera=true no_authority=true")
-    _implicit_fill_hud()
+    if _surcharge_mode:
+        _begin_surcharge(state,mouths)
+    else:
+        _implicit_fill_hud()
+
+func _begin_surcharge(base: Dictionary,mouths: Array) -> void:
+    var sections: Array[Dictionary]=[]
+    var targets: Array[int]=[]
+    for mouth: Dictionary in mouths:
+        var target: int=_fixture_definition.outlet_target(0,mouth.position)
+        if target not in [1,2] or target in targets:
+            _inconclusive("Sobrecarga: bocas nao independentes na fixture")
+            return
+        targets.append(target)
+        sections.append(mouth.get("rating_section",{}))
+    # Two opposite cardinal sections of the known fixture, no overlapping
+    # mouth or inferred additional outlet. This is not a general topology test.
+    if sections.size()!=2 or sections[0].crest.x*sections[1].crest.x>=0.0:
+        _inconclusive("Sobrecarga: secoes sobrepostas")
+        return
+    var crest: Vector3=mouths[0].position
+    var cap: float=base.basins[0].height_m
+    var proof:=SURCHARGE.capture_planform(runtime.geometry_query,_implicit_final_top,cap,crest.y+0.25,_launch_revision,_launch_generation)
+    if proof.is_empty() or not _epoch_current() or not _no_authority():
+        _inconclusive("Sobrecarga: envelope SDF desconhecido ou nao monotono")
+        return
+    _surcharge=SURCHARGE.new()
+    if not _surcharge.begin(proof,_implicit_final_top,int(base.source_ml),sections,_launch_revision,_launch_generation):
+        _inconclusive("Sobrecarga: volume/portas incompatíveis")
+        return
+    _surcharge_base=base.duplicate(true)
+    _surcharge_stage=0
+    _surcharge_peak=0.0
+    _surcharge_log_tick=0
+    _fill_due=Time.get_ticks_msec()+100
+    _mode="IMPLICIT_SOBRECARGA"
+    print("HYD_LAB SURCHARGE_PROFILE PASS scenario=",_scenario," area_m2=",proof.area_m2," cap_m=",cap," crest_m=",crest.y," samples=",proof.samples," base_ml=",base.source_ml," model=FIXED_PLANFORM_FREE_EXPORT certified=false")
+    _surcharge_hud(_surcharge.state())
+
+func _surcharge_hud(s: Dictionary) -> void:
+    _show("Sobrecarga PROVISORIA: area fixa, descarga livre nas 2 bocas\nNivel %.3f m | acima da soleira %.3f m | estoque %.1f L\nBoca 1 %.2f L/s | boca 2 %.2f L/s | exportado %.1f L\nFonte %s | entrada %.1f L | destino ainda nao acoplado\n%s"%[float(s.level_m),float(s.head_m),float(s.stock_ml)/1000.0,float(s.port_lps[0]),float(s.port_lps[1]),float(s.exported_ml)/1000.0,"200 L/s" if _surcharge_stage==0 else "desligada",float(s.input_ml)/1000.0,"Teste concluido. Feche para salvar." if _fixture_result else "Aguarde subida e descida do nivel; camera livre."])
+
+func _advance_surcharge(now: int) -> void:
+    if not _epoch_current() or not _no_authority() or not is_instance_valid(_surcharge) or not is_instance_valid(_implicit_flow):
+        _inconclusive("Sobrecarga: epoch/autoridade alterado",true)
+        return
+    var base: Dictionary=_implicit_flow.state()
+    if not base.conserved or base.source_ml!=_surcharge_base.source_ml or base.input_ml!=_surcharge_base.input_ml or base.tick!=_surcharge_base.tick or base.link_count!=0 or base.transit_ml!=0 or base.pending_ml!=0:
+        _inconclusive("Sobrecarga: estoque base alterado",true)
+        return
+    if _fixture_result or now<_fill_due:
+        return
+    _fill_due=now+100
+    var s: Dictionary=_surcharge.state()
+    for i in range(_implicit_speed):
+        if not _surcharge.step(20000 if _surcharge_stage==0 else 0,_launch_revision,_launch_generation):
+            _inconclusive("Sobrecarga: passo recusado",true)
+            return
+        s=_surcharge.state()
+        if _surcharge_stage==0 and float(s.head_m)>=0.18:
+            _surcharge_stage=1
+            _surcharge_peak=float(s.head_m)
+            print("HYD_LAB SURCHARGE_SOURCE_OFF PASS scenario=",_scenario," tick=",s.tick," head_m=",s.head_m," input_ml=",s.input_ml," q_lps=",s.port_lps)
+            break
+        if _surcharge_stage==1 and float(s.head_m)<=0.12:
+            _surcharge_stage=2
+            break
+    if not _implicit_views[0].set_water(_surcharge.water(),float(s.level_m)):
+        _inconclusive("Sobrecarga: superficie invalida",true)
+        return
+    for m in range(_network_markers[0].size()):
+        var marker: MeshInstance3D=_network_markers[0][m]
+        if is_instance_valid(marker):
+            marker.material_override.albedo_color=Color(0.08,0.55,1.0) if float(s.port_lps[m])>0.0 else Color(1.0,0.58,0.09)
+    if int(s.tick)-_surcharge_log_tick>=200:
+        _surcharge_log_tick=int(s.tick)
+        print("HYD_LAB SURCHARGE_PROGRESS scenario=",_scenario," tick=",s.tick," head_m=",s.head_m," q_lps=",s.port_lps," stock_ml=",s.stock_ml," export_ml=",s.exported_ml)
+    if _surcharge_stage==2:
+        var ok: bool=s.conserved and s.stock_ml+s.exported_ml==s.input_ml and s.port_ml[0]>0 and s.port_ml[1]>0 and absi(s.port_ml[0]-s.port_ml[1])<=1 and s.rejected_ml==0 and _surcharge_peak>=0.18 and float(s.head_m)<=0.12 and _camera_moved and _implicit_views[0].water_count>0
+        if not ok:
+            _inconclusive("Sobrecarga: balanço ou resposta dinamica inconclusiva")
+            return
+        _fixture_result=true
+        print("HYD_LAB SURCHARGE_SYNTHETIC PASS scenario=",_scenario," peak_head_m=",_surcharge_peak," final_head_m=",s.head_m," ports_ml=",s.port_ml," stock_ml=",s.stock_ml," export_ml=",s.exported_ml," input_ml=",s.input_ml," conserved=true camera=true no_authority=true")
+    _surcharge_hud(s)
 
 func _fixture_drive(now: int) -> void:
     if _fixture_result or not _fixture_auto:
