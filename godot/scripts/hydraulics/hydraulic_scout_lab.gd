@@ -12,6 +12,9 @@ const MERGE_FIXTURE := preload("res://scripts/hydraulics/hydraulic_network_merge
 const MULTILINK_FIXTURE := preload("res://scripts/hydraulics/hydraulic_network_multilink_fixture.gd")
 const SURCHARGE := preload("res://scripts/hydraulics/hydraulic_surcharge.gd")
 const SHORELINE := preload("res://scripts/hydraulics/hydraulic_expanded_shoreline.gd")
+const DYNAMIC_FIXTURE := preload("res://scripts/hydraulics/hydraulic_dynamic_fixture.gd")
+const DYNAMIC_GEOMETRY := preload("res://scripts/hydraulics/hydraulic_dynamic_geometry.gd")
+const DYNAMIC_CONTROL := preload("res://scripts/hydraulics/hydraulic_dynamic_control.gd")
 const BACKWATER_FIXTURE := preload("res://scripts/hydraulics/hydraulic_backwater_fixture.gd")
 const BACKWATER_GEOMETRY := preload("res://scripts/hydraulics/hydraulic_backwater_geometry.gd")
 const BACKWATER_CONTROL := preload("res://scripts/hydraulics/hydraulic_backwater_control.gd")
@@ -102,6 +105,22 @@ var _surcharge_mode:=false
 var _physical_network_mode:=false
 var _head_sweep_mode:=false
 var _shoreline_mode:=false
+var _dynamic_mode:=false
+var _dynamic_control: RefCounted
+var _dynamic_search:=false
+var _dynamic_before: Dictionary={}
+var _dynamic_frontier: Dictionary={}
+var _dynamic_frontier_mark: MeshInstance3D
+var _dynamic_sections: Array[Dictionary]=[]
+var _dynamic_source_identity:=0
+var _dynamic_source_group:=0
+var _dynamic_phase:=0
+var _dynamic_hold:=0
+var _dynamic_append_input:=0
+var _dynamic_merge_input:=0
+var _dynamic_refill:=0
+var _dynamic_last_log:=0
+var _dynamic_received:=false
 var _backwater_mode:=false
 var _backwater_models: Array[RefCounted]=[]
 var _backwater_views: Array[Node3D]=[]
@@ -207,8 +226,9 @@ func _start() -> void:
     _head_sweep_mode=_physical_network_mode and OS.get_environment("HYD_LAB_PHYSICAL_HEAD_SWEEP")=="1"
     _shoreline_mode=_head_sweep_mode and OS.get_environment("HYD_LAB_EXPANDED_SHORELINE")=="1"
     _backwater_mode=_shoreline_mode and OS.get_environment("HYD_LAB_BACKWATER")=="1"
+    _dynamic_mode=_backwater_mode and OS.get_environment("HYD_LAB_DYNAMIC_NETWORK")=="1"
     if _backwater_mode:
-        _fixture_definition=BACKWATER_FIXTURE
+        _fixture_definition=DYNAMIC_FIXTURE if _dynamic_mode else BACKWATER_FIXTURE
     var base:=ProjectSettings.globalize_path("user://hyd_scout_lab_"+str(Time.get_ticks_usec()))
     var mod:=base.path_join("mods/preview")
     if DirAccess.make_dir_recursive_absolute(mod.path_join("content"))!=OK:
@@ -252,7 +272,7 @@ func _start() -> void:
         _dose_l=20000 if _fixture_merge else 5000
         _implicit_speed=10
         _fixture_started=Time.get_ticks_msec()
-        print("HYD_LAB WORLD_SYNTHETIC PASS fixture=","BACKWATER" if _backwater_mode else "MULTILINK_DIAMOND" if _fixture_multilink else "MERGE_DIAMOND" if _fixture_merge else "DIAMOND"," world=",base," auto=",_fixture_auto)
+        print("HYD_LAB WORLD_SYNTHETIC PASS fixture=","DYNAMIC_NETWORK" if _dynamic_mode else "BACKWATER" if _backwater_mode else "MULTILINK_DIAMOND" if _fixture_multilink else "MERGE_DIAMOND" if _fixture_merge else "DIAMOND"," world=",base," auto=",_fixture_auto)
     else:
         print("HYD_LAB WORLD_NORMAL PASS seed=",OS.get_environment("V3_WORLD_SEED")," fixture=",OS.get_environment("HYD_SCOUT_V7_FIXTURE")," world=",base)
     print("HYD_LAB BASIN_PRODUCER ","IMPLICIT_SDF_AFFINE" if _implicit_mode else "LEGACY_EXPLICIT")
@@ -489,6 +509,21 @@ func _draw_cells(cells: PackedInt32Array,stride: int = 4) -> bool:
     return true
 
 func _clear_visuals() -> void:
+    _dynamic_control=null
+    _dynamic_search=false
+    _dynamic_before={}
+    _dynamic_frontier={}
+    _dynamic_frontier_mark=null
+    _dynamic_sections.clear()
+    _dynamic_source_identity=0
+    _dynamic_source_group=0
+    _dynamic_phase=0
+    _dynamic_hold=0
+    _dynamic_append_input=0
+    _dynamic_merge_input=0
+    _dynamic_refill=0
+    _dynamic_last_log=0
+    _dynamic_received=false
     for view in _backwater_views:
         if is_instance_valid(view) and not view.is_queued_for_deletion():
             view.queue_free()
@@ -721,7 +756,9 @@ func _on_input(event: InputEvent) -> void:
             KEY_F8:
                 if _implicit_mode:
                     _implicit_speed=10 if _implicit_speed==1 else 100 if _implicit_speed==10 else 1
-                    if _mode=="IMPLICIT_BACKWATER" and is_instance_valid(_backwater):
+                    if _mode in ["IMPLICIT_DYNAMIC","IMPLICIT_DYNAMIC_FRONTIER"] and is_instance_valid(_dynamic_control):
+                        _dynamic_hud(_dynamic_control.state())
+                    elif _mode=="IMPLICIT_BACKWATER" and is_instance_valid(_backwater):
                         _backwater_hud(_backwater.state())
                     elif _mode=="IMPLICIT_SOBRECARGA" and is_instance_valid(_surcharge):
                         _surcharge_hud(_surcharge.state())
@@ -801,7 +838,7 @@ func _on_frame() -> void:
         _previous_camera=inspection.global_transform
     if _mode=="INCONCLUSIVO" and _launch_generation>0 and not _epoch_current() and is_instance_valid(_marker):
         _clear_visuals()
-    if _mode in ["VOO","REPOUSO","DOM","PRONTO","ENCHENDO","PAUSADO","BOCA_PAUSADA","LIMITE_OBSERVADO","IMPLICIT_FINAL_DRAW","IMPLICIT_PRONTO","IMPLICIT_ENCHENDO","IMPLICIT_PAUSADO","IMPLICIT_BOCA_PAUSADA","IMPLICIT_LIMITE","IMPLICIT_FLUXO","IMPLICIT_FLUXO_PAUSADO","IMPLICIT_DESTINO_CHEIO","IMPLICIT_OVERFLOW_RETRY","IMPLICIT_SOBRECARGA","IMPLICIT_BACKWATER"] and not _epoch_current():
+    if _mode in ["VOO","REPOUSO","DOM","PRONTO","ENCHENDO","PAUSADO","BOCA_PAUSADA","LIMITE_OBSERVADO","IMPLICIT_FINAL_DRAW","IMPLICIT_PRONTO","IMPLICIT_ENCHENDO","IMPLICIT_PAUSADO","IMPLICIT_BOCA_PAUSADA","IMPLICIT_LIMITE","IMPLICIT_FLUXO","IMPLICIT_FLUXO_PAUSADO","IMPLICIT_DESTINO_CHEIO","IMPLICIT_OVERFLOW_RETRY","IMPLICIT_SOBRECARGA","IMPLICIT_BACKWATER","IMPLICIT_DYNAMIC","IMPLICIT_DYNAMIC_FRONTIER"] and not _epoch_current():
         _inconclusive("STALE: terreno/streaming mudou",true)
         return
     if (_mode in ["VOO","REPOUSO","DOM"] or (_implicit_mode and _mode.begins_with("IMPLICIT_"))) and not _camera_moved and is_instance_valid(inspection) and _epoch_current() and camera_changed:
@@ -890,7 +927,8 @@ func _on_frame() -> void:
                 if _implicit_route_steps<=0 or points.size()!=_implicit_route_steps+1 or _implicit_route_length<=0.0:
                     _pause_overflow("Rota de transbordamento incompleta")
                     return
-                var departure: Dictionary=OVERFLOW.departure(_overflow_plan,points,segment.to,_implicit_models[_network_from if _network else _implicit_models.size()-1],_launch_revision,_launch_generation)
+                var departure_model: RefCounted=_backwater_models[0] if _dynamic_search else _implicit_models[_network_from if _network else _implicit_models.size()-1]
+                var departure: Dictionary=OVERFLOW.departure(_overflow_plan,points,segment.to,departure_model,_launch_revision,_launch_generation)
                 if not departure.ok:
                     _retry_overflow(str(departure.reason),departure)
                     return
@@ -908,10 +946,10 @@ func _on_frame() -> void:
                 return
             if not runtime.geometry_query.ordered_idle():
                 return
-            if _backwater_mode and _implicit_receiver:
+            if _backwater_mode and not _dynamic_mode and _implicit_receiver:
                 _backwater_receiver_ready(now)
                 return
-            if _network and _implicit_receiver and _network_existing_receiver():
+            if _network and _implicit_receiver and not _dynamic_mode and _network_existing_receiver():
                 return
             var nomination:=REQUEST.from_rest(runtime,_rest,_rise_ticks,_radius,material)
             if nomination.get("status")!="NOMINATED":
@@ -1003,6 +1041,11 @@ func _on_frame() -> void:
             _advance_surcharge(now)
         "IMPLICIT_BACKWATER":
             _advance_backwater(now)
+        "IMPLICIT_DYNAMIC":
+            _advance_dynamic(now)
+        "IMPLICIT_DYNAMIC_FRONTIER":
+            if now>=_dynamic_hold:
+                _launch_dynamic_frontier(now)
         "IMPLICIT_FINAL_DRAW":
             _draw_implicit_final()
         "IMPLICIT_PRONTO","IMPLICIT_ENCHENDO","IMPLICIT_PAUSADO","IMPLICIT_BOCA_PAUSADA","IMPLICIT_LIMITE","IMPLICIT_FLUXO","IMPLICIT_FLUXO_PAUSADO","IMPLICIT_DESTINO_CHEIO":
@@ -1134,6 +1177,9 @@ func _draw_implicit_final() -> void:
     print("HYD_LAB IMPLICIT_FINAL PASS scenario=",_scenario," capacity_ml=",_implicit_final_capacity," parts=",_last_total," shell_triangles=",int(_implicit_view.shell_count/3.0)," top_triangles=",int(_implicit_view.top_count/3.0)," live_pages=",_cell_snapshots," containment_certified=false")
     _implicit_final_shell=PackedVector3Array()
     _implicit_final_top=PackedVector3Array()
+    if _dynamic_mode and _implicit_receiver:
+        _dynamic_receiver_ready(Time.get_ticks_msec())
+        return
     if _implicit_merge_search:
         _commit_implicit_merge()
         return
@@ -1415,14 +1461,14 @@ func _implicit_fill_hud() -> void:
     if _fixture and _fixture_result and _mode=="IMPLICIT_LIMITE":
         note="Fixture MULTILINK: 3 fusoes, 2 links internos retirados, nova bacia | teste concluido. Feche para registrar." if _fixture_multilink else "Fixture FUSAO: 2 fusoes, 2 bacias, 2 links | teste concluido. Feche para registrar." if _fixture_merge else "Fixture DIAMANTE: 4 bacias, 4 links | teste concluido. Feche para registrar."
     if _physical_network_mode and is_instance_valid(_surcharge) and _mode=="IMPLICIT_BOCA_PAUSADA":
-        note="Rede fisica: Scout descobrindo receptores; fonte em pausa. "+str(_implicit_models.size()-1)+"/2 ramais."
+        note="Rede fisica: Scout descobrindo receptores; fonte em pausa. "+("receptores iniciais" if _dynamic_mode else str(_implicit_models.size()-1)+"/2 ramais.")
     elif _rating_mode and _mode=="IMPLICIT_BOCA_PAUSADA":
         note=("Teste de secao concluido. Feche para salvar. " if _fixture_result else "Medicao provisoria, sem emissao. ")+_rating_hud(state)
     var tail_text: String="Ultima %d: %.1f / %.1f L | nivel %.3f m\n"%[basins.size(),float(tail.stock_ml)/1000.0,float(tail.capacity_ml)/1000.0,float(tail.height_m)] if basins.size()>1 else ""
     _show("%s\nBacia 1: %.1f / %.1f L | nivel %.3f m\n%s%d bacias | %d links | total %.1f L\nTransito %.1f L | pendente %.1f L\nDose %d L/s | tempo %dx | massa %s"%[note,float(source.stock_ml)/1000.0,float(source.capacity_ml)/1000.0,float(source.height_m),tail_text,basins.size(),int(state.link_count),float(state.total_ml)/1000.0,float(state.transit_ml)/1000.0,float(state.pending_ml)/1000.0,_dose_l,_implicit_speed,"conservada" if state.conserved else "INVALIDA"])
 
 func _toggle_implicit_fill() -> void:
-    if _mode in ["IMPLICIT_SOBRECARGA","IMPLICIT_BACKWATER"]:
+    if _mode in ["IMPLICIT_SOBRECARGA","IMPLICIT_BACKWATER","IMPLICIT_DYNAMIC","IMPLICIT_DYNAMIC_FRONTIER"]:
         return
     print("HYD_LAB IMPLICIT_MOUTH_ACTION scenario=",_scenario," mode=",_mode," basin=",_implicit_models.size())
     if _mode=="IMPLICIT_BOCA_PAUSADA":
@@ -1505,12 +1551,19 @@ func _discard_overflow_candidate() -> void:
     _implicit_cursor=0
 
 func _overflow_stock_unchanged() -> bool:
+    if _dynamic_search:
+        return _epoch_current() and _no_authority() and is_instance_valid(_dynamic_control) and not _dynamic_before.is_empty() and _dynamic_control.state()==_dynamic_before
     if not _epoch_current() or not is_instance_valid(_implicit_flow) or not _no_authority():
         return false
     var state: Dictionary=_implicit_flow.state()
     return (OVERFLOW.same_idle_stock(_overflow_before,state) if _network else OVERFLOW.same_full_stock(_overflow_before,state)) and int(state.get("link_count",-1))==_implicit_routes.size() and state.get("basins",[]).size()==_implicit_views.size()
 
 func _pause_overflow(reason: String) -> void:
+    if _dynamic_search:
+        var unchanged:=_overflow_stock_unchanged()
+        _discard_overflow_candidate()
+        _inconclusive("Scout D: "+reason+" | estoque preservado="+str(unchanged),not unchanged)
+        return
     if not _epoch_current() or not is_instance_valid(_implicit_flow):
         _inconclusive(reason,true)
         return
@@ -2723,7 +2776,7 @@ func _native_surface_focal(camera_before: Transform3D) -> bool:
 # receiver coverage, mouth inventory and existing graph ledger as manual mode.
 func _fixture_identity(model: RefCounted) -> int:
     var found: int=-1
-    var identities: Array=range(3) if _backwater_mode else [0,1,2,3,7] if _fixture_multilink else range(4 if _fixture_merge else 5)
+    var identities: Array=range(4) if _dynamic_mode else range(3) if _backwater_mode else [0,1,2,3,7] if _fixture_multilink else range(4 if _fixture_merge else 5)
     for id: int in identities:
         if model.water_contains(_launch_revision,_launch_generation,_fixture_definition.center(id)):
             if found!=-1:
@@ -2924,6 +2977,8 @@ func _begin_surcharge(base: Dictionary,mouths: Array) -> void:
     if _backwater_mode:
         _backwater_models.resize(2)
         _backwater_views.resize(2)
+        if _dynamic_mode:
+            _dynamic_sections.resize(2)
     if _head_sweep_mode:
         _head_sweep_sections=sections.duplicate(true)
     _surcharge_stage=0
@@ -3362,6 +3417,268 @@ func _advance_backwater(now: int) -> void:
         _fixture_result=true
         print("HYD_LAB BACKWATER_SYNTHETIC PASS scenario=",_scenario," peak_m=",_backwater_peak," levels=",state.levels," final_q_lps=",state.last.q_lps," stocks_ml=",state.stock_ml," input_ml=",state.input_ml," transit_ml=0 pending_ml=0 conserved=true camera=true no_authority=true")
     _backwater_hud(state)
+
+# Provisional dynamic graph: B's second outlet is found by its actual DOM
+# before B can fill past it. D is not admitted (or searched) until the
+# front reaches that outlet. During the Scout/DOM transaction all input
+# and transport pause; the already admitted water remains visible.
+func _dynamic_receiver_ready(now: int) -> void:
+    if not _overflow_stock_unchanged() or _network_partial or not is_instance_valid(_implicit_current_model):
+        _inconclusive("Rede dinamica: estoque ou inventario invalido")
+        return
+    var target: int=_fixture_definition.outlet_target(1 if _dynamic_search else 0,_implicit_mouth.position)
+    var expected:=3 if _dynamic_search else target
+    if expected not in ([3] if _dynamic_search else [1,2]) or target!=expected or _fixture_identity(_implicit_current_model)!=target:
+        _inconclusive("Rede dinamica: receptor fora do componente esperado")
+        return
+    var upstream: RefCounted=_backwater_models[0] if _dynamic_search else _surcharge.expanded_model()
+    var incoming: Dictionary=_dynamic_frontier.rating_section if _dynamic_search else _head_sweep_sections[_network_index]
+    var g:=DYNAMIC_GEOMETRY.expand(runtime.geometry_query,upstream,incoming,_implicit_current_model,_network_current,_network_partial,_rest,_launch_revision,_launch_generation)
+    if g.get("status")!="OBSERVED_DYNAMIC_CONTROL" or (not g.frontier.is_empty())!=(target==1):
+        print("HYD_LAB DYNAMIC_GEOMETRY_DIAGNOSTIC scenario=",_scenario," target=",target," detail=",g)
+        _inconclusive("Rede dinamica: "+str(g.get("reason","FRONTIER_COUNT")))
+        return
+    var model: RefCounted=g.model
+    if _fixture_identity(model)!=target or model.water_overlaps(_surcharge.expanded_model()):
+        _inconclusive("Rede dinamica: volume duplicado")
+        return
+    for previous in _backwater_models:
+        if is_instance_valid(previous) and model.water_overlaps(previous):
+            _inconclusive("Rede dinamica: receptores sobrepostos")
+            return
+    var upper: Dictionary=model.water_section(_launch_revision,_launch_generation,float(g.profile.ceiling_ticks)/16.0)
+    if not _implicit_view.replace_top(upper.get("vertices",PackedVector3Array()),int(g.profile.ceiling_ticks)):
+        _inconclusive("Rede dinamica: limite visual invalido")
+        return
+    if is_instance_valid(_selected_mark):
+        _selected_mark.queue_free()
+        _selected_mark=null
+    print("HYD_LAB DYNAMIC_RECEIVER PASS scenario=",_scenario," target=",target," actual_scout_steps=",_implicit_route_steps," base_ml=",g.base_ml," limit_ml=",g.profile.capacity_ml," widths=",g.widths," frontier=",not g.frontier.is_empty()," overlap=false")
+    if target==1:
+        _dynamic_frontier=g.frontier.duplicate(true)
+        if _fixture_definition.outlet_target(1,_dynamic_frontier.position)!=3:
+            _inconclusive("Rede dinamica: nova boca nao corresponde ao terreno")
+            return
+        _dynamic_frontier_mark=MeshInstance3D.new()
+        var sphere:=SphereMesh.new()
+        sphere.radius=0.18
+        sphere.height=0.36
+        _dynamic_frontier_mark.mesh=sphere
+        _dynamic_frontier_mark.material_override=_material_for(Color(1.0,0.65,0.12))
+        _dynamic_frontier_mark.position=_dynamic_frontier.position
+        runtime.terrain.add_child(_dynamic_frontier_mark)
+        _implicit_marks.append(_dynamic_frontier_mark)
+        print("HYD_LAB DYNAMIC_FRONTIER_OBSERVED PASS scenario=",_scenario," from=1 crest=",_dynamic_frontier.position," measured=true active=false")
+    if _dynamic_search:
+        var old: Dictionary=_dynamic_before
+        if not _dynamic_control.append_receiver(1,incoming,g.profile,_launch_revision,_launch_generation):
+            _inconclusive("Rede dinamica: transacao de expansao recusada")
+            return
+        var after: Dictionary=_dynamic_control.state()
+        if after.tick!=old.tick or after.input_ml!=old.input_ml or after.stock_ml.slice(0,3)!=old.stock_ml or after.stock_ml[3]!=0 or after.edge_count!=3 or not after.conserved or after.source_identity!=_dynamic_source_identity:
+            _inconclusive("Rede dinamica: transacao violou identidade/estoque",true)
+            return
+        _backwater_models.append(model)
+        _backwater_views.append(_implicit_view)
+        _dynamic_search=false
+        _dynamic_before={}
+        _dynamic_append_input=after.input_ml
+        print("HYD_LAB DYNAMIC_APPEND PASS scenario=",_scenario," controls=4 links=3 inherited_ml=",old.input_ml," before_stocks=",old.stock_ml," after_stocks=",after.stock_ml," source_identity=",after.source_identity," tick_unchanged=true conserved=true")
+        _mode="IMPLICIT_DYNAMIC"
+        _dynamic_hold=now+3000
+    else:
+        if is_instance_valid(_backwater_models[target-1]):
+            _inconclusive("Rede dinamica: receptor repetido")
+            return
+        _backwater_models[target-1]=model
+        _backwater_views[target-1]=_implicit_view
+        _dynamic_sections[target-1]=incoming
+        _network_used[0][_network_index]=true
+    _implicit_view=null
+    var trail:=MeshInstance3D.new()
+    trail.mesh=_trail.mesh
+    trail.material_override=_trail_material
+    runtime.terrain.add_child(trail)
+    _implicit_link_nodes.append(trail)
+    _overflow_plans.clear()
+    _overflow_plan={}
+    _overflow_before={}
+    _overflow_note=""
+    _implicit_receiver=false
+    if is_instance_valid(_dynamic_control):
+        _dynamic_hud(_dynamic_control.state())
+        return
+    if not is_instance_valid(_backwater_models[0]) or not is_instance_valid(_backwater_models[1]):
+        if not _network_select(false):
+            _inconclusive("Rede dinamica: ramal inicial ausente")
+            return
+        _mode="IMPLICIT_BOCA_PAUSADA"
+        _implicit_pause_seen=true
+        _implicit_fill_hud()
+        return
+    if _dynamic_frontier.is_empty() or not OVERFLOW.same_idle_stock(_surcharge_base,_implicit_flow.state()):
+        _inconclusive("Rede dinamica: base ou nova boca ausente")
+        return
+    var profiles: Array[Dictionary]=[_surcharge.expanded_model().water_profile(_launch_revision,_launch_generation),_backwater_models[0].water_profile(_launch_revision,_launch_generation),_backwater_models[1].water_profile(_launch_revision,_launch_generation)]
+    var edges: Array[Dictionary]=[{"a":0,"b":1,"section":_dynamic_sections[0]},{"a":0,"b":2,"section":_dynamic_sections[1]}]
+    var initial:=PackedInt64Array([int(_surcharge_base.source_ml),0,0])
+    _dynamic_source_identity=int(_surcharge_base.get("source_identity",0))
+    _dynamic_source_group=int(_surcharge_base.get("source_group",0))
+    _dynamic_control=DYNAMIC_CONTROL.new()
+    if not _dynamic_control.begin(profiles,edges,initial,{"a":1,"section":_dynamic_frontier.rating_section},_launch_revision,_launch_generation,_dynamic_source_identity,_dynamic_source_group):
+        _inconclusive("Rede dinamica: controle recusado")
+        return
+    _end_fill()
+    _mode="IMPLICIT_DYNAMIC"
+    _fill_due=now+100
+    print("HYD_LAB DYNAMIC_READY PASS scenario=",_scenario," controls=3 links=2 frontier=1 source_identity=",_dynamic_source_identity," input_ml=",initial[0])
+    _dynamic_hud(_dynamic_control.state())
+
+func _launch_dynamic_frontier(now: int) -> void:
+    if not _epoch_current() or not _no_authority() or not is_instance_valid(_dynamic_control) or not _dynamic_control.due() or _dynamic_frontier.is_empty() or not runtime.geometry_query.ordered_idle() or not runtime.hydraulic_preview_idle():
+        _inconclusive("Rede dinamica: transbordamento nao disponivel")
+        return
+    _dynamic_before=_dynamic_control.state()
+    _dynamic_search=true
+    _network_from=1
+    _implicit_mouth=_dynamic_frontier
+    _overflow_plans=OVERFLOW.plans(_implicit_mouth)
+    if _overflow_plans.is_empty():
+        _inconclusive("Rede dinamica: Scout sem saida confirmada")
+        return
+    _overflow_attempt=0
+    _overflow_note=""
+    _mode="IMPLICIT_OVERFLOW_RETRY"
+    _deadline=now+60000
+    print("HYD_LAB DYNAMIC_SCOUT_TRIGGER PASS scenario=",_scenario," from=1 target=3 tick=",_dynamic_before.tick," stock_ml=",_dynamic_before.stock_ml," input_ml=",_dynamic_before.input_ml)
+    _show("B transbordou: Scout busca D; estoque e fonte em pausa durante a transacao.")
+
+func _dynamic_hud(state: Dictionary) -> void:
+    var labels: Array[String]=[]
+    for i in range(state.levels.size()):
+        labels.append("%s %.3f m"%[DYNAMIC_FIXTURE.NAMES[i],state.levels[i]])
+    var flows: Array[String]=[]
+    var q: PackedFloat64Array=state.last.get("q_lps",PackedFloat64Array())
+    for j in range(q.size()):
+        flows.append("%s %.2f L/s"%[["A-B","A-C","B-D"][j],q[j]])
+    var stocks: Array[String]=[]
+    for ml in state.stock_ml:
+        stocks.append("%.1f L"%(float(ml)/1000.0))
+    var phase: String=["Fonte 1200 L/s","Fonte 100 L/s","Fonte desligada: equalizacao","Fonte original: reenchimento 1000 L/s","Teste concluido. Feche para salvar."][_dynamic_phase]
+    if _mode=="IMPLICIT_DYNAMIC_FRONTIER":
+        phase="B atingiu a boca: busca D, agua preservada"
+    _show("Rede dinamica | %d contas | %d links | grupo fonte %d\n%s\n%s\nEstoques: %s | entrada %.1f L\n%s | massa %s | F8 %dx"%[state.account_count,state.edge_count,state.source_group," | ".join(labels)," | ".join(flows) if not flows.is_empty() else "Sem descarga interna"," / ".join(stocks),float(state.input_ml)/1000.0,phase,"conservada" if state.conserved else "INVALIDA",_implicit_speed])
+
+func _dynamic_render(state: Dictionary) -> bool:
+    var models: Array[RefCounted]=[_surcharge.expanded_model()]
+    var views: Array[Node3D]=[_implicit_views[0]]
+    models.append_array(_backwater_models)
+    views.append_array(_backwater_views)
+    if state.levels.size()!=models.size() or views.size()!=models.size():
+        return false
+    for j in range(models.size()):
+        var section: Dictionary=models[j].water_section(_launch_revision,_launch_generation,float(state.levels[j]))
+        var vertices: PackedVector3Array=section.get("vertices",PackedVector3Array())
+        var wet: bool=state.account_count==1 or state.stock_ml[j]>0
+        if section.get("status")!="OBSERVED_WATER_SECTION" or (wet and vertices.is_empty()) or not views[j].set_water(vertices,float(state.levels[j])):
+            return false
+    if state.account_count==1:
+        for mark in _network_markers[0]:
+            mark.visible=false
+        _dynamic_frontier_mark.visible=false
+        for trace in _implicit_link_nodes:
+            trace.visible=false
+        _trail.visible=false
+        _marker.visible=false
+        if is_instance_valid(_surface_marker):
+            _surface_marker.visible=false
+        if is_instance_valid(_surface_trail):
+            _surface_trail.visible=false
+    else:
+        var regimes: PackedStringArray=state.last.get("regimes",PackedStringArray())
+        for j in range(2):
+            var target: int=_fixture_definition.outlet_target(0,_network_inventory[0][j].position)
+            _network_markers[0][j].material_override.albedo_color=Color(0.92,0.15,0.85) if regimes.size()>=2 and regimes[target-1]=="SUBMERGED" else Color(1.0,0.65,0.12)
+        _dynamic_frontier_mark.material_override.albedo_color=Color(1.0,0.04,0.02) if state.frontier_due else Color(0.92,0.15,0.85) if regimes.size()==3 and regimes[2]=="SUBMERGED" else Color(1.0,0.65,0.12)
+    return true
+
+func _advance_dynamic(now: int) -> void:
+    if not _epoch_current() or not _no_authority() or not is_instance_valid(_dynamic_control) or is_instance_valid(_implicit_flow):
+        _inconclusive("Rede dinamica: epoch ou ledger invalido",true)
+        return
+    if _fixture_result or now<_fill_due or now<_dynamic_hold:
+        return
+    _fill_due=now+100
+    var state: Dictionary=_dynamic_control.state()
+    for j in range(_implicit_speed):
+        var dose: int=[120000,10000,0,100000,0][_dynamic_phase]
+        if not _dynamic_control.step(dose,_launch_revision,_launch_generation):
+            _inconclusive("Rede dinamica: passo recusado; estoque preservado")
+            return
+        state=_dynamic_control.state()
+        if not state.conserved or state.transit_ml!=0 or state.pending_ml!=0:
+            _inconclusive("Rede dinamica: conservacao invalida",true)
+            return
+        if _dynamic_phase==0 and state.levels[0]>=14.95:
+            _dynamic_phase=1
+            _dynamic_hold=now+3000
+            print("HYD_LAB DYNAMIC_PEAK PASS scenario=",_scenario," levels=",state.levels," input_ml=",state.input_ml)
+            break
+        if state.frontier_due:
+            if _dynamic_phase!=1 or state.account_count!=3 or state.edge_count!=2:
+                _inconclusive("Rede dinamica: fronteira fora de ordem")
+                return
+            _mode="IMPLICIT_DYNAMIC_FRONTIER"
+            _dynamic_hold=now+2500
+            print("HYD_LAB DYNAMIC_FRONTIER_WET PASS scenario=",_scenario," levels=",state.levels," stocks_ml=",state.stock_ml," tick=",state.tick)
+            break
+        if _dynamic_phase==1 and state.edge_count==3 and state.last.q_lps[2]>0 and state.stock_ml[3]>0 and not _dynamic_received:
+            _dynamic_received=true
+            print("HYD_LAB DYNAMIC_FLOW_D PASS scenario=",_scenario," q_lps=",state.last.q_lps," stocks_ml=",state.stock_ml," input_ml=",state.input_ml)
+        if _dynamic_phase==1 and state.account_count==4 and state.stock_ml[3]>=5000000:
+            if _dynamic_append_input<=0 or state.input_ml<=_dynamic_append_input:
+                _inconclusive("Rede dinamica: fonte nao retomou apos novo ramal")
+                return
+            _dynamic_phase=2
+            _dynamic_hold=now+3000
+            print("HYD_LAB DYNAMIC_SOURCE_OFF PASS scenario=",_scenario," levels=",state.levels," stocks_ml=",state.stock_ml," input_ml=",state.input_ml," continued_ml=",int(state.input_ml)-_dynamic_append_input)
+            break
+        if _dynamic_phase==2 and _dynamic_received and _dynamic_control.can_merge():
+            var old:=state
+            if not _dynamic_control.merge_all(_launch_revision,_launch_generation):
+                _inconclusive("Rede dinamica: fusao recusada")
+                return
+            state=_dynamic_control.state()
+            if state.input_ml!=old.input_ml or state.tick!=old.tick or state.account_count!=1 or state.edge_count!=0 or state.source_identity!=_dynamic_source_identity or state.source_group!=maxi(5,_dynamic_source_group+1) or not state.conserved or state.merge_history.retired_edges.size()!=3:
+                _inconclusive("Rede dinamica: fusao nao conservada",true)
+                return
+            _dynamic_merge_input=state.input_ml
+            _dynamic_phase=3
+            _dynamic_hold=now+5000
+            print("HYD_LAB DYNAMIC_MERGE PASS scenario=",_scenario," old_levels=",old.levels," level=",state.levels[0]," retired_links=3 source_identity=",state.source_identity," source_group=",state.source_group," input_ml=",state.input_ml," capacity_ml=",state.merged_capacity_ml," conserved=true")
+            break
+        if _dynamic_phase==3:
+            _dynamic_refill+=dose
+            if _dynamic_refill>=2000000:
+                if state.input_ml!=_dynamic_merge_input+2000000 or not _camera_moved or state.source_identity!=_dynamic_source_identity or state.source_group!=maxi(5,_dynamic_source_group+1) or state.account_count!=1:
+                    _inconclusive("Rede dinamica: fonte pos-fusao invalida")
+                    return
+                _dynamic_phase=4
+                break
+    if not _dynamic_render(state):
+        _inconclusive("Rede dinamica: recorte de agua indisponivel")
+        return
+    if state.tick-_dynamic_last_log>=200:
+        _dynamic_last_log=state.tick
+        print("HYD_LAB DYNAMIC_PROGRESS scenario=",_scenario," tick=",state.tick," levels=",state.levels," stocks_ml=",state.stock_ml," input_ml=",state.input_ml)
+    if _dynamic_phase==4:
+        for view in [_implicit_views[0]]+_backwater_views:
+            if not is_instance_valid(view) or view.water_count<=0:
+                _inconclusive("Rede dinamica: geometria final nao visivel")
+                return
+        _fixture_result=true
+        print("HYD_LAB DYNAMIC_SYNTHETIC PASS scenario=",_scenario," controls=4 accounts=1 links=0 source_identity=",state.source_identity," source_group=",state.source_group," refill_ml=",_dynamic_refill," levels=",state.levels," stock_ml=",state.stock_ml," input_ml=",state.input_ml," transit_ml=0 pending_ml=0 conserved=true camera=true no_authority=true")
+    _dynamic_hud(state)
 
 func _fixture_drive(now: int) -> void:
     if _fixture_result or not _fixture_auto:

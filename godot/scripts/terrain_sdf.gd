@@ -28,8 +28,9 @@ func _enter_tree() -> void:
         var merge_fixture:=OS.get_environment("HYD_LAB_NETWORK_MERGE_FIXTURE")=="1"
         var multilink_fixture:=merge_fixture and OS.get_environment("HYD_LAB_NETWORK_MULTILINK_FIXTURE")=="1"
         var backwater_fixture:=merge_fixture and not multilink_fixture and OS.get_environment("HYD_LAB_BACKWATER")=="1"
-        sdf_graph = build_network_fixture_generator(merge_fixture,multilink_fixture,backwater_fixture)
-        print("HYD NETWORK FIXTURE GENERATOR ", "BACKWATER" if backwater_fixture else "MULTILINK_DIAMOND" if multilink_fixture else "MERGE_DIAMOND" if merge_fixture else "DIAMOND")
+        var dynamic_fixture:=backwater_fixture and OS.get_environment("HYD_LAB_DYNAMIC_NETWORK")=="1"
+        sdf_graph = build_network_fixture_generator(merge_fixture,multilink_fixture,backwater_fixture,dynamic_fixture)
+        print("HYD NETWORK FIXTURE GENERATOR ", "DYNAMIC_NETWORK" if dynamic_fixture else "BACKWATER" if backwater_fixture else "MULTILINK_DIAMOND" if multilink_fixture else "MERGE_DIAMOND" if merge_fixture else "DIAMOND")
     elif OS.get_environment("HYD_SCOUT_V7_FIXTURE") == "1":
         sdf_graph = build_scout_v7_generator()
     else:
@@ -347,7 +348,7 @@ static func build_scout_v7_generator() -> VoxelGeneratorGraph:
 
 # Deterministic branching topology using the real VoxelGeneratorGraph.
 # No override of the Scout, collision, SDF capture or implicit DOM.
-static func build_network_fixture_generator(merge_fixture: bool=false,multilink_fixture: bool=false,backwater_fixture: bool=false) -> VoxelGeneratorGraph:
+static func build_network_fixture_generator(merge_fixture: bool=false,multilink_fixture: bool=false,backwater_fixture: bool=false,dynamic_fixture: bool=false) -> VoxelGeneratorGraph:
     const FIXTURE = preload("res://scripts/hydraulics/hydraulic_network_fixture.gd")
     const MERGE_FIXTURE = preload("res://scripts/hydraulics/hydraulic_network_merge_fixture.gd")
     var result := VoxelGeneratorGraph.new()
@@ -362,7 +363,8 @@ static func build_network_fixture_generator(merge_fixture: bool=false,multilink_
     var height := -1
     const MULTILINK_FIXTURE = preload("res://scripts/hydraulics/hydraulic_network_multilink_fixture.gd")
     const BACKWATER_FIXTURE = preload("res://scripts/hydraulics/hydraulic_backwater_fixture.gd")
-    for w: Array in (BACKWATER_FIXTURE.WELLS if backwater_fixture else MULTILINK_FIXTURE.WELLS if multilink_fixture else MERGE_FIXTURE.WELLS if merge_fixture else FIXTURE.WELLS):
+    const DYNAMIC_FIXTURE = preload("res://scripts/hydraulics/hydraulic_dynamic_fixture.gd")
+    for w: Array in (DYNAMIC_FIXTURE.WELLS if dynamic_fixture else BACKWATER_FIXTURE.WELLS if backwater_fixture else MULTILINK_FIXTURE.WELLS if multilink_fixture else MERGE_FIXTURE.WELLS if merge_fixture else FIXTURE.WELLS):
         var dx := _unary(g,VoxelGraphFunction.NODE_ABS,_offset(g,VoxelGraphFunction.NODE_SUBTRACT,x,w[0],Vector2.ZERO),Vector2.ZERO)
         var dz := _unary(g,VoxelGraphFunction.NODE_ABS,_offset(g,VoxelGraphFunction.NODE_SUBTRACT,z,w[1],Vector2.ZERO),Vector2.ZERO)
         if merge_fixture and float(w[5])>0.0:
