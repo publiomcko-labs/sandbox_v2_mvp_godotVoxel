@@ -116,6 +116,7 @@ struct Twin {
     std::vector<std::string> rebuild_log;  // one entry per rebuild (+ an AFTER entry): why, litres before/after
     std::size_t rebuild_n = 0;
     double last_rebuild_s = -1e9;
+    std::map<std::string, Vec3> absorbed;  // RPL basins that became part of a scout body: id -> anchor point
     std::vector<Vec3> blocked_rims;                    // rims whose scout landed back in their own body
     std::vector<std::vector<Vec3>> merge_groups;       // landing points of pits that proved to be one basin
     std::size_t merges = 0;
@@ -654,7 +655,84 @@ inline void detect_rpl_merges(Twin& tw) {
     }
 }
 
+// Graph-owned water: an RPL basin whose water stands together with another basin over their shared rim is not a
+// separate vessel. It is absorbed: its anchor becomes a landing of one scout body (certified from all the points,
+// water summed) and the RPL basin leaves the graph. Rings of mutually spilling basins end here.
+inline void detect_rpl_absorb(Twin& tw) {
+    if (!tw.graph || tw.force_rebuild) return;
+    const auto is_rpl = [&](const std::string& id) {
+        return std::find(tw.basin_ids.begin(), tw.basin_ids.end(), id) != tw.basin_ids.end();
+    };
+    const auto point_of = [&](const std::string& id, Vec3& p) {
+        if (const auto it = tw.scout_points.find(id); it != tw.scout_points.end()) { p = it->second; return true; }
+        if (is_rpl(id)) if (const auto pit = tw.pits.find(id); pit != tw.pits.end()) { p = pit->second.anchor; return true; }
+        return false;
+    };
+    std::map<std::string, std::string> parent;
+    const std::function<std::string(const std::string&)> find = [&](const std::string& x) {
+        auto it = parent.find(x);
+        if (it == parent.end() || it->second == x) return x;
+        return it->second = find(it->second);
+    };
+    bool any = false;
+    for (const auto& [lid, l] : tw.graph->links()) {
+        if (l.sink || l.state != LinkState::Active) continue;
+        const auto m = tw.graph->mouths().find(l.mouth);
+        if (m == tw.graph->mouths().end()) continue;
+        const std::string& src = m->second.basin;
+        if (src == l.receiver || !tw.graph->has_basin(src) || !tw.graph->has_basin(l.receiver)) continue;
+        if (!is_rpl(src) && !is_rpl(l.receiver)) continue;  // scout<->scout is detect_merges
+        Vec3 a{}, b{};
+        if (!point_of(src, a) || !point_of(l.receiver, b)) continue;
+        if (tw.graph->basin(src).surface_y() > l.diag_sill_y + 0.05 && tw.graph->basin(l.receiver).surface_y() > l.diag_sill_y + 0.05) {
+            parent.emplace(src, src);
+            parent.emplace(l.receiver, l.receiver);
+            parent[find(src)] = find(l.receiver);
+            any = true;
+        }
+    }
+    if (!any) return;
+    const auto same = [](const Vec3& a, const Vec3& b) {
+        return std::abs(a.x - b.x) < 1.0 && std::abs(a.z - b.z) < 1.0 && std::abs(a.y - b.y) < 1.0;
+    };
+    std::map<std::string, std::vector<std::string>> members;
+    for (const auto& [id, par] : parent) members[find(id)].push_back(id);
+    for (const auto& [root, ids] : members) {
+        if (ids.size() < 2) continue;
+        std::vector<Vec3> pts;
+        for (const std::string& id : ids) {
+            std::vector<Vec3> mine;
+            if (const auto lit = tw.scout_landings.find(id); lit != tw.scout_landings.end()) mine = lit->second;
+            else { Vec3 q{}; if (point_of(id, q)) mine.push_back(q); }
+            for (const Vec3& q : mine) {
+                bool dup = false;
+                for (const Vec3& e : pts) dup = dup || same(e, q);
+                if (!dup) pts.push_back(q);
+            }
+        }
+        for (const std::string& id : ids)
+            if (is_rpl(id)) { Vec3 q{}; if (point_of(id, q)) tw.absorbed[id] = q; }
+        bool known = false;
+        for (const auto& old_g : tw.merge_groups) {
+            bool all = true;
+            for (const Vec3& q : pts) {
+                bool in = false;
+                for (const Vec3& e : old_g) in = in || same(e, q);
+                all = all && in;
+            }
+            known = known || all;
+        }
+        if (!known) tw.merge_groups.push_back(pts);
+        tw.force_rebuild = true;
+        ++tw.merges;
+        tw.pit_log.push_back("ABSORB_RPL|" + std::to_string(ids.size()) + " basins");
+        return;
+    }
+}
+
 inline void detect_merges(Twin& tw) {
+    detect_rpl_absorb(tw);
+    if (tw.force_rebuild) return;
     detect_rpl_merges(tw);
     if (!tw.graph || tw.scout_points.size() < 2 || tw.force_rebuild) return;
     std::map<std::string, std::string> parent;
@@ -753,6 +831,7 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
         else if (sim_s - tw.last_sim_s > 30.0) why = "time_gap";
         else if (tw.signature != sig) why = "topology";
         else if (tw.force_rebuild && sim_s - tw.last_rebuild_s >= 3.0) why = "merge";  // coalesce chained merges
+        if (why == "first" || why == "time_back") tw.absorbed.clear();
         const bool stale = !why.empty();
         if (stale) tw.last_rebuild_s = sim_s;
         rep.rebuild_reason = why;
@@ -803,6 +882,19 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
                 for (auto it2 = tw.carry_inflight.begin(); it2 != tw.carry_inflight.end();)
                     it2 = it2->first.rfind("scout:", 0) == 0 ? tw.carry_inflight.erase(it2) : std::next(it2);
             }
+            if (tw.graph) {  // absorbed RPL basins: their water (and packets in transit) joins the scout body at the anchor
+                for (const auto& [rid, anchor] : tw.absorbed) {
+                    if (!tw.graph->has_basin(rid)) continue;
+                    const Litres n = tw.graph->basin(rid).total();
+                    for (const auto& [lid, l] : tw.graph->links())
+                        if (!l.sink && l.receiver == rid)
+                            for (const auto& pk : l.queue)
+                                tw.delayed.push_back({anchor, pk.litres, sim_s + std::max(0.0, pk.arrive_s - tw.graph->now())});
+                    tw.scout_saved.emplace_back(anchor, n);
+                    tw.go.erase(rid);
+                    tw.carry_inflight.erase(rid);
+                }
+            }
             tw.scout_points.clear();
             tw.scout_landings.clear();
             tw.synced.clear();
@@ -812,6 +904,7 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
             for (const auto& [id, b] : sim.basins()) {
                 const auto& res = core.reservoir(id);
                 if (res.kind != sandbox::rpl::ReservoirKind::Finite || b.geometry.capacity.size() < 2) continue;
+                if (tw.absorbed.count(id)) continue;  // graph-owned now: part of a scout body
                 RplBasinIn in;
                 in.id = id;
                 for (const auto& cp : b.geometry.capacity) in.capacity.push_back({cp.head_m, cp.litres});
@@ -843,6 +936,7 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
             }
             std::vector<RplOpeningIn> openings;
             for (const auto& [oid, o] : core.openings()) {
+                if (tw.absorbed.count(o.geometry.source)) continue;
                 RplOpeningIn in;
                 in.id = oid;
                 in.source = o.geometry.source;
