@@ -12,6 +12,9 @@ const MERGE_FIXTURE := preload("res://scripts/hydraulics/hydraulic_network_merge
 const MULTILINK_FIXTURE := preload("res://scripts/hydraulics/hydraulic_network_multilink_fixture.gd")
 const SURCHARGE := preload("res://scripts/hydraulics/hydraulic_surcharge.gd")
 const SHORELINE := preload("res://scripts/hydraulics/hydraulic_expanded_shoreline.gd")
+const BACKWATER_FIXTURE := preload("res://scripts/hydraulics/hydraulic_backwater_fixture.gd")
+const BACKWATER_GEOMETRY := preload("res://scripts/hydraulics/hydraulic_backwater_geometry.gd")
+const BACKWATER_CONTROL := preload("res://scripts/hydraulics/hydraulic_backwater_control.gd")
 const HEAD_SWEEP := preload("res://scripts/hydraulics/hydraulic_head_sweep.gd")
 const RATING := preload("res://scripts/hydraulics/hydraulic_mouth_rating.gd")
 const MERGE := preload("res://scripts/hydraulics/hydraulic_merge_nomination.gd")
@@ -99,6 +102,16 @@ var _surcharge_mode:=false
 var _physical_network_mode:=false
 var _head_sweep_mode:=false
 var _shoreline_mode:=false
+var _backwater_mode:=false
+var _backwater_models: Array[RefCounted]=[]
+var _backwater_views: Array[Node3D]=[]
+var _backwater: RefCounted
+var _backwater_source_on:=true
+var _backwater_free:=false
+var _backwater_submerged:=false
+var _backwater_peak:=0.0
+var _backwater_hold:=0
+var _backwater_last_log:=0
 var _shoreline_area:=0.0
 var _shoreline_base_area:=0.0
 var _head_sweep_rise: Array[Dictionary]=[]
@@ -193,6 +206,9 @@ func _start() -> void:
     _physical_network_mode=_surcharge_mode and OS.get_environment("HYD_LAB_PHYSICAL_NETWORK")=="1"
     _head_sweep_mode=_physical_network_mode and OS.get_environment("HYD_LAB_PHYSICAL_HEAD_SWEEP")=="1"
     _shoreline_mode=_head_sweep_mode and OS.get_environment("HYD_LAB_EXPANDED_SHORELINE")=="1"
+    _backwater_mode=_shoreline_mode and OS.get_environment("HYD_LAB_BACKWATER")=="1"
+    if _backwater_mode:
+        _fixture_definition=BACKWATER_FIXTURE
     var base:=ProjectSettings.globalize_path("user://hyd_scout_lab_"+str(Time.get_ticks_usec()))
     var mod:=base.path_join("mods/preview")
     if DirAccess.make_dir_recursive_absolute(mod.path_join("content"))!=OK:
@@ -236,7 +252,7 @@ func _start() -> void:
         _dose_l=20000 if _fixture_merge else 5000
         _implicit_speed=10
         _fixture_started=Time.get_ticks_msec()
-        print("HYD_LAB WORLD_SYNTHETIC PASS fixture=","MULTILINK_DIAMOND" if _fixture_multilink else "MERGE_DIAMOND" if _fixture_merge else "DIAMOND"," world=",base," auto=",_fixture_auto)
+        print("HYD_LAB WORLD_SYNTHETIC PASS fixture=","BACKWATER" if _backwater_mode else "MULTILINK_DIAMOND" if _fixture_multilink else "MERGE_DIAMOND" if _fixture_merge else "DIAMOND"," world=",base," auto=",_fixture_auto)
     else:
         print("HYD_LAB WORLD_NORMAL PASS seed=",OS.get_environment("V3_WORLD_SEED")," fixture=",OS.get_environment("HYD_SCOUT_V7_FIXTURE")," world=",base)
     print("HYD_LAB BASIN_PRODUCER ","IMPLICIT_SDF_AFFINE" if _implicit_mode else "LEGACY_EXPLICIT")
@@ -473,6 +489,18 @@ func _draw_cells(cells: PackedInt32Array,stride: int = 4) -> bool:
     return true
 
 func _clear_visuals() -> void:
+    for view in _backwater_views:
+        if is_instance_valid(view) and not view.is_queued_for_deletion():
+            view.queue_free()
+    _backwater_views.clear()
+    _backwater_models.clear()
+    _backwater=null
+    _backwater_source_on=true
+    _backwater_free=false
+    _backwater_submerged=false
+    _backwater_peak=0.0
+    _backwater_hold=0
+    _backwater_last_log=0
     _head_sweep_rise.clear()
     _head_sweep_fall.clear()
     _head_sweep_sections.clear()
@@ -662,7 +690,7 @@ func _on_input(event: InputEvent) -> void:
                     _fill_visual.set_xray(_xray)
                 if is_instance_valid(_implicit_view):
                     _implicit_view.set_xray(_xray)
-                for view in _implicit_views:
+                for view in _implicit_views+_backwater_views:
                     if is_instance_valid(view):
                         view.set_xray(_xray)
                 for mark in _implicit_marks:
@@ -693,7 +721,9 @@ func _on_input(event: InputEvent) -> void:
             KEY_F8:
                 if _implicit_mode:
                     _implicit_speed=10 if _implicit_speed==1 else 100 if _implicit_speed==10 else 1
-                    if _mode=="IMPLICIT_SOBRECARGA" and is_instance_valid(_surcharge):
+                    if _mode=="IMPLICIT_BACKWATER" and is_instance_valid(_backwater):
+                        _backwater_hud(_backwater.state())
+                    elif _mode=="IMPLICIT_SOBRECARGA" and is_instance_valid(_surcharge):
                         _surcharge_hud(_surcharge.state())
                     elif is_instance_valid(_implicit_flow) and _mode.begins_with("IMPLICIT_"):
                         _implicit_fill_hud()
@@ -705,7 +735,7 @@ func _on_input(event: InputEvent) -> void:
                     _cubes.visible=_show_cubes
                 if is_instance_valid(_implicit_view):
                     _implicit_view.set_search_visible(_show_cubes)
-                for view in _implicit_views:
+                for view in _implicit_views+_backwater_views:
                     if is_instance_valid(view):
                         view.set_search_visible(_show_cubes)
             KEY_F10:
@@ -771,7 +801,7 @@ func _on_frame() -> void:
         _previous_camera=inspection.global_transform
     if _mode=="INCONCLUSIVO" and _launch_generation>0 and not _epoch_current() and is_instance_valid(_marker):
         _clear_visuals()
-    if _mode in ["VOO","REPOUSO","DOM","PRONTO","ENCHENDO","PAUSADO","BOCA_PAUSADA","LIMITE_OBSERVADO","IMPLICIT_FINAL_DRAW","IMPLICIT_PRONTO","IMPLICIT_ENCHENDO","IMPLICIT_PAUSADO","IMPLICIT_BOCA_PAUSADA","IMPLICIT_LIMITE","IMPLICIT_FLUXO","IMPLICIT_FLUXO_PAUSADO","IMPLICIT_DESTINO_CHEIO","IMPLICIT_OVERFLOW_RETRY"] and not _epoch_current():
+    if _mode in ["VOO","REPOUSO","DOM","PRONTO","ENCHENDO","PAUSADO","BOCA_PAUSADA","LIMITE_OBSERVADO","IMPLICIT_FINAL_DRAW","IMPLICIT_PRONTO","IMPLICIT_ENCHENDO","IMPLICIT_PAUSADO","IMPLICIT_BOCA_PAUSADA","IMPLICIT_LIMITE","IMPLICIT_FLUXO","IMPLICIT_FLUXO_PAUSADO","IMPLICIT_DESTINO_CHEIO","IMPLICIT_OVERFLOW_RETRY","IMPLICIT_SOBRECARGA","IMPLICIT_BACKWATER"] and not _epoch_current():
         _inconclusive("STALE: terreno/streaming mudou",true)
         return
     if (_mode in ["VOO","REPOUSO","DOM"] or (_implicit_mode and _mode.begins_with("IMPLICIT_"))) and not _camera_moved and is_instance_valid(inspection) and _epoch_current() and camera_changed:
@@ -878,6 +908,9 @@ func _on_frame() -> void:
                 return
             if not runtime.geometry_query.ordered_idle():
                 return
+            if _backwater_mode and _implicit_receiver:
+                _backwater_receiver_ready(now)
+                return
             if _network and _implicit_receiver and _network_existing_receiver():
                 return
             var nomination:=REQUEST.from_rest(runtime,_rest,_rise_ticks,_radius,material)
@@ -968,6 +1001,8 @@ func _on_frame() -> void:
             _fill_hud()
         "IMPLICIT_SOBRECARGA":
             _advance_surcharge(now)
+        "IMPLICIT_BACKWATER":
+            _advance_backwater(now)
         "IMPLICIT_FINAL_DRAW":
             _draw_implicit_final()
         "IMPLICIT_PRONTO","IMPLICIT_ENCHENDO","IMPLICIT_PAUSADO","IMPLICIT_BOCA_PAUSADA","IMPLICIT_LIMITE","IMPLICIT_FLUXO","IMPLICIT_FLUXO_PAUSADO","IMPLICIT_DESTINO_CHEIO":
@@ -1387,7 +1422,7 @@ func _implicit_fill_hud() -> void:
     _show("%s\nBacia 1: %.1f / %.1f L | nivel %.3f m\n%s%d bacias | %d links | total %.1f L\nTransito %.1f L | pendente %.1f L\nDose %d L/s | tempo %dx | massa %s"%[note,float(source.stock_ml)/1000.0,float(source.capacity_ml)/1000.0,float(source.height_m),tail_text,basins.size(),int(state.link_count),float(state.total_ml)/1000.0,float(state.transit_ml)/1000.0,float(state.pending_ml)/1000.0,_dose_l,_implicit_speed,"conservada" if state.conserved else "INVALIDA"])
 
 func _toggle_implicit_fill() -> void:
-    if _mode=="IMPLICIT_SOBRECARGA":
+    if _mode in ["IMPLICIT_SOBRECARGA","IMPLICIT_BACKWATER"]:
         return
     print("HYD_LAB IMPLICIT_MOUTH_ACTION scenario=",_scenario," mode=",_mode," basin=",_implicit_models.size())
     if _mode=="IMPLICIT_BOCA_PAUSADA":
@@ -1408,6 +1443,9 @@ func _toggle_implicit_fill() -> void:
     _implicit_fill_hud()
 
 func _launch_implicit_overflow() -> void:
+    if _backwater_mode and _backwater_models.size()==2 and is_instance_valid(_backwater_models[0]) and is_instance_valid(_backwater_models[1]):
+        _inconclusive("Remanso: as duas interfaces ja foram observadas",true)
+        return
     if _physical_network_mode and (_network_from!=0 or _implicit_models.size()>=3 or not is_instance_valid(_surcharge)):
         _inconclusive("Rede fisica: somente as duas bocas da fonte",true)
         return
@@ -2685,7 +2723,7 @@ func _native_surface_focal(camera_before: Transform3D) -> bool:
 # receiver coverage, mouth inventory and existing graph ledger as manual mode.
 func _fixture_identity(model: RefCounted) -> int:
     var found: int=-1
-    var identities: Array=[0,1,2,3,7] if _fixture_multilink else range(4 if _fixture_merge else 5)
+    var identities: Array=range(3) if _backwater_mode else [0,1,2,3,7] if _fixture_multilink else range(4 if _fixture_merge else 5)
     for id: int in identities:
         if model.water_contains(_launch_revision,_launch_generation,_fixture_definition.center(id)):
             if found!=-1:
@@ -2883,6 +2921,9 @@ func _begin_surcharge(base: Dictionary,mouths: Array) -> void:
             return
         print("HYD_LAB SHORELINE_PROFILE PASS scenario=",_scenario," base_ml=",expanded.base_ml," base_area_m2=",expanded.base_area," limit_area_m2=",expanded.limit_area," extra_limit_ml=",expanded.extra_curve_ml[-1]," cut_left=",expanded.cut_left," cut_right=",expanded.cut_right," model=NATIVE_SDF_CURVE_1_16M")
     _surcharge_base=base.duplicate(true)
+    if _backwater_mode:
+        _backwater_models.resize(2)
+        _backwater_views.resize(2)
     if _head_sweep_mode:
         _head_sweep_sections=sections.duplicate(true)
     _surcharge_stage=0
@@ -3178,6 +3219,149 @@ func _advance_physical_network(now: int) -> void:
         _fixture_result=true
         print("HYD_LAB PHYSICAL_NETWORK_SYNTHETIC PASS scenario=",_scenario," basins=3 links=2 peak_head_m=",_surcharge_peak," final_head_m=",s.head_m," ports_ml=",s.port_ml," source_ml=",s.stock_ml," receivers_ml=",[n.basins[1].stock_ml,n.basins[2].stock_ml]," input_ml=",s.input_ml," transit_ml=0 pending_ml=0 conserved=true camera=true no_authority=true")
     _surcharge_hud(s)
+
+# The existing normal graph cannot admit receivers above its source cap.
+# Keep that graph unchanged. The separate bounded adjacent-control ledger
+# inherits the full source exactly once, after both real Scout witnesses.
+func _backwater_receiver_ready(now: int) -> void:
+    if not _overflow_stock_unchanged() or _network_from!=0 or _network_index not in [0,1] or _backwater_models.size()!=2 or is_instance_valid(_backwater_models[_network_index]):
+        _inconclusive("Remanso: identidade ou estoque anterior invalido",true)
+        return
+    var source: RefCounted=_surcharge.expanded_model()
+    var section: Dictionary=_head_sweep_sections[_network_index]
+    var result:=BACKWATER_GEOMETRY.receiver(runtime.geometry_query,source,section,_rest,_launch_revision,_launch_generation)
+    if result.get("status")!="OBSERVED_RECEIVER_CONTROL":
+        print("HYD_LAB BACKWATER_GEOMETRY_DIAGNOSTIC scenario=",_scenario," detail=",result)
+        _inconclusive("Remanso: "+str(result.get("reason","UNKNOWN")))
+        return
+    var model: RefCounted=result.model
+    var target: int=_fixture_definition.outlet_target(0,_implicit_mouth.position)
+    if target not in [1,2] or not model.water_contains(_launch_revision,_launch_generation,_fixture_definition.center(target)):
+        _inconclusive("Remanso: Scout repousou em componente distinto",true)
+        return
+    for other in _backwater_models:
+        if is_instance_valid(other) and model.water_overlaps(other):
+            _inconclusive("Remanso: receptores sobrepostos",true)
+            return
+    var limit: Dictionary=model.water_section(_launch_revision,_launch_generation,float(result.profile.ceiling_ticks)/16.0)
+    if not is_instance_valid(_implicit_view) or not _implicit_view.replace_top(limit.get("vertices",PackedVector3Array()),int(result.profile.ceiling_ticks)):
+        _inconclusive("Remanso: superficie potencial indisponivel",true)
+        return
+    _backwater_models[_network_index]=model
+    _backwater_views[_network_index]=_implicit_view
+    _implicit_view=null
+    var link_node:=MeshInstance3D.new()
+    link_node.mesh=_trail.mesh
+    link_node.material_override=_trail_material
+    runtime.terrain.add_child(link_node)
+    _implicit_link_nodes.append(link_node)
+    _network_used[0][_network_index]=true
+    print("HYD_LAB BACKWATER_RECEIVER PASS scenario=",_scenario," target=",target," mouth=",_network_index+1," actual_scout_steps=",_implicit_route_steps," rest=",_rest," reciprocal_widths=",result.widths," capacity_ml=",result.profile.capacity_ml," overlap=false")
+    _overflow_plans.clear()
+    _overflow_plan={}
+    _overflow_before={}
+    _overflow_note=""
+    _implicit_receiver=false
+    if not is_instance_valid(_backwater_models[0]) or not is_instance_valid(_backwater_models[1]):
+        if not _network_select(false):
+            _inconclusive("Remanso: segunda boca ausente",true)
+            return
+        _mode="IMPLICIT_BOCA_PAUSADA"
+        _implicit_pause_seen=true
+        _implicit_fill_hud()
+        return
+    if not OVERFLOW.same_idle_stock(_surcharge_base,_implicit_flow.state()):
+        _inconclusive("Remanso: fonte original mudou",true)
+        return
+    var profiles: Array[Dictionary]=[source.water_profile(_launch_revision,_launch_generation),_backwater_models[0].water_profile(_launch_revision,_launch_generation),_backwater_models[1].water_profile(_launch_revision,_launch_generation)]
+    var initial:=PackedInt64Array([int(_surcharge_base.source_ml),0,0])
+    _backwater=BACKWATER_CONTROL.new()
+    if not _backwater.begin(profiles,_head_sweep_sections,initial,_launch_revision,_launch_generation):
+        _inconclusive("Remanso: perfis ou ledger de controle recusados",true)
+        return
+    # No double accounting: the old experimental ledger stops here. The
+    # exact initial volume is inherited, not reinjected as a new dose.
+    _end_fill()
+    _mode="IMPLICIT_BACKWATER"
+    _fill_due=now+100
+    print("HYD_LAB BACKWATER_READY PASS scenario=",_scenario," controls=3 interfaces=2 inherited_ml=",initial[0]," model=LOCAL_CRITICAL_SUBMERGED_EXCHANGE no_scout_delay=true")
+    _backwater_hud(_backwater.state())
+
+func _backwater_hud(state: Dictionary) -> void:
+    var h: PackedFloat64Array=state.levels
+    var q: PackedFloat64Array=state.last.get("q_lps",PackedFloat64Array([0.0,0.0]))
+    var free: PackedFloat64Array=state.last.get("free_lps",PackedFloat64Array([0.0,0.0]))
+    var regimes: PackedStringArray=state.last.get("regimes",PackedStringArray(["ZERO","ZERO"]))
+    var phase: String="Fonte 1200 L/s" if _backwater_source_on else "Fonte desligada: equalizacao"
+    if _fixture_result:
+        phase="Teste concluido. Feche para salvar."
+    _show("Remanso local | 3 bacias, 2 interfaces SDF
+Niveis A %.3f | B %.3f | C %.3f m
+Boca 1 %.2f / livre %.2f L/s | %s
+Boca 2 %.2f / livre %.2f L/s | %s
+Estoques %.1f / %.1f / %.1f L | entrada %.1f L
+%s | massa %s"%[h[0],h[1],h[2],q[0],free[0],regimes[0],q[1],free[1],regimes[1],float(state.stock_ml[0])/1000.0,float(state.stock_ml[1])/1000.0,float(state.stock_ml[2])/1000.0,float(state.input_ml)/1000.0,phase,"conservada" if state.conserved else "INVALIDA"])
+
+func _advance_backwater(now: int) -> void:
+    if not _epoch_current() or not _no_authority() or not is_instance_valid(_backwater) or is_instance_valid(_implicit_flow):
+        _inconclusive("Remanso: epoch ou ledger invalido",true)
+        return
+    if _fixture_result or now<_fill_due or now<_backwater_hold:
+        return
+    _fill_due=now+100
+    var state: Dictionary=_backwater.state()
+    var finished:=false
+    for i in range(_implicit_speed):
+        if not _backwater.step(120000 if _backwater_source_on else 0,_launch_revision,_launch_generation):
+            _inconclusive("Remanso: passo recusado; estoque preservado",true)
+            return
+        state=_backwater.state()
+        var h: PackedFloat64Array=state.levels
+        var last: Dictionary=state.last
+        if not state.conserved or state.pending_ml!=0 or state.transit_ml!=0:
+            _inconclusive("Remanso: conservacao violada",true)
+            return
+        if not _backwater_free and h[0]>=14.6 and h[1]<14.5 and h[2]<14.5 and last.regimes[0]=="FREE_CRITICAL" and last.regimes[1]=="FREE_CRITICAL" and last.q_lps[0]>0 and last.q_lps[1]>0 and not last.limited:
+            _backwater_free=true
+            _backwater_hold=now+2500
+            print("HYD_LAB BACKWATER_FREE PASS scenario=",_scenario," levels=",h," q_lps=",last.q_lps," free_lps=",last.free_lps)
+            break
+        if _backwater_source_on and h[0]>=14.95:
+            _backwater_source_on=false
+            _backwater_peak=h[0]
+            _backwater_hold=now+4000
+            print("HYD_LAB BACKWATER_SOURCE_OFF PASS scenario=",_scenario," levels=",h," q_lps=",last.q_lps," input_ml=",state.input_ml)
+            break
+        if not _backwater_submerged and h[1]>14.5 and h[2]>14.5 and last.regimes[0]=="SUBMERGED" and last.regimes[1]=="SUBMERGED" and not last.limited and last.q_lps[0]>0 and last.q_lps[1]>0 and last.q_lps[0]<0.75*last.free_lps[0] and last.q_lps[1]<0.75*last.free_lps[1]:
+            _backwater_submerged=true
+            _backwater_hold=now+5000
+            print("HYD_LAB BACKWATER_SUBMERGED PASS scenario=",_scenario," levels=",h," q_lps=",last.q_lps," free_lps=",last.free_lps," limited=false")
+            break
+        if not _backwater_source_on and _backwater_free and _backwater_submerged and h[1]>14.5 and h[2]>14.5 and absf(h[0]-h[1])<=0.0005 and absf(h[0]-h[2])<=0.0005 and absf(last.q_lps[0])<=5 and absf(last.q_lps[1])<=5:
+            finished=true
+            break
+    var models: Array[RefCounted]=[_surcharge.expanded_model(),_backwater_models[0],_backwater_models[1]]
+    var views: Array[Node3D]=[_implicit_views[0],_backwater_views[0],_backwater_views[1]]
+    for j in range(3):
+        var section: Dictionary=models[j].water_section(_launch_revision,_launch_generation,float(state.levels[j]))
+        var vertices: PackedVector3Array=section.get("vertices",PackedVector3Array())
+        if section.get("status")!="OBSERVED_WATER_SECTION" or (state.stock_ml[j]>0 and vertices.is_empty()) or not views[j].set_water(vertices,float(state.levels[j])):
+            _inconclusive("Remanso: recorte de agua indisponivel",true)
+            return
+    for j in range(2):
+        var mark: MeshInstance3D=_network_markers[0][j]
+        mark.material_override.albedo_color=Color(0.92,0.15,0.85) if state.last.regimes[j]=="SUBMERGED" else Color(1.0,0.65,0.12)
+    _draw_head_sweep_gauge(float(state.levels[0]))
+    if int(state.tick)-_backwater_last_log>=200:
+        _backwater_last_log=int(state.tick)
+        print("HYD_LAB BACKWATER_PROGRESS scenario=",_scenario," tick=",state.tick," levels=",state.levels," q_lps=",state.last.q_lps," free_lps=",state.last.free_lps)
+    if finished:
+        if not _camera_moved or _backwater_peak<14.95 or _backwater_peak>15.0 or views[0].water_count<=0 or views[1].water_count<=0 or views[2].water_count<=0:
+            _inconclusive("Remanso: observacao visual incompleta")
+            return
+        _fixture_result=true
+        print("HYD_LAB BACKWATER_SYNTHETIC PASS scenario=",_scenario," peak_m=",_backwater_peak," levels=",state.levels," final_q_lps=",state.last.q_lps," stocks_ml=",state.stock_ml," input_ml=",state.input_ml," transit_ml=0 pending_ml=0 conserved=true camera=true no_authority=true")
+    _backwater_hud(state)
 
 func _fixture_drive(now: int) -> void:
     if _fixture_result or not _fixture_auto:
