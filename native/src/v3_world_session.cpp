@@ -1417,6 +1417,14 @@ Dictionary V3WorldSession::scout_snapshot(WorldBootstrap *world){
         d["pits"]=pl;
         d["pit_runs"]=static_cast<int64_t>(tw.pit_runs);
         d["merges"]=static_cast<int64_t>(tw.merges);
+        {
+            Array rl;
+            for(const auto& line:tw.rebuild_log) rl.push_back(String::utf8(line.c_str()));
+            d["rebuild_log"]=rl;
+            d["rebuild_n"]=static_cast<int64_t>(tw.rebuild_n);
+            d["blocked_rims"]=static_cast<int64_t>(tw.blocked_rims.size());
+            d["delayed_n"]=static_cast<int64_t>(tw.delayed.size());
+        }
         d["pit_ms"]=tw.pit_ms;
     }
     {

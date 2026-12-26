@@ -113,6 +113,8 @@ struct Twin {
     bool force_rebuild = false;                        // communicating scout pits must be certified as one
     struct Delayed { Vec3 pt; Litres litres = 0; double due_s = 0; };
     std::vector<Delayed> delayed;  // in-flight litres of a replaced graph, delivered when they would have arrived
+    std::vector<std::string> rebuild_log;  // one entry per rebuild (+ an AFTER entry): why, litres before/after
+    std::size_t rebuild_n = 0;
     std::vector<Vec3> blocked_rims;                    // rims whose scout landed back in their own body
     std::vector<std::vector<Vec3>> merge_groups;       // landing points of pits that proved to be one basin
     std::size_t merges = 0;
@@ -745,6 +747,20 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
         if (!why.empty() && why != "first") {
             tw.pit_log.push_back("t=" + std::to_string(sim_s) + "|REBUILD " + why + " rev=" + std::to_string(revision));
             if (tw.pit_log.size() > 64) tw.pit_log.erase(tw.pit_log.begin());
+            double before = 0, flying = 0;
+            std::size_t nb = 0;
+            if (tw.graph) {
+                for (const auto& id : tw.basin_ids) if (tw.graph->has_basin(id)) { before += static_cast<double>(tw.graph->basin(id).total()); ++nb; }
+                for (const auto& [sid, pt] : tw.scout_points) if (tw.graph->has_basin(sid)) { before += static_cast<double>(tw.graph->basin(sid).total()); ++nb; }
+                for (const auto& [lid, l] : tw.graph->links()) if (!l.sink) for (const auto& pk : l.queue) flying += static_cast<double>(pk.litres);
+            }
+            ++tw.rebuild_n;
+            tw.rebuild_log.push_back(std::to_string(tw.rebuild_n) + "|t=" + std::to_string(sim_s) + "|" + why + "|rev=" + std::to_string(revision) +
+                "|basins=" + std::to_string(nb) + "|before_L=" + std::to_string(static_cast<long long>(before)) + "|flying_L=" +
+                std::to_string(static_cast<long long>(flying)) + "|merges=" + std::to_string(tw.merges) + "|blocked=" +
+                std::to_string(tw.blocked_rims.size()) + "|bodies=" + std::to_string(tw.bodies.size()) + "|hits=" + std::to_string(tw.cache_hits) +
+                "|runs=" + std::to_string(tw.pit_runs));
+            if (tw.rebuild_log.size() > 120) tw.rebuild_log.erase(tw.rebuild_log.begin());
         }
         rep.openings_total = core.openings().size();
         if (!tw.terrain) tw.terrain = std::make_unique<AuthorityTerrain>();
@@ -876,6 +892,18 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
             tw.scout_saved.clear();
             apply_certified_mouths(tw);
             rep.mouths_loaded = br.mouths;
+            {
+                double after = 0;
+                std::size_t na = 0;
+                for (const auto& id : tw.basin_ids) if (tw.graph->has_basin(id)) { after += static_cast<double>(tw.graph->basin(id).total()); ++na; }
+                for (const auto& [sid, pt] : tw.scout_points) if (tw.graph->has_basin(sid)) { after += static_cast<double>(tw.graph->basin(sid).total()); ++na; }
+                double delayed = 0;
+                for (const auto& d : tw.delayed) delayed += static_cast<double>(d.litres);
+                if (why != "first")
+                    tw.rebuild_log.push_back(std::to_string(tw.rebuild_n) + "|AFTER|basins=" + std::to_string(na) + "|after_L=" +
+                        std::to_string(static_cast<long long>(after)) + "|delayed_L=" + std::to_string(static_cast<long long>(delayed)) +
+                        "|lost=" + std::to_string(static_cast<long long>(rep.lost_litres)) + "|scout_pts=" + std::to_string(tw.scout_points.size()));
+            }
             tw.signature = sig;
             for (std::size_t i = 0; i < 600; ++i) {
                 tw.graph->step(0.05);

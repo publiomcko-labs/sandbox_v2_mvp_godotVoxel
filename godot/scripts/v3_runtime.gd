@@ -217,11 +217,31 @@ func _set_status(message: String) -> void:
         status.text = message
     print(message)
 
+var _rb_seen:int=0
+
+func _new_rebuilds(sn:Dictionary) -> Array:
+    # Rebuild entries (why, litres before/after) not yet written to the live log.
+    var out:Array=[]
+    var rl:Array=sn.get("rebuild_log",[])
+    for line in rl:
+        var n:=int(String(line).get_slice("|",0))
+        if n>_rb_seen or (n==_rb_seen and String(line).get_slice("|",1)=="AFTER" and not _rb_after_done.has(n)):
+            out.append(line)
+    var seen:=0
+    for line in rl:
+        seen=maxi(seen,int(String(line).get_slice("|",0)))
+        if String(line).get_slice("|",1)=="AFTER":
+            _rb_after_done[int(String(line).get_slice("|",0))]=true
+    _rb_seen=seen
+    return out
+
+var _rb_after_done:Dictionary={}
+
 func _scout_live_log() -> void:
     # Read-only telemetry for the visual session: one compact JSON line every 5 s (SCOUT_LIVE_LOG=<file>).
     if _live_log_path=="" or Time.get_ticks_msec()<_live_log_next:
         return
-    _live_log_next=Time.get_ticks_msec()+5000
+    _live_log_next=Time.get_ticks_msec()+1000
     var sn:Dictionary=session.scout_snapshot(world)
     _live_sim_s=float(sn.get("sim_s",0))
     _live_sim_at_ms=Time.get_ticks_msec()
@@ -240,7 +260,8 @@ func _scout_live_log() -> void:
     f.store_line(JSON.stringify({"sim_s":snappedf(float(sn.get("sim_s",0)),0.01),"ok":sn.get("ok",false),"err":sn.get("error",""),
         "exact":sn.get("ledger_exact",true),"sub":sn.get("sub",{}),"pit_runs":sn.get("pit_runs",0),"merges":sn.get("merges",0),
         "player":[snappedf(player.global_position.x,0.1),snappedf(player.global_position.y,0.1),snappedf(player.global_position.z,0.1)],
-        "basins":bs,"links":ls,"pits":(sn.get("pits",[]) as Array).slice(-6)}))
+        "basins":bs,"links":ls,"pits":(sn.get("pits",[]) as Array).slice(-6),
+        "rebuilds":_new_rebuilds(sn),"blocked":sn.get("blocked_rims",0),"delayed":sn.get("delayed_n",0)}))
     f.close()
 
 func _process(_delta: float) -> void:
