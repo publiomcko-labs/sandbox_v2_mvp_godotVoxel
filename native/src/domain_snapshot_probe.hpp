@@ -5,6 +5,7 @@
 #include <memory>
 #include "clean_hydraulics/surface_basin.hpp"
 #include "clean_hydraulics/implicit_basin_view.hpp"
+#include "clean_hydraulics/implicit_storage_revision.hpp"
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/packed_byte_array.hpp>
 #include <godot_cpp/variant/vector3i.hpp>
@@ -21,6 +22,7 @@ class DomainSnapshotProbe : public RefCounted {
     bool implicit_partitioned_=false;
     int64_t implicit_revision_=-1,implicit_generation_=0;
     std::unique_ptr<sandbox::clean_hydraulics::implicit_view::WaterModel> water_model_;
+    std::unique_ptr<sandbox::clean_hydraulics::ImplicitStorageRevision> editable_storage_;
     int64_t surface_revision_=-1,surface_generation_=0;
     bool draining_ = false;
     bool adaptive_ = false;
@@ -38,6 +40,11 @@ public:
     Dictionary implicit_geometry_page(int64_t revision,int64_t generation,int64_t cursor,int64_t budget)const;
     Dictionary implicit_profile(int64_t revision,int64_t generation)const;
     Ref<DomainSnapshotProbe> implicit_water_model(int64_t revision,int64_t generation)const;
+    Ref<DomainSnapshotProbe> implicit_editable_model(int64_t revision,int64_t generation)const;
+    Dictionary storage_profile(int64_t revision,int64_t generation)const;
+    Dictionary storage_patch(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3i dirty_lo,Vector3i dirty_hi);
+    Dictionary storage_disjoint(Vector3i dirty_lo,Vector3i dirty_hi,int64_t revision,int64_t generation);
+    Dictionary storage_section(int64_t revision,int64_t generation,double height)const;
     Dictionary water_profile(int64_t revision,int64_t generation)const;
     Dictionary water_section(int64_t revision,int64_t generation,double height)const;
     bool water_contains(int64_t revision,int64_t generation,Vector3 point)const;

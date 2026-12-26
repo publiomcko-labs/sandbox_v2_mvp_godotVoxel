@@ -20,6 +20,7 @@ const BACKWATER_GEOMETRY := preload("res://scripts/hydraulics/hydraulic_backwate
 const BACKWATER_CONTROL := preload("res://scripts/hydraulics/hydraulic_backwater_control.gd")
 const HEAD_SWEEP := preload("res://scripts/hydraulics/hydraulic_head_sweep.gd")
 const RATING := preload("res://scripts/hydraulics/hydraulic_mouth_rating.gd")
+const STORAGE_CONTROL := preload("res://scripts/hydraulics/hydraulic_storage_control.gd")
 const LOCAL_MOUTH := preload("res://scripts/hydraulics/hydraulic_local_mouth.gd")
 const ADAPTIVE_MOUTH := preload("res://scripts/hydraulics/hydraulic_adaptive_mouth.gd")
 const MERGE := preload("res://scripts/hydraulics/hydraulic_merge_nomination.gd")
@@ -103,6 +104,17 @@ var _fixture_auto:=false
 var _fixture_merge:=false
 var _fixture_multilink:=false
 var _rating_mode:=false
+var _storage_mode:=false
+var _storage_control: RefCounted
+var _storage_section: Dictionary={}
+var _storage_fault: String=""
+var _storage_source:=false
+var _storage_qin:=1000.0
+var _storage_next:=0
+var _storage_changed:=false
+var _storage_initial:=0
+var _storage_patch_started:=0
+var _storage_edited_bounds: Array[AABB]=[]
 var _local_mode:=false
 var _local_jobs: Dictionary={}
 var _local_locked_log: Dictionary={}
@@ -253,7 +265,8 @@ func _initialize() -> void:
 func _start() -> void:
     _implicit_mode=OS.get_environment("HYD_LAB_BASIN_PRODUCER")=="implicit"
     _network=_implicit_mode and OS.get_environment("HYD_LAB_NETWORK")=="1"
-    _local_mode=_network and OS.get_environment("HYD_LAB_LOCAL_MOUTH")=="1"
+    _storage_mode=_network and OS.get_environment("HYD_LAB_STORAGE_REVISION")=="1"
+    _local_mode=_network and (_storage_mode or OS.get_environment("HYD_LAB_LOCAL_MOUTH")=="1")
     _adaptive_mode=_network and (_local_mode or OS.get_environment("HYD_LAB_ADAPTIVE_MOUTH")=="1")
     _rating_mode=_network and not _adaptive_mode and OS.get_environment("HYD_LAB_PHYSICAL_RATING")=="1"
     _fixture=_network and OS.get_environment("HYD_LAB_NETWORK_FIXTURE")=="1"
@@ -390,6 +403,9 @@ func _show(message: String) -> void:
         _fill_button.text="Observar vazamento (P)" if _mode=="IMPLICIT_BOCA_PAUSADA" else "Pausar (P)" if _mode in ["ENCHENDO","IMPLICIT_ENCHENDO","IMPLICIT_FLUXO"] else "Encher/retomar (P)"
         _less_button.disabled=not ready or _dose_l<=100
         _more_button.disabled=not ready or _dose_l>=100000
+    if _storage_mode:
+        _hud.text="SCOUT + ESTOQUE LOCAL | PROVISORIO | "+_mode+"\n"+message+"\nF9 Scout | F10 voltar | WASD/EQ + mouse | Esc cursor\nP fonte liga/desliga | +/- 100 L/s | N boca | R remede\nLMB/RMB escava/eleva (mire no interior da bacia) | C referencia\nAzul escuro = estoque; rosa = secao; limite observado, sem extrapolar."
+        return
     if _local_mode:
         _hud.text="SCOUT + BOCA LOCAL | SAIDA LIVRE | "+_mode+"\n"+message+"\nF9 Scout | F10 voltar | WASD/EQ + mouse | Esc cursor\n+/- nivel absoluto 25cm | N boca | J/K escava/eleva | LMB/RMB mira\nP pausa descarga | R remede | C referencia | X raio-X\nAzul = plano de agua; rosa = secao; laranja = boca candidata"
         return
@@ -557,6 +573,16 @@ func _draw_cells(cells: PackedInt32Array,stride: int = 4) -> bool:
     return true
 
 func _clear_visuals() -> void:
+    _storage_control=null
+    _storage_section={}
+    _storage_fault=""
+    _storage_source=false
+    _storage_qin=1000.0
+    _storage_next=0
+    _storage_initial=0
+    _storage_changed=false
+    _storage_patch_started=0
+    _storage_edited_bounds.clear()
     _local_reference.clear()
     _local_events.clear()
     _local_before={}
@@ -809,16 +835,23 @@ func _on_input(event: InputEvent) -> void:
             match event.keycode:
                 KEY_N:
                     _local_initial_auto=false
-                    _local_select((_adaptive_index+1)%maxi(1,_adaptive_mouths.size()))
+                    if not _storage_mode or (_local_events.is_empty() and _storage_fault.is_empty()):
+                        _local_select((_adaptive_index+1)%maxi(1,_adaptive_mouths.size()))
                 KEY_EQUAL, KEY_PLUS, KEY_KP_ADD, KEY_MINUS, KEY_KP_SUBTRACT:
                     _local_initial_auto=false
+                    if _storage_mode:
+                        _storage_qin=clampf(_storage_qin+(100.0 if event.keycode in [KEY_EQUAL,KEY_PLUS,KEY_KP_ADD] else -100.0),0.0,100000.0)
+                        root.set_input_as_handled()
+                        return
                     _local_control_before=_adaptive_last.duplicate(true)
                     _local_level+=0.25 if event.keycode in [KEY_EQUAL,KEY_PLUS,KEY_KP_ADD] else -0.25
                     _local_before={}
                     _local_request()
                 KEY_J, KEY_K:
                     _local_initial_auto=false
-                    if _mode in ["IMPLICIT_ADAPTIVE_READY","IMPLICIT_ADAPTIVE_UNAVAILABLE"]:
+                    if _storage_mode:
+                        _show("Mire dentro da bacia e use LMB/RMB; alteracao de soleira pode exigir nova topologia.")
+                    elif _mode in ["IMPLICIT_ADAPTIVE_READY","IMPLICIT_ADAPTIVE_UNAVAILABLE"]:
                         _adaptive_edit(event.keycode==KEY_K)
                 KEY_R:
                     _local_initial_auto=false
@@ -828,6 +861,11 @@ func _on_input(event: InputEvent) -> void:
                         _local_select(_adaptive_index)
                 KEY_P:
                     _local_initial_auto=false
+                    if _storage_mode:
+                        _storage_source=not _storage_source
+                        _storage_next=0
+                        root.set_input_as_handled()
+                        return
                     _local_running=not _local_running
                     _local_last_tick=0
                 _:
@@ -1381,6 +1419,15 @@ func _adaptive_ready() -> void:
         # Start at the actual nominated sill, not an unmeasured head. The
         # next + tests the new bank extent at absolute H + 25 cm.
         _local_level=float(_adaptive_mouths[0].position.y)
+        if _storage_mode:
+            var profile: Dictionary=_implicit_current_model.storage_profile(_launch_revision,_launch_generation)
+            _storage_control=STORAGE_CONTROL.new()
+            _storage_initial=roundi(float(profile.get("capacity_ml",0))*0.85)
+            if not _storage_control.open(profile,_storage_initial):
+                _inconclusive("Estoque: curva nativa inicial indisponivel",true)
+                return
+            _local_level=_storage_control.level()
+            print("HYD_LAB STORAGE_READY PASS scenario=",_scenario," revision=",_launch_revision," capacity_ml=",profile.capacity_ml," initial_ml=",_storage_initial," level_m=",_local_level," parts=",profile.parts)
         _local_initial_auto=true
         # Retire the visible volumetric discovery shell and old top before
         # presenting the single water plane. C can deliberately show it.
@@ -1461,7 +1508,7 @@ func _local_request() -> void:
     _adaptive_last={}
     _local_last_tick=0
     _local_draw_water()
-    if is_instance_valid(_adaptive_job) and _adaptive_job.request_absolute(_local_level):
+    if is_instance_valid(_adaptive_job) and _adaptive_job.request_absolute(_storage_measure_level()):
         _mode="IMPLICIT_ADAPTIVE_SCAN"
         var state: Dictionary=_adaptive_job.result()
         _local_anchor_visual("MEDINDO" if state.anchor_locked else "AJUSTANDO CORTE")
@@ -1471,6 +1518,9 @@ func _local_request() -> void:
         _local_anchor_visual("PENDENTE")
         _show("Boca %d/%d | nivel %.3f m | secao sem epoca valida; descarga suspensa."%[_adaptive_index+1,_adaptive_mouths.size(),_local_level])
 
+func _storage_measure_level() -> float:
+    return float(_storage_control.profile.ceiling_ticks)/16.0 if _storage_mode and is_instance_valid(_storage_control) else _local_level
+
 func _local_draw_water() -> void:
     if _local_reference.is_empty():
         return
@@ -1478,12 +1528,20 @@ func _local_draw_water() -> void:
     _local_water_kind="PLANO FIXO (margem de referencia)"
     # Native section only below original cap, only while original epoch
     # is still current. No stale native storage model after terrain edit.
-    if _epoch_current() and is_instance_valid(_implicit_current_model) and _local_level<=float(_implicit_final_ceiling)/16.0:
+    if not _storage_mode and _epoch_current() and is_instance_valid(_implicit_current_model) and _local_level<=float(_implicit_final_ceiling)/16.0:
         var section: Dictionary=_implicit_current_model.water_section(_launch_revision,_launch_generation,_local_level)
         if section.get("status")=="OBSERVED_WATER_SECTION" and not section.get("authorized",true) and not section.get("certified",true) and section.get("revision")==_launch_revision and section.get("generation")==_launch_generation:
             vertices=section.get("vertices",PackedVector3Array())
             _local_water_kind="SECAO NATIVA"
-    vertices=LOCAL_MOUTH.flat_preview(vertices,_local_level)
+    if _storage_mode:
+        vertices=PackedVector3Array()
+        _local_water_kind="SECAO NATIVA ATUALIZADA"
+        if is_instance_valid(_storage_control) and _storage_fault.is_empty():
+            var current: Dictionary=_implicit_current_model.storage_section(runtime.geometry_query.revision,runtime.geo7_observation_generation(),_local_level)
+            if current.get("status")=="OBSERVED_STORAGE_SECTION":
+                vertices=current.vertices
+    else:
+        vertices=LOCAL_MOUTH.flat_preview(vertices,_local_level)
     if vertices.is_empty():
         if is_instance_valid(_local_water):
             _local_water.visible=false
@@ -1510,6 +1568,12 @@ func _local_on_edit(bounds: AABB,revision: int,command: int) -> void:
     if _local_events.is_empty() and not _adaptive_last.is_empty():
         _local_before=_adaptive_last.duplicate(true)
     _local_events.append({"bounds":bounds,"revision":revision,"command":command})
+    if _storage_mode:
+        _storage_section={}
+        _storage_next=0
+        _storage_patch_started=Time.get_ticks_msec()
+        if is_instance_valid(_local_water):
+            _local_water.visible=false
     if _local_bounds.grow(1.0).intersects(bounds.grow(1.0)):
         _local_changed_reference=true
     _local_last_tick=0
@@ -1527,12 +1591,16 @@ func _local_frame(now: int) -> void:
     var generation: int=runtime.geo7_observation_generation()
     if generation<=0:
         _local_last_tick=0
+        if _storage_mode and is_instance_valid(_local_water):
+            _local_water.visible=false
         _adaptive_clear_mesh()
         _local_anchor_visual("PENDENTE")
         _mode="IMPLICIT_ADAPTIVE_SCAN"
         if _local_water_kind=="SECAO NATIVA":
             _local_draw_water()
         _show("Boca %d/%d | streaming pendente; descarga suspensa, bacia mantida."%[_adaptive_index+1,_adaptive_mouths.size()])
+        return
+    if _storage_mode and not _storage_update(now,revision,generation):
         return
     if not _adaptive_job.current() or not _local_events.is_empty():
         var had_edit:=not _local_events.is_empty()
@@ -1544,8 +1612,8 @@ func _local_frame(now: int) -> void:
         if policy=="UNAVAILABLE":
             _mode="IMPLICIT_ADAPTIVE_UNAVAILABLE"
             return
-        if absf(float(_adaptive_job.result().level_m)-_local_level)>0.00001:
-            _adaptive_job.request_absolute(_local_level)
+        if absf(float(_adaptive_job.result().level_m)-_storage_measure_level())>0.00001:
+            _adaptive_job.request_absolute(_storage_measure_level())
         _mode="IMPLICIT_ADAPTIVE_SCAN"
         _adaptive_clear_mesh()
         _local_anchor_visual("MEDINDO")
@@ -1564,6 +1632,11 @@ func _local_frame(now: int) -> void:
             _local_locked_log[_adaptive_index]=true
             print("HYD_LAB LOCAL_CUT_LOCKED PASS scenario=",_scenario," mouth=",_adaptive_index+1," nomination=",section.nomination," anchor=",section.anchor," forward=",section.forward," normal=",section.normal," calibration=",section.calibration," trials=",section.calibration_trials," revision=",revision)
         var q: Dictionary=_adaptive_job.wet_estimate()
+        if _storage_mode and q.status=="OBSERVED_LOCAL_ESTIMATE":
+            _storage_section=section.duplicate(true)
+            _local_draw_water()
+            q=STORAGE_CONTROL.rate(_storage_section,_local_level)
+            q["head_m"]=_local_level-float(section.sill_m)
         if q.status!="OBSERVED_LOCAL_ESTIMATE" or not _adaptive_visual(section,q):
             _mode="IMPLICIT_ADAPTIVE_UNAVAILABLE"
             _adaptive_clear_mesh()
@@ -1574,7 +1647,8 @@ func _local_frame(now: int) -> void:
             # a measured cut to make a later edit appear successful.
             if _local_initial_auto and _adaptive_index+1<mini(3,_adaptive_mouths.size()) and section.reason in ["NO_LOCAL_SADDLE_CUT","NO_DRY_BANK_WITHIN_LOCAL_32M","SECTION_SPLIT_NEEDS_TOPOLOGY"]:
                 var next:=_adaptive_index+1
-                _local_level=float(_adaptive_mouths[next].position.y)
+                if not _storage_mode:
+                    _local_level=float(_adaptive_mouths[next].position.y)
                 print("HYD_LAB LOCAL_INITIAL_FALLBACK scenario=",_scenario," rejected_mouth=",_adaptive_index+1," next_mouth=",next+1," reason=",section.reason," initial_level=",_local_level)
                 _local_select(next)
                 return
@@ -1602,6 +1676,9 @@ func _local_frame(now: int) -> void:
     if _mode!="IMPLICIT_ADAPTIVE_READY" or _adaptive_last.is_empty():
         _local_last_tick=0
         return
+    if _storage_mode:
+        _storage_tick(now)
+        return
     if _local_running and _local_last_tick>0:
         # Maintained-level boundary: an ideal supply replaces exactly the
         # counted export. No native water stock or receiver is invented.
@@ -1613,6 +1690,82 @@ func _local_frame(now: int) -> void:
     if now>=_local_hud_due:
         _local_hud_due=now+200
         _show("Bacia %d | boca %d/%d | rev %d | nivel %.3f m\nSoleira %.3f m | carga %.3f m | largura %.3f m | area %.3f m2\nVazao livre estimada %.2f L/s | %s | exportado %.1f L\n%s; sem estoque fisico, destino infinito."%[_scenario,_adaptive_index+1,_adaptive_mouths.size(),revision,_local_level,_adaptive_last.sill,_local_level-_adaptive_last.sill,_adaptive_last.width,_adaptive_last.area,_adaptive_last.q,"ativa" if _local_running else "pausada",float(_local_export_ml)/1000.0,_local_water_kind+(" | referencia editada" if _local_changed_reference else "")])
+
+func _storage_update(now: int,revision: int,generation: int) -> bool:
+    if not is_instance_valid(_storage_control):
+        return false
+    if _storage_fault.is_empty() and generation!=int(_storage_control.profile.generation):
+        _storage_fault="STREAMING_EPOCH_CHANGED"
+    if _storage_fault.is_empty() and revision!=int(_storage_control.profile.revision):
+        if _local_events.size()!=1 or int(_local_events[0].revision)!=revision:
+            _storage_fault="EDIT_HISTORY_GAP"
+        else:
+            var old_level: float=_storage_control.level()
+            var stock: int=_storage_control.stock_ml
+            var receipt: Dictionary=STORAGE_CONTROL.patch_model(_implicit_current_model,runtime.geometry_query,_storage_control.profile,_local_events[0],generation)
+            if receipt.status=="PENDING" and now-_storage_patch_started<5000:
+                _show("Capturando somente a regiao editada; estoque mantido %.1f L."%(float(stock)/1000.0))
+                return false
+            if receipt.status!="PATCHED":
+                _storage_fault=str(receipt.get("reason",receipt.status))
+            else:
+                var updated: Dictionary=_implicit_current_model.storage_profile(revision,generation)
+                if not _storage_control.rebind(updated) or not _storage_control.conserved() or _storage_control.stock_ml!=stock:
+                    _storage_fault="STORAGE_COMMIT_MISMATCH"
+                else:
+                    _local_level=_storage_control.level()
+                    _local_draw_water()
+                    _storage_changed=_storage_changed or int(receipt.new_ml)!=int(receipt.old_ml)
+                    if receipt.reason=="LOCAL_EQUIVALENT_BOUNDARY":
+                        _storage_edited_bounds.append(_local_events[0].bounds)
+                    _storage_section={}
+                    _storage_next=0
+                    print("HYD_LAB STORAGE_PATCH PASS scenario=",_scenario," revision=",revision," reason=",receipt.reason," roots=",receipt.roots," reused=",receipt.reused," old_capacity_ml=",receipt.old_ml," capacity_ml=",receipt.new_ml," stock_before_ml=",stock," stock_after_ml=",_storage_control.stock_ml," old_level_m=",old_level," level_m=",_local_level," excess_ml=",_storage_control.excess_ml()," conserved=true scout_relaunches=0")
+    if not _storage_fault.is_empty():
+        _storage_source=false
+        _storage_section={}
+        if is_instance_valid(_local_water):
+            _local_water.visible=false
+        _adaptive_clear_mesh()
+        _local_anchor_visual("PENDENTE")
+        _mode="IMPLICIT_ADAPTIVE_UNAVAILABLE"
+        _show("Geometria pendente: "+_storage_fault+"\nEstoque contabilizado %.1f L; sem nova descarga ou Scout."%(float(_storage_control.stock_ml)/1000.0))
+        return false
+    return true
+
+func _storage_tick(now: int) -> void:
+    if not is_instance_valid(_storage_control):
+        return
+    var estimate:=STORAGE_CONTROL.rate(_storage_section,_storage_control.level())
+    if estimate.status!="OBSERVED_LOCAL_ESTIMATE":
+        _storage_source=false
+        _show("Boca nao disponivel nesta altura; estoque mantido. R remede.")
+        return
+    var q: float=estimate.free_lps
+    # The local cross-section alone is not a post-edit longitudinal route
+    # certificate. An edited approach/outlet is reserved for topology work.
+    var mouth: Vector3=_storage_section.anchor
+    for bounds in _storage_edited_bounds:
+        if bounds.grow(4.0).has_point(mouth):
+            _storage_source=false
+            _show("Secao medida; trajeto da boca tocado pela edicao. Descarga suspensa; estoque mantido %.1f L."%(float(_storage_control.stock_ml)/1000.0))
+            return
+    var level: float=_storage_control.level()
+    if _storage_control.excess_ml()==0 and now>=_storage_next:
+        _storage_next=now+100
+        var input: float=_storage_qin if _storage_source else 0.0
+        if (input>0.0 or q>0.0) and _storage_control.step(input,q):
+            _local_level=_storage_control.level()
+            if _local_level!=level:
+                _local_draw_water()
+                _adaptive_visual(_storage_section,estimate)
+            if _storage_control.ticks%10==0 or _storage_control.excess_ml()>0:
+                print("HYD_LAB STORAGE_BALANCE PASS scenario=",_scenario," revision=",_storage_control.profile.revision," stock_ml=",_storage_control.stock_ml," input_ml=",_storage_control.input_ml," export_ml=",_storage_control.export_ml," level_m=",_local_level," qin_lps=",input," qout_lps=",q," excess_ml=",_storage_control.excess_ml()," conserved=",_storage_control.conserved())
+    if _storage_control.excess_ml()>0:
+        _storage_source=false
+    if now>=_local_hud_due:
+        _local_hud_due=now+200
+        _show("Bacia %d | rev %d | nivel %.3f m\nEstoque %.1f / %.1f L | excedente %.1f L\nEntrada %.1f L/s | boca selecionada %.2f L/s (ideal)\nEntrada total %.1f L | exportado %.1f L | %s"%[_scenario,_storage_control.profile.revision,_local_level,float(_storage_control.stock_ml)/1000.0,float(_storage_control.profile.capacity_ml)/1000.0,float(_storage_control.excess_ml())/1000.0,_storage_qin if _storage_source else 0.0,q,float(_storage_control.input_ml)/1000.0,float(_storage_control.export_ml)/1000.0,"LIMITE OBSERVADO; estoque preservado" if _storage_control.excess_ml()>0 else "massa conservada; saida livre parcial"])
 
 func _adaptive_select(index: int) -> void:
     if not _epoch_current() or _adaptive_mouths.is_empty():
@@ -1781,6 +1934,9 @@ func _adaptive_edit_at(center: Vector3,add: bool) -> void:
     if not _no_authority():
         return
     if _local_mode:
+        if _storage_mode and (not _storage_fault.is_empty() or not _local_events.is_empty()):
+            _show("Aguarde revisao do estoque; topologia pendente nao aceita nova edicao neste teste.")
+            return
         if not is_instance_valid(_adaptive_job) or not _adaptive_job.current():
             _show("Aguarde captura valida antes de editar.")
             return
@@ -2826,7 +2982,10 @@ func _report() -> void:
         print("HYD_LAB SCENARIO ", "PASS" if _stage1_pass else "INCONCLUSIVE"," scenario=",_scenario," camera=",_camera_moved," motion=",_motion_observed," dynamics=",_dynamics_observed," rest=",_rest_observed," live_cells=",_dom_progress," profile=",_dom_final," no_authority=",no_authority)
 
 func _session_summary() -> void:
-    if _local_mode:
+    if _storage_mode:
+        if is_instance_valid(_storage_control):
+            print("HYD_LAB STORAGE_SESSION ","PASS" if _storage_changed and _storage_control.conserved() and _storage_fault.is_empty() and _local_events.is_empty() and _storage_control.input_ml>_storage_initial and _storage_control.excess_ml()==0 and _no_authority() else "INCONCLUSIVE"," scenario=",_scenario," changed=",_storage_changed," initial_ml=",_storage_initial," stock_ml=",_storage_control.stock_ml," input_ml=",_storage_control.input_ml," export_ml=",_storage_control.export_ml," excess_ml=",_storage_control.excess_ml()," conserved=",_storage_control.conserved()," no_authority=",_no_authority()," reason=",_storage_fault)
+    elif _local_mode:
         print("HYD_LAB LOCAL_SESSION ", "PASS" if _local_receipt and _local_rate_step and _local_export_ml>0 and _no_authority() else "INCONCLUSIVE"," scenario=",_scenario," edited=",_local_receipt," level_response=",_local_rate_step," export_ml=",_local_export_ml," supplied_ml=",_local_export_ml," no_authority=",_no_authority())
     elif _adaptive_mode:
         print("HYD_LAB ADAPTIVE_SESSION ", "PASS" if _adaptive_baseline and _adaptive_after_edit and _no_authority() else "INCONCLUSIVE"," extended=",_adaptive_baseline," edit_reobserved=",_adaptive_after_edit," rechecks=",_adaptive_rechecks," no_authority=",_no_authority())

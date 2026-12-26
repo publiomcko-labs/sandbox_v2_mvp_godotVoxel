@@ -16,6 +16,11 @@ void DomainSnapshotProbe::_bind_methods(){
     ClassDB::bind_method(D_METHOD("implicit_geometry_page","revision","generation","cursor","budget"),&DomainSnapshotProbe::implicit_geometry_page);
     ClassDB::bind_method(D_METHOD("implicit_profile","revision","generation"),&DomainSnapshotProbe::implicit_profile);
     ClassDB::bind_method(D_METHOD("implicit_water_model","revision","generation"),&DomainSnapshotProbe::implicit_water_model);
+    ClassDB::bind_method(D_METHOD("implicit_editable_model","revision","generation"),&DomainSnapshotProbe::implicit_editable_model);
+    ClassDB::bind_method(D_METHOD("storage_profile","revision","generation"),&DomainSnapshotProbe::storage_profile);
+    ClassDB::bind_method(D_METHOD("storage_patch","bytes","origin","size","revision","generation","dirty_lo","dirty_hi"),&DomainSnapshotProbe::storage_patch);
+    ClassDB::bind_method(D_METHOD("storage_disjoint","dirty_lo","dirty_hi","revision","generation"),&DomainSnapshotProbe::storage_disjoint);
+    ClassDB::bind_method(D_METHOD("storage_section","revision","generation","height"),&DomainSnapshotProbe::storage_section);
     ClassDB::bind_method(D_METHOD("water_profile","revision","generation"),&DomainSnapshotProbe::water_profile);
     ClassDB::bind_method(D_METHOD("water_section","revision","generation","height"),&DomainSnapshotProbe::water_section);
     ClassDB::bind_method(D_METHOD("water_contains","revision","generation","point"),&DomainSnapshotProbe::water_contains);
@@ -156,6 +161,54 @@ Ref<DomainSnapshotProbe> DomainSnapshotProbe::implicit_water_model(int64_t revis
         model->implicit_revision_=revision;model->implicit_generation_=generation;model->implicit_partitioned_=implicit_partitioned_;
         return model;
     }catch(const std::exception&){return {};}
+}
+Ref<DomainSnapshotProbe> DomainSnapshotProbe::implicit_editable_model(int64_t revision,int64_t generation)const{
+    if(implicit_partitioned_)return {};
+    auto model=implicit_water_model(revision,generation);
+    if(model.is_null())return {};
+    try{
+        model->editable_storage_=std::make_unique<sandbox::clean_hydraulics::ImplicitStorageRevision>(*implicit_);
+        return model;
+    }catch(const std::exception&){return {};}
+}
+Dictionary DomainSnapshotProbe::storage_profile(int64_t revision,int64_t generation)const{
+    auto out=implicit_observation(revision,generation);
+    if(!editable_storage_||revision<0||generation<=0||editable_storage_->revision()!=uint64_t(revision)||editable_storage_->generation()!=uint64_t(generation))return out;
+    const auto& p=editable_storage_->profile();
+    PackedInt64Array curve;for(auto v:p.ml)curve.push_back(v);
+    const auto& o=editable_storage_->origin();const auto& s=editable_storage_->size();
+    out["status"]="OBSERVED_STORAGE";out["floor_ticks"]=p.floor_ticks;out["ceiling_ticks"]=p.ceiling_ticks;
+    out["capacity_ml"]=p.ml.back();out["capacity_samples_ml"]=curve;out["parts"]=int64_t(editable_storage_->parts());
+    out["origin"]=Vector3i(o[0],o[1],o[2]);out["size"]=Vector3i(s[0],s[1],s[2]);return out;
+}
+namespace {
+Dictionary storage_receipt(Dictionary out,const sandbox::clean_hydraulics::ImplicitStorageRevision::Receipt& r){
+    out["status"]=r.status;out["reason"]=r.reason;out["roots"]=int64_t(r.roots);out["terminals"]=int64_t(r.terminals);
+    out["removed"]=int64_t(r.removed);out["inserted"]=int64_t(r.inserted);out["reused"]=int64_t(r.reused);
+    out["old_ml"]=r.old_ml;out["new_ml"]=r.new_ml;return out;
+}
+}
+Dictionary DomainSnapshotProbe::storage_patch(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3i dirty_lo,Vector3i dirty_hi){
+    auto out=implicit_observation(revision,generation);
+    if(!editable_storage_||revision<0||generation<=0)return out;
+    try{return storage_receipt(out,editable_storage_->patch(implicit_capture(bytes,origin,size,revision),uint64_t(generation),{dirty_lo.x,dirty_lo.y,dirty_lo.z},{dirty_hi.x,dirty_hi.y,dirty_hi.z}));}
+    catch(const std::exception&){out["status"]="RESOURCE_LIMIT";return out;}
+}
+Dictionary DomainSnapshotProbe::storage_disjoint(Vector3i dirty_lo,Vector3i dirty_hi,int64_t revision,int64_t generation){
+    auto out=implicit_observation(revision,generation);
+    if(!editable_storage_||revision<0||generation<=0)return out;
+    try{return storage_receipt(out,editable_storage_->disjoint({dirty_lo.x,dirty_lo.y,dirty_lo.z},{dirty_hi.x,dirty_hi.y,dirty_hi.z},uint64_t(revision),uint64_t(generation)));}
+    catch(const std::exception&){out["status"]="RESOURCE_LIMIT";return out;}
+}
+Dictionary DomainSnapshotProbe::storage_section(int64_t revision,int64_t generation,double height)const{
+    auto out=implicit_observation(revision,generation);
+    if(!editable_storage_||revision<0||generation<=0||editable_storage_->revision()!=uint64_t(revision)||editable_storage_->generation()!=uint64_t(generation))return out;
+    try{
+        const auto section=editable_storage_->section(height);if(!section)return out;
+        PackedVector3Array points;if(points.resize(int64_t(section->size()))!=0){out["status"]="RESOURCE_LIMIT";return out;}
+        auto* ptr=points.ptrw();for(std::size_t i=0;i<section->size();++i){const auto& v=(*section)[i];ptr[i]=Vector3(real_t(v[0]),real_t(v[1]),real_t(v[2]));}
+        out["status"]="OBSERVED_STORAGE_SECTION";out["vertices"]=points;out["height_m"]=height;
+    }catch(const std::exception&){out["status"]="RESOURCE_LIMIT";}return out;
 }
 Dictionary DomainSnapshotProbe::water_profile(int64_t revision,int64_t generation)const{
     auto out=implicit_observation(revision,generation);

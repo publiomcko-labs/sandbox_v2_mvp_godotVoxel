@@ -570,7 +570,7 @@ func work(ops: int, us: int) -> int:
             _receipt.source["implicit_geometry"]={"shell":_implicit_shell,"top":_implicit_top,"parts":_implicit_cursor,"ceiling_ticks":_ceiling}
             # Detach a read-only shape, not the active search or proof handle.
             # Both volumes and sections use the same settled affine pieces.
-            var water: RefCounted=_source._native.implicit_water_model(_revision,_generation)
+            var water: RefCounted=_source._native.implicit_editable_model(_revision,_generation) if OS.get_environment("HYD_LAB_STORAGE_REVISION")=="1" else _source._native.implicit_water_model(_revision,_generation)
             if not is_instance_valid(water) or not _source.implicit_current():
                 _receipt.source["rim_join_reason"]="IMPLICIT_WATER_MODEL_UNAVAILABLE"
                 _stop("INCONCLUSIVE")

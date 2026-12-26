@@ -91,6 +91,7 @@ private:
     Limits limits_;
     std::optional<OutletCuts> cuts_;
     Root origin_{},size_{};
+    Point seed_{};
     std::vector<std::uint8_t> bytes_;
     std::uint64_t revision_=0,generation_=0;
     std::int64_t ceiling_ticks_=0;
@@ -137,23 +138,15 @@ private:
         std::sort(key.begin(),key.end());
         return Portal{key,target,double(r[1])+minimum_y(free)};
     }
-    RootData* load(const Root& r){
+public:
+    // One conforming native-root geometry producer shared by the initial
+    // discovery and the opt-in local storage revision.
+    static std::vector<Piece> pieces_for_field(const Root& r,const FieldCell& field){
         using namespace implicit_geometry;
-        const auto found=roots_.find(r);
-        if(found!=roots_.end())return &found->second;
-        if(!inside(r))return nullptr;
-        if(roots_.size()>=limits_.roots){state_=State::ResourceLimit;return nullptr;}
-        const Sdf16Capture c{origin_,size_,revision_,true,bytes_};
-        const auto field=c.read(r,revision_);++metrics_.root_reads;
-        if(!field.available){state_=State::Unknown;return nullptr;}
-        if(std::any_of(field.corners.begin(),field.corners.end(),[](float v){return !std::isfinite(v);})){
-            state_=State::Invalid;return nullptr;
-        }
-        RootData data;
+        std::vector<Piece> pieces;
         const auto [lo,hi]=std::minmax_element(field.corners.begin(),field.corners.end());
-        if(*hi<=0){++metrics_.solid_roots;}
+        if(*hi<=0){}
         else if(*lo>0){
-            ++metrics_.free_roots;
             Piece p;p.root=r;p.full=true;p.full_volume=1;
             for(int i=0;i<6;++i){
                 const auto t=tetra(i);
@@ -162,10 +155,8 @@ private:
                     if(portal)p.portals.push_back(*portal);
                 }
             }
-            data.pieces.push_back(std::move(p));
+            pieces.push_back(std::move(p));
         }else{
-            ++metrics_.mixed_roots;
-            if(non_affine(field))++metrics_.non_affine_roots;
             for(int i=0;i<6;++i){
                 Piece p;p.root=r;p.part=i;p.sdf=affine(field,i);
                 p.solid_cut=clip_polyhedron(tetrahedron(i),p.sdf);
@@ -178,9 +169,29 @@ private:
                     auto portal=make_portal(r,{t[f[0]],t[f[1]],t[f[2]]},p.sdf,false);
                     if(portal)p.portals.push_back(*portal);
                 }
-                data.pieces.push_back(std::move(p));
+                pieces.push_back(std::move(p));
             }
         }
+        return pieces;
+    }
+private:
+    RootData* load(const Root& r){
+        using namespace implicit_geometry;
+        const auto found=roots_.find(r);
+        if(found!=roots_.end())return &found->second;
+        if(!inside(r))return nullptr;
+        if(roots_.size()>=limits_.roots){state_=State::ResourceLimit;return nullptr;}
+        const Sdf16Capture c{origin_,size_,revision_,true,bytes_};
+        const auto field=c.read(r,revision_);++metrics_.root_reads;
+        if(!field.available){state_=State::Unknown;return nullptr;}
+        if(std::any_of(field.corners.begin(),field.corners.end(),[](float v){return !std::isfinite(v);})){
+            state_=State::Invalid;return nullptr;
+        }
+        const auto [lo,hi]=std::minmax_element(field.corners.begin(),field.corners.end());
+        if(*hi<=0)++metrics_.solid_roots;
+        else if(*lo>0)++metrics_.free_roots;
+        else {++metrics_.mixed_roots;if(non_affine(field))++metrics_.non_affine_roots;}
+        RootData data{pieces_for_field(r,field)};
         if(data.pieces.size()>limits_.parts-metrics_.generated_parts){state_=State::ResourceLimit;return nullptr;}
         metrics_.generated_parts+=data.pieces.size();
         return &roots_.emplace(r,std::move(data)).first->second;
@@ -209,7 +220,7 @@ public:
     ImplicitBasin(const Sdf16Capture& c,std::uint64_t generation,Point seed,std::int64_t ceiling_ticks)
         :ImplicitBasin(c,generation,seed,ceiling_ticks,Limits{}){}
     ImplicitBasin(const Sdf16Capture& c,std::uint64_t generation,Point seed,std::int64_t ceiling_ticks,Limits limits,std::optional<OutletCuts> cuts=std::nullopt)
-        :limits_(limits),cuts_(cuts),origin_(c.origin),size_(c.size),revision_(c.revision),generation_(generation),ceiling_ticks_(ceiling_ticks){
+        :limits_(limits),cuts_(cuts),origin_(c.origin),size_(c.size),seed_(seed),revision_(c.revision),generation_(generation),ceiling_ticks_(ceiling_ticks){
         using namespace implicit_geometry;
         if(!c.available){state_=State::Unknown;return;}
         if(!generation||!valid_ceiling(ceiling_ticks)||!limits_.roots||!limits_.parts||!limits_.events||
@@ -233,6 +244,10 @@ public:
         state_=State::SeedBlocked;
     }
     State state()const{return state_;}
+    Sdf16Capture retained_capture()const{return {origin_,size_,revision_,state_==State::Ready,bytes_};}
+    const Point& seed_position()const{return seed_;}
+    bool partitioned()const{return cuts_.has_value();}
+    std::uint64_t generation()const{return generation_;}
     const Metrics& metrics()const{return metrics_;}
     std::int64_t ceiling_ticks()const{return ceiling_ticks_;}
     double settled_level()const{return settled_level_;}

@@ -1,0 +1,142 @@
+extends RefCounted
+# Provisional one-account finite volume. Curve comes from native retained
+# connected geometry. No water is created/deleted by a geometry revision.
+const RATING:=preload("res://scripts/hydraulics/hydraulic_mouth_rating.gd")
+const LIMIT_ML:=1000000000000
+var profile: Dictionary={}
+var stock_ml:=0
+var input_ml:=0
+var export_ml:=0
+var _in_remainder:=0.0
+var _out_remainder:=0.0
+var ticks:=0
+
+static func valid(p: Dictionary) -> bool:
+    if p.get("status")!="OBSERVED_STORAGE" or p.get("authorized",true) or p.get("certified",true):
+        return false
+    var samples: PackedInt64Array=p.get("capacity_samples_ml",PackedInt64Array())
+    if samples.size()<2 or samples.size()>512 or p.get("ceiling_ticks",0)-p.get("floor_ticks",0)+1!=samples.size() or samples[0]!=0 or samples[-1]!=p.get("capacity_ml",-1) or samples[-1]<=0 or samples[-1]>LIMIT_ML:
+        return false
+    for i in range(1,samples.size()):
+        if samples[i]<samples[i-1]:
+            return false
+    return true
+
+func open(p: Dictionary,initial_ml: int) -> bool:
+    if not profile.is_empty() or not valid(p) or initial_ml<0 or initial_ml>int(p.capacity_ml):
+        return false
+    profile=p.duplicate(true)
+    stock_ml=initial_ml
+    input_ml=initial_ml
+    return true
+
+func rebind(p: Dictionary) -> bool:
+    if profile.is_empty() or not valid(p) or p.get("revision")!=int(profile.revision)+1 or p.get("generation")!=profile.generation:
+        return false
+    profile=p.duplicate(true)
+    return true
+
+func excess_ml() -> int:
+    return maxi(0,stock_ml-int(profile.get("capacity_ml",0)))
+
+func level() -> float:
+    if profile.is_empty():
+        return NAN
+    var curve: PackedInt64Array=profile.capacity_samples_ml
+    var v:=mini(stock_ml,curve[-1])
+    var lo:=0
+    var hi:=curve.size()-1
+    while lo<hi:
+        var mid:=lo+((hi-lo)>>1)
+        if curve[mid]<v:
+            lo=mid+1
+        else:
+            hi=mid
+    if lo==0 or curve[lo]==v:
+        return float(int(profile.floor_ticks)+lo)/16.0
+    return (float(int(profile.floor_ticks)+lo-1)+float(v-curve[lo-1])/float(curve[lo]-curve[lo-1]))/16.0
+
+# Explicit 100 ms tick, integer mL accounting; fractional rates retain
+# their remainders. Outflow is bounded by physically available mass.
+# Above observed curve limit retain excess and freeze (never truncate).
+func step(input_lps: float,out_lps: float) -> bool:
+    if profile.is_empty() or excess_ml()>0 or not is_finite(input_lps) or not is_finite(out_lps) or input_lps<0.0 or out_lps<0.0 or maxf(input_lps,out_lps)>1000000.0:
+        return false
+    var inc:=input_lps*100.0+_in_remainder
+    var out:=out_lps*100.0+_out_remainder
+    var add:=floori(inc)
+    var take:=mini(stock_ml,floori(out))
+    if input_ml>LIMIT_ML-add or stock_ml>LIMIT_ML-add:
+        return false
+    _in_remainder=inc-float(add)
+    # No debt for water which wasn't present.
+    _out_remainder=out-float(floori(out))
+    stock_ml+=add-take
+    input_ml+=add
+    export_ml+=take
+    ticks+=1
+    return conserved()
+
+func conserved() -> bool:
+    return stock_ml>=0 and export_ml>=0 and input_ml==stock_ml+export_ml
+
+# Use measured upper-envelope transverse samples at arbitrary LOWER
+# observed level, never extrapolate past banks or accept split intervals.
+static func rate(section: Dictionary,level_m: float) -> Dictionary:
+    if section.get("status")!="OBSERVED_ADAPTIVE_SECTION" or not is_finite(level_m) or level_m>float(section.get("level_m",-INF))+0.000001:
+        return {"status":"INCONCLUSIVE"}
+    var left: PackedFloat64Array=section.get("left",PackedFloat64Array())
+    var right: PackedFloat64Array=section.get("right",PackedFloat64Array())
+    var dx:=float(section.get("step_m",0))
+    if mini(left.size(),right.size())<2 or dx<=0.0 or left[-1]<level_m or right[-1]<level_m or left[0]!=right[0]:
+        return {"status":"INCONCLUSIVE"}
+    var active:=false
+    var intervals:=0
+    var ordered:=left.duplicate()
+    ordered.reverse()
+    ordered.append_array(right.slice(1))
+    for h in ordered:
+        if not is_finite(h):
+            return {"status":"INCONCLUSIVE"}
+        if h<level_m and not active:
+            intervals+=1
+        active=h<level_m
+    if intervals>1:
+        return {"status":"INCONCLUSIVE","reason":"SECTION_SPLIT_NEEDS_TOPOLOGY"}
+    var w:=0.0
+    var a:=0.0
+    var integral:=0.0
+    for side in [left,right]:
+        for i in range(side.size()-1):
+            var h0: float=side[i]
+            var h1: float=side[i+1]
+            if minf(h0,h1)>=level_m:
+                continue
+            var part:=RATING._side_integrals(PackedFloat64Array([minf(h0,h1),maxf(h0,h1)]),level_m,dx)
+            w+=part[0]
+            a+=part[1]
+            integral+=part[2]
+    var q:=1000.0*sqrt(9.81)*pow(2.0/3.0,1.5)*integral
+    return {"status":"OBSERVED_LOCAL_ESTIMATE","width_m":w,"area_m2":a,"free_lps":q,"authorized":false}
+
+# Committed terrain bounds use sample coordinates, not mesh bounds. Native
+# verifies unchanged halo before accepting the revision.
+static func patch_model(model: RefCounted,geo: RefCounted,previous: Dictionary,event: Dictionary,generation: int) -> Dictionary:
+    if int(event.get("revision",-1))!=int(previous.revision)+1 or generation!=int(previous.generation):
+        return {"status":"INCONCLUSIVE","reason":"EPOCH_GAP"}
+    var bounds: AABB=event.bounds
+    var lo:=Vector3i(bounds.position.floor())
+    var hi:=Vector3i(bounds.end.ceil())
+    var origin: Vector3i=previous.origin
+    var last: Vector3i=origin+Vector3i(previous.size)-Vector3i.ONE
+    if hi.x<origin.x or hi.y<origin.y or hi.z<origin.z or lo.x>last.x or lo.y>last.y or lo.z>last.z:
+        return model.storage_disjoint(lo,hi,event.revision,generation)
+    var a: Vector3i=(lo-Vector3i.ONE).max(origin)
+    var b: Vector3i=(hi+Vector3i.ONE).min(last)
+    var size:=b-a+Vector3i.ONE
+    if mini(size.x,mini(size.y,size.z))<3 or (size.x-1)*(size.y-1)*(size.z-1)>1024:
+        return {"status":"INCONCLUSIVE","reason":"PATCH_BUDGET_OR_ENVELOPE"}
+    var f: Dictionary=geo.capture_field(a,size)
+    if not f.get("available",false) or f.get("revision")!=event.revision or f.get("generation")!=generation or f.get("origin")!=a or f.get("size")!=size:
+        return {"status":"PENDING","reason":"PATCH_CAPTURE_UNAVAILABLE"}
+    return model.storage_patch(f.bytes,a,size,event.revision,generation,lo,hi)

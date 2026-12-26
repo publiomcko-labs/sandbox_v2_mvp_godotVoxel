@@ -1,0 +1,160 @@
+param(
+    [Parameter(Mandatory=$true)][string]$GodotExe,
+    [string]$ReuseEvidence = ".\worlds\scout_certifications\hydraulic_local_mouth_20261226_203821_847",
+    [int]$Seed = 20261119
+)
+$ErrorActionPreference='Stop'
+Set-Location (Join-Path $PSScriptRoot '..')
+$root=$PWD.Path
+$godot=(Resolve-Path -LiteralPath $GodotExe).Path
+$prior=(Resolve-Path -LiteralPath $ReuseEvidence).Path
+$base='8d8b8464312a6ee25e8fd0b3aa7d500cbce7a45d'
+if (@(git status --porcelain --untracked-files=no).Count -ne 0 -or $LASTEXITCODE -ne 0) { throw 'Tracked source is not clean' }
+$head=(git rev-parse HEAD).Trim()
+if ((Get-Content -LiteralPath "$prior/source.txt" -First 1).Trim() -ne $base) { throw 'Wrong local-mouth receipt source' }
+git merge-base --is-ancestor $base HEAD
+if ($LASTEXITCODE -ne 0) { throw 'Local-mouth receipt not ancestral' }
+$allowed=@(
+    'docs/CLEAN_HYDRAULICS_HANDOFF.md',
+    'native/src/clean_hydraulics/implicit_basin.hpp',
+    'native/src/clean_hydraulics/implicit_storage_revision.hpp',
+    'native/src/domain_snapshot_probe.hpp',
+    'native/src/domain_snapshot_probe.cpp',
+    'tests/clean_hydraulics/test_hydraulic_storage_revision.cpp',
+    'godot/scripts/hydraulics/hydraulic_preview_pipeline.gd',
+    'godot/scripts/hydraulics/hydraulic_storage_control.gd',
+    'godot/scripts/hydraulics/hydraulic_scout_lab.gd',
+    'godot/tests/test_hydraulic_storage_revision.gd',
+    'scripts/hydraulic-storage-revision.ps1'
+)
+$diff=@(git diff --name-only $base HEAD)
+if ($LASTEXITCODE -ne 0 -or @($diff | Where-Object { $_ -notin $allowed }).Count -ne 0) { throw 'Unexpected changes since local-mouth receipt' }
+foreach ($entry in @(
+    @{File='local.focal.log';Pattern='^HYD LOCAL CALIBRATION FOCAL PASS '},
+    @{File='verdict.txt';Pattern='^HYD LOCAL MOUTH REAL VISUAL PASS'},
+    @{File='runtime.log';Pattern='^HYD_LAB LOCAL_EDIT_SECTION PASS .*same_level=true same_anchor=true scout_relaunches=0'},
+    @{File='runtime.log';Pattern='^HYD_LAB LOCAL_SESSION PASS .*no_authority=true'},
+    @{File='runtime.log';Pattern='^V3_RUNTIME_CLEAN_CLOSE_PASS'}
+)) {
+    if (-not (Select-String -LiteralPath (Join-Path $prior $entry.File) -Pattern $entry.Pattern -Quiet)) { throw "Missing prior marker $($entry.File)" }
+}
+if (Select-String -LiteralPath "$prior/runtime.stderr.log" -Pattern 'SCRIPT ERROR|Parse Error|V3_RUNTIME_FAIL' -Quiet) { throw 'Prior runtime errors' }
+$engineHash=[regex]::Matches((Get-Content -Raw -LiteralPath "$prior/engine.txt"),'(?i)\b[0-9a-f]{64}\b')
+if ($engineHash.Count -ne 1 -or (Get-FileHash -LiteralPath $godot -Algorithm SHA256).Hash -ne $engineHash[0].Value.ToUpperInvariant()) { throw 'Prior engine receipt mismatch' }
+if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
+    $vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+    if (Test-Path -LiteralPath $vswhere) {
+        $vs=& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+        if ($vs) { & (Join-Path $vs 'Common7/Tools/Launch-VsDevShell.ps1') -Arch amd64 -HostArch amd64 -SkipAutomaticLocation }
+    }
+}
+if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue) -or -not (Get-Command scons -ErrorAction SilentlyContinue)) { throw 'Initialize existing MSVC Developer PowerShell and SCons first.' }
+Set-Location $root
+$out=Join-Path $root ("worlds/scout_certifications/hydraulic_storage_revision_"+(Get-Date -Format 'yyyyMMdd_HHmmss_fff'))
+New-Item -ItemType Directory -Path $out -Force | Out-Null
+Write-Host "EVIDENCE=$out"
+$head | Set-Content "$out/source.txt"
+$prior | Set-Content "$out/reuse_fixture.txt"
+Get-FileHash -LiteralPath $godot -Algorithm SHA256 | Out-File "$out/engine.txt"
+'HYD STORAGE PRIOR LOCAL MOUTH AND ENGINE REUSED PASS (no engine build)' | Tee-Object -FilePath "$out/reuse_verdict.txt"
+Push-Location $out
+try {
+    $ErrorActionPreference='Continue'
+    & cl.exe /nologo /std:c++20 /EHsc /O2 /W4 /WX "/I$root\native\src" "$root\tests\clean_hydraulics\test_hydraulic_storage_revision.cpp" /Fe:storage_revision.exe *> core.build.log
+    if ($LASTEXITCODE -ne 0) { Get-Content core.build.log -Tail 60; throw 'HYD STORAGE CORE BUILD FAIL' }
+    & .\storage_revision.exe *> core.log
+    $coreRun=$LASTEXITCODE
+    Get-Content core.log
+    if ($coreRun -ne 0 -or -not (Select-String -LiteralPath core.log -Pattern '^HYD STORAGE REVISION CORE PASS .*exact_oracle=true surface=true topology_rejected=true stale=true disjoint=true' -Quiet)) { throw 'HYD STORAGE CORE FAIL' }
+} finally {
+    Pop-Location
+    $ErrorActionPreference='Stop'
+}
+'HYD STORAGE CORE PASS' | Tee-Object -FilePath "$out/core_verdict.txt"
+$ErrorActionPreference='Continue'
+& scons -C native platform=windows target=template_debug "custom_api_file=$PWD\extension_api.json" -j8 *> "$out/native_build.log"
+$build=$LASTEXITCODE
+$ErrorActionPreference='Stop'
+if ($build -ne 0) { Get-Content "$out/native_build.log" -Tail 80; throw "HYD STORAGE NATIVE FAIL exit=$build" }
+Get-FileHash -LiteralPath (Join-Path $root 'godot/bin/sandbox_native.windows.template_debug.x86_64.dll') -Algorithm SHA256 | Out-File "$out/dll.txt"
+'HYD STORAGE NATIVE INCREMENTAL BUILD PASS' | Tee-Object -FilePath "$out/native_verdict.txt"
+$focalLog="$out/storage.focal.log"
+$focalErr="$out/storage.focal.stderr.log"
+$f=Start-Process -FilePath $godot -ArgumentList @('--headless','--path','godot','--script','res://tests/test_hydraulic_storage_revision.gd','--','--native') -WorkingDirectory $root -RedirectStandardOutput $focalLog -RedirectStandardError $focalErr -PassThru
+if (-not $f.WaitForExit(180000)) { $f.Kill(); $f.WaitForExit(); throw 'Storage focal timeout' }
+Get-Content -LiteralPath $focalLog
+if ($f.ExitCode -ne 0 -or -not (Select-String -LiteralPath $focalLog -Pattern '^HYD STORAGE BALANCE FOCAL PASS .*conserved=true' -Quiet) -or -not (Select-String -LiteralPath $focalLog -Pattern '^HYD STORAGE NATIVE PASS .*exact_oracle=true conserved=true' -Quiet) -or (Select-String -LiteralPath $focalErr -Pattern 'SCRIPT ERROR|Parse Error' -Quiet)) {
+    Get-Content -LiteralPath $focalErr -Tail 40
+    throw 'Storage focal failed'
+}
+'HYD STORAGE NATIVE FOCAL PASS' | Tee-Object -FilePath "$out/focal_verdict.txt"
+$flags=@{
+    HYD_LAB_BASIN_PRODUCER='implicit'
+    HYD_LAB_NETWORK='1'
+    HYD_LAB_ADAPTIVE_MOUTH='0'
+    HYD_LAB_LOCAL_MOUTH='0'
+    HYD_LAB_STORAGE_REVISION='1'
+    HYD_LAB_PHYSICAL_RATING='0'
+    HYD_LAB_PHYSICAL_SURCHARGE='0'
+    HYD_LAB_PHYSICAL_NETWORK='0'
+    HYD_LAB_PHYSICAL_HEAD_SWEEP='0'
+    HYD_LAB_EXPANDED_SHORELINE='0'
+    HYD_LAB_BACKWATER='0'
+    HYD_LAB_DYNAMIC_NETWORK='0'
+    HYD_LAB_NETWORK_FIXTURE='0'
+    HYD_LAB_NETWORK_MERGE_FIXTURE='0'
+    HYD_LAB_NETWORK_MULTILINK_FIXTURE='0'
+    HYD_LAB_NETWORK_AUTORUN='0'
+    HYD_LAB_FOCAL='0'
+    HYD_IMPLICIT_VIEW_ONLY='0'
+    HYD_PROCEDURAL_WORLD_SEED="$Seed"
+}
+$old=@{}
+foreach ($name in $flags.Keys) {
+    $old[$name]=[Environment]::GetEnvironmentVariable($name,'Process')
+    [Environment]::SetEnvironmentVariable($name,$flags[$name],'Process')
+}
+$log="$out/runtime.log"
+$err="$out/runtime.stderr.log"
+$run=-1
+try {
+    $p=Start-Process -FilePath $godot -ArgumentList @('--rendering-method','gl_compatibility','--resolution','1280x800','--path','godot','--script','res://scripts/hydraulics/hydraulic_scout_lab.gd') -WorkingDirectory $root -RedirectStandardOutput $log -RedirectStandardError $err -PassThru
+    $deadline=(Get-Date).AddSeconds(90)
+    while (-not $p.HasExited -and (Get-Date) -lt $deadline -and -not (Select-String -LiteralPath $log -Pattern '^HYD_LAB READY\s*$' -Quiet)) { Start-Sleep -Milliseconds 500 }
+    if (-not $p.HasExited -and -not (Select-String -LiteralPath $log -Pattern '^HYD_LAB READY\s*$' -Quiet)) { $p.Kill(); $p.WaitForExit(); throw 'Adaptive mouth lab startup timeout' }
+    if (-not $p.HasExited) {
+        Write-Host 'HYD STORAGE REAL: F9 em bacia natural; estoque inicial 85%. Aguarde boca medida. P injeta por 1-2s, P desliga; +/- 100 L/s. Mire no INTERIOR da bacia e LMB escava ou RMB eleva; longe da boca. Compare capacidade e nivel com estoque constante no instante da edicao. Topologia/halo inconclusivo suspende sem reiniciar Scout. Feche apos registrar mudanca.'
+        $p.WaitForExit()
+    }
+    $run=$p.ExitCode
+} finally {
+    foreach ($name in $flags.Keys) { [Environment]::SetEnvironmentVariable($name,$old[$name],'Process') }
+}
+$summary="$out/runtime_summary.log"
+Get-Content -LiteralPath $log | Where-Object { $_ -match '^(HYD_LAB (WORLD_|LAUNCH PASS|REST_CANDIDATE|IMPLICIT_FINAL|LOCAL_|STORAGE_|INCONCLUSIVE)|V3_RUNTIME_CLEAN_CLOSE_PASS)' } | Select-Object -Last 180 | Tee-Object -FilePath $summary
+Write-Host "SUMMARY=$summary"
+Write-Host "FULL_LOG=$log"
+Write-Host "STDERR=$err"
+$ok=$run -eq 0 -and (Select-String -LiteralPath $log -Pattern '^V3_RUNTIME_CLEAN_CLOSE_PASS' -Quiet) -and (-not (Select-String -LiteralPath $err -Pattern 'SCRIPT ERROR|Parse Error|V3_RUNTIME_FAIL' -Quiet))
+$normal=(Select-String -LiteralPath $log -Pattern '^HYD_LAB WORLD_NORMAL PASS .*fixture=0' -Quiet) -and (-not (Select-String -LiteralPath $log -Pattern '^HYD_LAB WORLD_SYNTHETIC' -Quiet))
+$scenario=$null
+$ready=$false
+$patch=$false
+$pass=$false
+if ($ok -and $normal) {
+    foreach ($line in (Get-Content -LiteralPath $log)) {
+        if ($line -match '^HYD_LAB LAUNCH PASS scenario=(\d+) ') { $scenario=$Matches[1]; $ready=$false; $patch=$false; $pass=$false }
+        elseif ($line -match '^HYD_LAB STORAGE_READY PASS scenario=(\d+) ') { if ($Matches[1] -eq $scenario) { $ready=$true } }
+        elseif ($line -match '^HYD_LAB STORAGE_PATCH PASS scenario=(\d+) revision=\d+ reason=LOCAL_EQUIVALENT_BOUNDARY roots=(\d+) reused=(\d+) old_capacity_ml=(\d+) capacity_ml=(\d+) stock_before_ml=(\d+) stock_after_ml=(\d+) .*conserved=true scout_relaunches=0') {
+            if ($ready -and $Matches[1] -eq $scenario -and [long]$Matches[2] -gt 0 -and [long]$Matches[3] -gt 0 -and $Matches[4] -ne $Matches[5] -and $Matches[6] -eq $Matches[7]) { $patch=$true }
+        }
+        elseif ($line -match '^HYD_LAB STORAGE_SESSION PASS scenario=(\d+) changed=true initial_ml=(\d+) stock_ml=(\d+) input_ml=(\d+) export_ml=(\d+) excess_ml=0 conserved=true no_authority=true') {
+            if ($patch -and $Matches[1] -eq $scenario -and [long]$Matches[4] -gt [long]$Matches[2] -and ([long]$Matches[3]+[long]$Matches[5]) -eq [long]$Matches[4]) { $pass=$true }
+        }
+    }
+}
+$verdict=if (-not $ok) { "HYD STORAGE RUNTIME FAIL exit=$run" } elseif ($pass) { 'HYD STORAGE REAL VISUAL PASS (bounded local capacity revision, finite conserved stock; selected free outlet only)' } else { 'HYD STORAGE REAL INCONCLUSIVE (inspect patch and storage markers)' }
+$verdict | Tee-Object -FilePath "$out/verdict.txt"
+'HYD GENERAL PHYSICAL NETWORK NOT QUALIFIED (local boundary-preserving edits only; expanded natural control volumes, topology and actual downstream coupling pending)' | Tee-Object -FilePath "$out/flow_verdict.txt"
+if (-not $ok) { Get-Content -LiteralPath $err -Tail 40; exit 1 }
+if (-not $pass) { exit 2 }

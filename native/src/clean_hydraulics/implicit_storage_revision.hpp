@@ -1,0 +1,269 @@
+#pragma once
+#include "implicit_basin_view.hpp"
+#include <set>
+
+// Opt-in experimental retained storage. The patch is not a new basin
+// discovery: it proves equivalent boundary connectivity, then replaces only
+// the interior roots and their unrounded capacity contributions.
+namespace sandbox::clean_hydraulics {
+class ImplicitStorageRevision {
+    using B=ImplicitBasin;
+    using Root=B::Root;
+    using Face=B::Face;
+    using Piece=B::Piece;
+    using Point=B::Point;
+    using Pieces=std::map<Root,std::vector<Piece>>;
+    using Delta=std::map<std::int64_t,long double>;
+    static constexpr double inf=std::numeric_limits<double>::infinity();
+    static constexpr std::size_t max_patch_roots=1024,max_terminals=512;
+    struct Edge {std::size_t target;double level;};
+    struct Terminal {Face face;Root outside;std::size_t node;double level;};
+    struct Graph {
+        std::vector<Piece> pieces;
+        std::vector<std::vector<Edge>> edges;
+        std::vector<Terminal> terminals;
+        std::optional<std::size_t> seed;
+        double seed_level=inf;
+        bool valid=false;
+        std::vector<double> distances(const std::vector<std::pair<std::size_t,double>>& sources,double cap)const{
+            using Q=std::pair<double,std::size_t>;
+            std::priority_queue<Q,std::vector<Q>,std::greater<Q>> q;
+            std::vector<double> d(edges.size(),inf);
+            for(const auto& [i,v]:sources)if(v<cap&&v<d[i]){d[i]=v;q.emplace(v,i);}
+            while(!q.empty()){
+                const auto [level,i]=q.top();q.pop();if(level!=d[i])continue;
+                for(const auto& e:edges[i]){
+                    const auto v=std::max(level,e.level);
+                    if(v<cap&&v<d[e.target]){d[e.target]=v;q.emplace(v,e.target);}
+                }
+            }
+            return d;
+        }
+        void connect(std::size_t a,std::size_t b,double h){edges[a].push_back({b,h});edges[b].push_back({a,h});}
+        std::vector<std::size_t> boundary_nodes()const{
+            std::vector<std::size_t> out;for(const auto& t:terminals)out.push_back(t.node);
+            if(seed)out.push_back(*seed);
+            return out;
+        }
+    };
+    Root origin_{},size_{};
+    Point seed_{};
+    std::uint64_t revision_=0,generation_=0;
+    std::int64_t ceiling_=0;
+    std::vector<std::uint8_t> bytes_;
+    Pieces pieces_;
+    Delta delta_;
+    B::Profile profile_;
+    std::size_t parts_=0;
+    static bool inside(const Root& p,const Root& o,const Root& s,bool samples=false){
+        for(int a=0;a<3;++a)if(p[a]<o[a]||std::int64_t(p[a])>=std::int64_t(o[a])+s[a]-(samples?0:1))return false;
+        return true;
+    }
+    static std::size_t offset(const Root& p,const Root& o,const Root& s){
+        return 2*(std::size_t(p[2]-o[2])*std::size_t(s[0])*std::size_t(s[1])+std::size_t(p[0]-o[0])*std::size_t(s[1])+std::size_t(p[1]-o[1]));
+    }
+    static bool same_level(double a,double b){
+        if(a==b)return true;
+        return std::isfinite(a)&&std::isfinite(b)&&std::abs(a-b)<=1e-9&&std::floor(a*16)==std::floor(b*16);
+    }
+    double cap()const{return double(ceiling_)/16;}
+    Sdf16Capture field()const{return {origin_,size_,revision_,true,bytes_};}
+    static void contribution(Delta& d,const Piece& p,std::int64_t ceiling,int sign){
+        const auto begin=std::int64_t(std::floor(p.activation*16))+1;
+        if(begin>ceiling)return;
+        const auto end=std::min(ceiling,std::max(begin,std::int64_t(std::ceil((p.root[1]+p.max_y)*16))));
+        long double prior=0;
+        for(auto h=begin;h<=end;++h){
+            const long double v=p.below_tick(h);
+            d[h]+=sign*(v-prior);prior=v;
+        }
+    }
+    static std::optional<B::Profile> curve(const Delta& d,std::int64_t floor,std::int64_t ceiling){
+        if(floor>=ceiling||ceiling-floor>=512)return {};
+        B::Profile p;p.floor_ticks=floor;p.ceiling_ticks=ceiling;
+        long double total=0;
+        for(const auto& [h,v]:d)if(h<=floor)total+=v;
+        if(std::abs(total)>1e-7L)return {};
+        // Sub-mL floating cancellation is not water; round once after sum.
+        total=0;
+        for(auto h=floor;h<=ceiling;++h){
+            if(h>floor){const auto it=d.find(h);if(it!=d.end())total+=it->second;}
+            if(!std::isfinite(total)||total< -1e-9L||total>static_cast<long double>(implicit_root_limit))return {};
+            const auto ml=std::llround(std::max(total,0.0L)*1000000);
+            if(!p.ml.empty()&&ml<p.ml.back())return {};
+            p.ml.push_back(ml);
+        }
+        if(p.ml.back()<=0)return {};
+        return p;
+    }
+    Graph graph(const Sdf16Capture& capture,const Root& o,const Root& s)const{
+        Graph g;
+        for(int z=o[2];z<o[2]+s[2]-1;++z)for(int x=o[0];x<o[0]+s[0]-1;++x)for(int y=o[1];y<o[1]+s[1]-1;++y){
+            const Root r{x,y,z};const auto cell=capture.read(r,capture.revision);if(!cell.available)return g;
+            auto local=B::pieces_for_field(r,cell);
+            for(auto& p:local)g.pieces.push_back(std::move(p));
+        }
+        g.edges.resize(g.pieces.size());
+        using Port=std::pair<std::size_t,B::Portal>;
+        std::map<Face,std::vector<Port>> ports;
+        for(std::size_t i=0;i<g.pieces.size();++i)for(const auto& p:g.pieces[i].portals)
+            if(p.level<cap())ports[p.key].push_back({i,p});
+        for(const auto& [face,port]:ports){
+            const auto& [i,a]=port.front();
+            if(port.size()==2){
+                const auto& [j,b]=port.back();
+                if(i==j||g.pieces[i].root!=b.target||g.pieces[j].root!=a.target||!same_level(a.level,b.level))return g;
+                g.connect(i,j,std::max(a.level,b.level));
+            }else if(port.size()==1&&!inside(a.target,o,s)){
+                if(g.terminals.size()>=max_terminals)return g;
+                const auto n=g.edges.size();g.edges.emplace_back();
+                g.terminals.push_back({face,a.target,n,a.level});g.connect(i,n,a.level);
+            }else return g;
+        }
+        Root sr{};Point local{};
+        for(int a=0;a<3;++a){sr[a]=int(std::floor(seed_[a]));local[a]=seed_[a]-sr[a];}
+        if(inside(sr,o,s)){
+            using namespace implicit_geometry;
+            for(std::size_t i=0;i<g.pieces.size();++i){
+                const auto& p=g.pieces[i];if(p.root!=sr||(!p.full&&(!contains_tetra(local,p.part)||p.sdf(local)<=0)))continue;
+                g.seed=g.edges.size();g.edges.emplace_back();g.seed_level=double(sr[1])+p.min_y;g.connect(i,*g.seed,g.seed_level);break;
+            }
+            if(!g.seed||g.seed_level>=cap())return g;
+        }
+        g.valid=true;return g;
+    }
+    bool equivalent(const Graph& a,const Graph& b)const{
+        if(!a.valid||!b.valid||a.terminals.size()!=b.terminals.size()||bool(a.seed)!=bool(b.seed))return false;
+        for(std::size_t i=0;i<a.terminals.size();++i){
+            const auto& x=a.terminals[i];const auto& y=b.terminals[i];
+            if(x.face!=y.face||x.outside!=y.outside||!same_level(x.level,y.level))return false;
+        }
+        const auto an=a.boundary_nodes(),bn=b.boundary_nodes();
+        // Compare continuous minimax elevations, not merely connectivity at
+        // the highest level. This also detects shortcuts at lower levels.
+        for(std::size_t i=0;i<an.size();++i){
+            const auto aa=a.distances({{an[i],-inf}},cap()),bb=b.distances({{bn[i],-inf}},cap());
+            for(std::size_t j=i+1;j<an.size();++j)if(!same_level(aa[an[j]],bb[bn[j]]))return false;
+        }
+        return true;
+    }
+    std::vector<double> local_activation(const Graph& g)const{
+        std::vector<std::pair<std::size_t,double>> sources;
+        if(g.seed)sources.push_back({*g.seed,g.seed_level});
+        for(const auto& t:g.terminals){
+            const auto it=pieces_.find(t.outside);if(it==pieces_.end())continue;
+            for(const auto& p:it->second)for(const auto& port:p.portals)if(port.key==t.face){
+                sources.push_back({t.node,std::max(p.activation,t.level)});break;
+            }
+        }
+        return g.distances(sources,cap());
+    }
+public:
+    struct Receipt {
+        const char* status="INCONCLUSIVE";
+        const char* reason="UNKNOWN";
+        std::size_t roots=0,terminals=0,removed=0,inserted=0,reused=0;
+        std::int64_t old_ml=0,new_ml=0;
+    };
+    explicit ImplicitStorageRevision(const B& b):seed_(b.seed_position()),generation_(b.generation()),ceiling_(b.ceiling_ticks()){
+        const auto f=b.retained_capture();const auto p=b.profile();
+        if(!f.available||!p||b.partitioned())throw std::invalid_argument("storage requires ready unpartitioned observation");
+        origin_=f.origin;size_=f.size;revision_=f.revision;bytes_.assign(f.bytes.begin(),f.bytes.end());
+        for(const auto& id:b.settled()){
+            const auto* part=b.piece(id.first,id.second);if(!part)throw std::invalid_argument("missing settled piece");
+            pieces_[id.first].push_back(*part);contribution(delta_,*part,ceiling_,1);++parts_;
+        }
+        const auto c=curve(delta_,p->floor_ticks,ceiling_);
+        if(!c||c->ml!=p->ml)throw std::invalid_argument("retained capacity mismatch");
+        profile_=*p;
+    }
+    const B::Profile& profile()const{return profile_;}
+    const Root& origin()const{return origin_;}
+    const Root& size()const{return size_;}
+    std::uint64_t revision()const{return revision_;}
+    std::uint64_t generation()const{return generation_;}
+    std::size_t parts()const{return parts_;}
+    // A committed edit completely disjoint from retained sample bounds
+    // cannot change any retained interpolation cell. Bounds are inclusive.
+    Receipt disjoint(const Root& lo,const Root& hi,std::uint64_t rev,std::uint64_t gen){
+        Receipt r;r.old_ml=r.new_ml=profile_.ml.back();
+        if(gen!=generation_||rev!=revision_+1){r.reason="EPOCH_GAP";return r;}
+        bool apart=false;
+        for(int a=0;a<3;++a){
+            if(lo[a]>hi[a]){r.reason="INVALID_BOUNDS";return r;}
+            apart|=hi[a]<origin_[a]||lo[a]>=std::int64_t(origin_[a])+size_[a];
+        }
+        if(!apart){r.reason="EDIT_INTERSECTS_CAPTURE";return r;}
+        revision_=rev;r.status="PATCHED";r.reason="DISJOINT_REUSED";r.reused=parts_;return r;
+    }
+    Receipt patch(const Sdf16Capture& f,std::uint64_t gen,const Root& dirty_lo,const Root& dirty_hi){
+        Receipt r;r.old_ml=r.new_ml=profile_.ml.back();
+        if(gen!=generation_||f.revision!=revision_+1){r.reason="EPOCH_GAP";return r;}
+        if(!f.available){r.reason="UNKNOWN_CAPTURE";return r;}
+        std::size_t count=1,roots=1;
+        for(int a=0;a<3;++a){
+            if(f.size[a]<3||f.size[a]>64||f.origin[a]<origin_[a]||std::int64_t(f.origin[a])+f.size[a]>std::int64_t(origin_[a])+size_[a]||
+               dirty_lo[a]>dirty_hi[a]||
+               (dirty_lo[a]<=f.origin[a]&&f.origin[a]!=origin_[a])||
+               (dirty_hi[a]>=std::int64_t(f.origin[a])+f.size[a]-1&&std::int64_t(f.origin[a])+f.size[a]!=std::int64_t(origin_[a])+size_[a])){r.reason="PATCH_HALO_OR_ENVELOPE";return r;}
+            count*=std::size_t(f.size[a]);roots*=std::size_t(f.size[a]-1);
+        }
+        if(roots>max_patch_roots||f.bytes.size()!=2*count){r.reason="PATCH_BUDGET";return r;}
+        // Changed samples must be strictly inside the halo and actual edit
+        // bounds. A seam mismatch is never converted into an artificial wall.
+        std::size_t changed=0;
+        for(int z=f.origin[2];z<f.origin[2]+f.size[2];++z)for(int x=f.origin[0];x<f.origin[0]+f.size[0];++x)for(int y=f.origin[1];y<f.origin[1]+f.size[1];++y){
+            const Root k{x,y,z};const auto i=offset(k,f.origin,f.size),j=offset(k,origin_,size_);
+            if(f.bytes[i]==bytes_[j]&&f.bytes[i+1]==bytes_[j+1])continue;
+            for(int a=0;a<3;++a)if(k[a]<dirty_lo[a]||k[a]>dirty_hi[a]||k[a]==f.origin[a]||k[a]==f.origin[a]+f.size[a]-1){r.reason="CHANGED_HALO_OR_EDIT_BOUNDS";return r;}
+            ++changed;
+        }
+        if(!changed){revision_=f.revision;r.status="PATCHED";r.reason="SAMPLES_UNCHANGED";r.reused=parts_;return r;}
+        const auto before=graph(field(),f.origin,f.size),after=graph(f,f.origin,f.size);
+        r.roots=roots;r.terminals=before.terminals.size();
+        if(!before.valid||!after.valid){r.reason="LOCAL_GRAPH_UNAVAILABLE";return r;}
+        if(!equivalent(before,after)){r.reason="TOPOLOGY_RECONCILE";return r;}
+        const auto od=local_activation(before),nd=local_activation(after);
+        Delta next_delta=delta_;
+        Pieces replacement;
+        // Confirm the original local graph reproduces every admitted piece,
+        // not just the final volume. No unsupported exterior seed.
+        std::set<std::pair<Root,int>> seen;
+        for(std::size_t i=0;i<before.pieces.size();++i){
+            const auto& p=before.pieces[i];const auto it=pieces_.find(p.root);
+            const Piece* old=nullptr;
+            if(it!=pieces_.end())for(const auto& q:it->second)if(q.part==p.part){old=&q;break;}
+            if(bool(old)!=std::isfinite(od[i])||(old&&!same_level(old->activation,od[i]))){r.reason="OLD_ACTIVATION_MISMATCH";return r;}
+            if(old){seen.emplace(p.root,p.part);contribution(next_delta,*old,ceiling_,-1);++r.removed;}
+        }
+        // Exact root-indexed removal only within the patch.
+        for(int z=f.origin[2];z<f.origin[2]+f.size[2]-1;++z)for(int x=f.origin[0];x<f.origin[0]+f.size[0]-1;++x)for(int y=f.origin[1];y<f.origin[1]+f.size[1]-1;++y){
+            const Root k{x,y,z};const auto it=pieces_.find(k);
+            if(it!=pieces_.end())for(const auto& p:it->second)if(!seen.contains({k,p.part})){r.reason="OLD_PART_MISSING";return r;}
+        }
+        for(std::size_t i=0;i<after.pieces.size();++i)if(std::isfinite(nd[i])){
+            auto p=after.pieces[i];p.activation=nd[i];p.prepare_curve();contribution(next_delta,p,ceiling_,1);
+            replacement[p.root].push_back(std::move(p));++r.inserted;
+        }
+        const auto floor=after.seed?std::int64_t(std::floor(after.seed_level*16)):profile_.floor_ticks;
+        auto next=curve(next_delta,floor,ceiling_);
+        if(!next||parts_-r.removed+r.inserted==0){r.reason="UPDATED_CURVE_INVALID";return r;}
+        r.reused=parts_-r.removed;r.new_ml=next->ml.back();
+        // All allocation/validation completed; commit atomic under owner
+        // thread. std::map node transfer does not allocate replacement nodes.
+        for(int z=f.origin[2];z<f.origin[2]+f.size[2]-1;++z)for(int x=f.origin[0];x<f.origin[0]+f.size[0]-1;++x)for(int y=f.origin[1];y<f.origin[1]+f.size[1]-1;++y)pieces_.erase({x,y,z});
+        pieces_.merge(replacement);delta_.swap(next_delta);profile_=std::move(*next);parts_=r.reused+r.inserted;
+        for(int z=f.origin[2];z<f.origin[2]+f.size[2];++z)for(int x=f.origin[0];x<f.origin[0]+f.size[0];++x){
+            const Root k{x,f.origin[1],z};const auto i=offset(k,f.origin,f.size),j=offset(k,origin_,size_);
+            std::copy_n(f.bytes.begin()+std::ptrdiff_t(i),2*std::size_t(f.size[1]),bytes_.begin()+std::ptrdiff_t(j));
+        }
+        revision_=f.revision;r.status="PATCHED";r.reason="LOCAL_EQUIVALENT_BOUNDARY";return r;
+    }
+    std::optional<std::vector<Point>> section(double h)const{
+        if(!std::isfinite(h)||h<double(profile_.floor_ticks)/16||h>cap())return {};
+        std::vector<Point> out;
+        for(const auto& [root,parts]:pieces_)for(const auto& p:parts)implicit_view::triangles(implicit_view::section(p,h),root,out);
+        return out;
+    }
+};
+}
