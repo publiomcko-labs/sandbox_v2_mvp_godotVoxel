@@ -168,8 +168,11 @@ func water() -> PackedVector3Array:
 # Explicit fixed 100ms simulation tick. Simultaneous port demands share
 # available stock above the common crest; the unaccepted dose never enters.
 # Cumulative port accounts are boundary export, NOT destination basin stock.
-func step(request_ml: int,revision: int,generation: int) -> bool:
+func step(request_ml: int,revision: int,generation: int,room: PackedInt64Array=PackedInt64Array(),tails: PackedFloat64Array=PackedFloat64Array(),handoff: Callable=Callable()) -> bool:
     if not _ready or revision!=_revision or generation!=_generation or request_ml<0 or request_ml>MAX_STOCK or _accepted_ml>MAX_STOCK-_base_ml-request_ml or _rejected_ml>MAX_STOCK-request_ml:
+        return false
+    var coupled:=not room.is_empty() or not tails.is_empty() or handoff.is_valid()
+    if coupled and (room.size()!=_sections.size() or tails.size()!=_sections.size() or not handoff.is_valid()):
         return false
     var admitted:=mini(request_ml,_limit_ml-_extra_ml)
     var staged:=_extra_ml+admitted
@@ -180,15 +183,21 @@ func step(request_ml: int,revision: int,generation: int) -> bool:
     var demand_total:=0
     for i in range(_sections.size()):
         var section:=_sections[i]
-        var r:=RATING.evaluate(section,level,_crest,9.81,1000.0,1.0,revision,generation)
+        var tail:=_crest
+        if coupled:
+            tail=tails[i]
+            if room[i]<0 or not is_finite(tail) or tail>_crest:
+                return false
+        var r:=RATING.evaluate(section,level,tail,9.81,1000.0,1.0,revision,generation)
         if r.get("status") not in ["ESTIMATED_FREE_DISCHARGE","ZERO_FORWARD_FLOW"]:
             return false
         var exact:=float(r.q_m3_s)*DT*1000000.0+_fraction[i]
         if not is_finite(exact) or exact<0.0 or exact>MAX_STOCK:
             return false
         var demand:=floori(exact)
-        demands.append(demand)
-        fractions.append(exact-float(demand) if available>0 else 0.0)
+        var bounded:=mini(demand,room[i]) if coupled else demand
+        demands.append(bounded)
+        fractions.append(exact-float(demand) if available>0 and (not coupled or room[i]>bounded) else 0.0)
         demand_total+=demand
     var moved:=PackedInt64Array()
     moved.resize(demands.size())
@@ -203,6 +212,10 @@ func step(request_ml: int,revision: int,generation: int) -> bool:
         if total<available and moved[i]<demands[i]:
             moved[i]+=1
             total+=1
+    # Native admission is the transaction boundary. A refused reservation
+    # leaves the source stock, fractions and cumulative export untouched.
+    if coupled and total>0 and not bool(handoff.call(moved)):
+        return false
     _extra_ml=staged-total
     _accepted_ml+=admitted
     _rejected_ml+=request_ml-admitted

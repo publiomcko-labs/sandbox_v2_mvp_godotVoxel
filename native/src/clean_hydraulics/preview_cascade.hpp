@@ -56,7 +56,10 @@ private:
     using Plan=std::array<Row,max_basins>;
     using Reach=std::array<std::array<bool,max_basins>,max_basins>;
     std::uint64_t material_,tick_=0,merges_=0,next_group_=2,next_basin_=2,next_edge_=1;
-    bool frozen_=false;
+    bool frozen_=false,physical_direct_=false;
+    static constexpr std::int64_t physical_port_limit=10000000;
+    std::uint64_t physical_command_=0;
+    std::int64_t quota(const Edge& edge)const{return physical_direct_?physical_port_limit:edge.quota;}
     std::vector<std::uint64_t> groups_,owners_;
     std::vector<MergeNode> history_;
     Ledger ledger_{Ledger::ReceiptPolicy::MonotonePreview};
@@ -136,7 +139,7 @@ public:
     // must already be saturated, and no in-flight stock may be re-routed.
     bool append_from(std::size_t parent,PreviewCapacity child,std::int64_t steps,double length,std::int64_t rate){
         const auto s=state();
-        if(frozen_||!idle(s)||parent>=basins_.size()||s.basins[parent].stock!=s.basins[parent].capacity||
+        if(frozen_||physical_direct_||!idle(s)||parent>=basins_.size()||s.basins[parent].stock!=s.basins[parent].capacity||
            basins_.size()>=max_basins||edges_.size()>=max_links||!child.valid()||
            child.ceiling_ticks>basins_[parent].ceiling_ticks||!route_valid(steps,length,rate))return false;
         edges_.emplace_back(std::uint64_t((steps+11)/12),rate,length,parent,basins_.size(),next_edge_);
@@ -149,7 +152,7 @@ public:
     // require connected-union arbitration, never a recirculating link.
     bool connect(std::size_t from,std::size_t to,std::int64_t steps,double length,std::int64_t rate){
         const auto s=state();
-        if(frozen_||!idle(s)||from>=basins_.size()||to>=basins_.size()||from==to||
+        if(frozen_||physical_direct_||!idle(s)||from>=basins_.size()||to>=basins_.size()||from==to||
            s.basins[from].stock!=s.basins[from].capacity||edges_.size()>=max_links||
            basins_[to].ceiling_ticks>=basins_[from].ceiling_ticks||reach_[to][from]||!route_valid(steps,length,rate))return false;
         for(const auto& edge:edges_)if(edge.from==from&&edge.to==to)return false;
@@ -162,7 +165,7 @@ public:
     bool merge_pair(std::size_t parent,std::size_t child,PreviewCapacity joined){
         const auto before=state();
         const auto n=basins_.size();
-        if(frozen_||!before.full||parent>=n||child>=n||parent==child||child==0||!joined.valid()||merges_>=4096||
+        if(frozen_||physical_direct_||!before.full||parent>=n||child>=n||parent==child||child==0||!joined.valid()||merges_>=4096||
            basins_[parent].ceiling_ticks!=basins_[child].ceiling_ticks||
            joined.ceiling_ticks<=basins_[child].ceiling_ticks)return false;
         std::vector<RetiredLink> internal;
@@ -207,7 +210,7 @@ public:
         return merge_pair(basins_.size()-2,basins_.size()-1,std::move(joined));
     }
     LedgerResult input(std::uint64_t id,std::int64_t ml){
-        if(frozen_||!id||ml<=0)return LedgerResult::Invalid;
+        if(frozen_||physical_direct_||!id||ml<=0)return LedgerResult::Invalid;
         const auto source=account(0,LedgerOwner::Pending);
         if(const auto prior=ledger_.input_receipt(id,source,ml))return *prior;
         const auto s=state();
@@ -239,6 +242,47 @@ public:
         }
         return accepted;
     }
+    // Direct, strictly lower, distinct receivers only. No legacy fair-share,
+    // secondary outlets, surcharge on receivers or topology changes.
+    bool physical_direct()const{return physical_direct_;}
+    bool enable_physical_direct(){
+        const auto s=state();
+        if(frozen_||physical_direct_||!idle(s)||edges_.empty()||edges_.size()>16||
+           edges_.size()+1!=basins_.size()||s.basins[0].stock!=s.basins[0].capacity||
+           s.input!=s.basins[0].stock)return false;
+        std::array<bool,max_basins> seen{};
+        for(const auto& e:edges_){
+            if(e.from!=0||e.to==0||seen[e.to]||e.emitted||e.arrived||
+               s.basins[e.to].stock||basins_[e.to].ceiling_ticks>=basins_[0].ceiling_ticks)return false;
+            seen[e.to]=true;
+        }
+        physical_direct_=true;return true;
+    }
+    LedgerResult input_physical(std::uint64_t id,const std::vector<std::int64_t>& amounts){
+        if(frozen_||!physical_direct_||!id||amounts.size()!=edges_.size())return LedgerResult::Invalid;
+        if(id<=physical_command_)return LedgerResult::CommandConflict;
+        const auto s=state();
+        if(!s.conserved||s.pending)return LedgerResult::Invalid;
+        std::int64_t sum=0;
+        for(std::size_t i=0;i<edges_.size();++i){
+            const auto target=edges_[i].to;
+            if(amounts[i]<0||amounts[i]>physical_port_limit)return LedgerResult::Invalid;
+            if(amounts[i]>s.basins[target].capacity-s.basins[target].stock-reserved_[target])return LedgerResult::ResourceLimit;
+            sum+=amounts[i];
+        }
+        if(!sum)return LedgerResult::Invalid;
+        const auto source=account(0,LedgerOwner::Pending);
+        if(ledger_.input_receipt(id,source,sum))return LedgerResult::CommandConflict;
+        const auto result=ledger_.input_once(id,source,sum);
+        if(result==LedgerResult::Accepted){
+            for(std::size_t i=0;i<edges_.size();++i){
+                const auto target=edges_[i].to;
+                planned_[0][target]+=amounts[i];reserved_[target]+=amounts[i];
+            }
+            physical_command_=id;
+        }
+        return result;
+    }
     bool advance(){
         if(frozen_||tick_>=max_ticks)return false;
         const auto before=state();if(!before.conserved)return false;
@@ -268,13 +312,13 @@ public:
                 while(left>0){
                     std::array<std::size_t,max_links> candidates{};std::size_t count=0;
                     for(std::size_t e=0;e<edges_.size();++e)
-                        if(edges_[e].from==i&&reach_[edges_[e].to][target]&&moves[e].dispatch<edges_[e].quota)candidates[count++]=e;
+                        if(edges_[e].from==i&&reach_[edges_[e].to][target]&&moves[e].dispatch<quota(edges_[e]))candidates[count++]=e;
                     if(!count)break;
                     const auto share=std::max<std::int64_t>(1,left/std::int64_t(count));
                     for(std::size_t j=0;j<count&&left>0;++j){
                         const auto e=candidates[(j+std::size_t(next%count))%count];
                         auto& move=moves[e];
-                        const auto v=std::min({share,left,edges_[e].quota-move.dispatch});
+                        const auto v=std::min({share,left,quota(edges_[e])-move.dispatch});
                         move_dispatch(move.dispatch,move.target[target],left,v);
                     }
                 }

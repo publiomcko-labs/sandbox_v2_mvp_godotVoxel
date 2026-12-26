@@ -94,6 +94,10 @@ var _fixture_merge:=false
 var _fixture_multilink:=false
 var _rating_mode:=false
 var _surcharge_mode:=false
+var _physical_network_mode:=false
+var _physical_edges:=PackedInt32Array()
+var _physical_seen_transit:=false
+var _physical_seen_receivers:=false
 var _surcharge: RefCounted
 var _surcharge_base: Dictionary={}
 var _surcharge_stage:=0
@@ -175,6 +179,7 @@ func _start() -> void:
     _fixture_definition=MULTILINK_FIXTURE if _fixture_multilink else MERGE_FIXTURE if _fixture_merge else FIXTURE
     _fixture_auto=_fixture and OS.get_environment("HYD_LAB_NETWORK_AUTORUN")=="1"
     _surcharge_mode=_rating_mode and _fixture_auto and _fixture_merge and not _fixture_multilink and OS.get_environment("HYD_LAB_PHYSICAL_SURCHARGE")=="1"
+    _physical_network_mode=_surcharge_mode and OS.get_environment("HYD_LAB_PHYSICAL_NETWORK")=="1"
     var base:=ProjectSettings.globalize_path("user://hyd_scout_lab_"+str(Time.get_ticks_usec()))
     var mod:=base.path_join("mods/preview")
     if DirAccess.make_dir_recursive_absolute(mod.path_join("content"))!=OK:
@@ -455,6 +460,9 @@ func _draw_cells(cells: PackedInt32Array,stride: int = 4) -> bool:
     return true
 
 func _clear_visuals() -> void:
+    _physical_edges.clear()
+    _physical_seen_transit=false
+    _physical_seen_receivers=false
     _surcharge=null
     _surcharge_base={}
     _surcharge_stage=0
@@ -655,7 +663,7 @@ func _on_input(event: InputEvent) -> void:
                     _network_select(true)
                     _implicit_fill_hud()
             KEY_ENTER, KEY_KP_ENTER:
-                if _network and _mode=="IMPLICIT_BOCA_PAUSADA" and is_instance_valid(_implicit_flow) and not _implicit_flow.state().full:
+                if _network and not _physical_network_mode and _mode=="IMPLICIT_BOCA_PAUSADA" and is_instance_valid(_implicit_flow) and not _implicit_flow.state().full:
                     _mode="IMPLICIT_FLUXO"
                     _fill_due=Time.get_ticks_msec()
                     _implicit_fill_hud()
@@ -1112,7 +1120,7 @@ func _implicit_fill_ready() -> void:
             return
         var accepted:=false
         if is_instance_valid(_implicit_flow):
-            accepted=_implicit_flow.append_implicit_branch(_network_from,_implicit_current_model,_implicit_route_steps,_implicit_route_length,_dose_l*100) if _network else _implicit_flow.append_implicit_cascade(_implicit_current_model,_implicit_route_steps,_implicit_route_length,_dose_l*100)
+            accepted=_implicit_flow.append_implicit_branch(_network_from,_implicit_current_model,_implicit_route_steps,_implicit_route_length,1 if _physical_network_mode else _dose_l*100) if _network else _implicit_flow.append_implicit_cascade(_implicit_current_model,_implicit_route_steps,_implicit_route_length,_dose_l*100)
         if not accepted:
             _retry_overflow("Receptor sobreposto, cota superior ou link recusado",{})
             return
@@ -1137,7 +1145,7 @@ func _implicit_fill_ready() -> void:
         _implicit_link_nodes.append(link_node)
         _mode="IMPLICIT_FLUXO"
         _fill_due=Time.get_ticks_msec()
-        print("HYD_LAB IMPLICIT_LINK_READY PASS scenario=",_scenario," link=",_implicit_routes.size()," destination_ml=",_implicit_final_capacity," steps=",_implicit_route_steps," rate_model=DECLARED_LAB_RATE")
+        print("HYD_LAB IMPLICIT_LINK_READY PASS scenario=",_scenario," link=",_implicit_routes.size()," destination_ml=",_implicit_final_capacity," steps=",_implicit_route_steps," rate_model=","PHYSICAL_PENDING" if _physical_network_mode else "DECLARED_LAB_RATE")
     _implicit_all_live=_implicit_all_live and _motion_observed and _dom_progress
     _implicit_views.append(_implicit_view)
     _implicit_models.append(_implicit_current_model)
@@ -1150,7 +1158,16 @@ func _implicit_fill_ready() -> void:
         print("HYD_LAB SYNTHETIC_BASIN ",_fixture_definition.NAMES[fixture_id]," index=",_implicit_models.size()," capacity_ml=",_implicit_final_capacity)
     if _network:
         _network_store()
-        if _implicit_receiver and _network_select(false):
+        if _physical_network_mode and _implicit_receiver:
+            if _implicit_models.size()==3:
+                _start_physical_network()
+                return
+            if not _network_select(false):
+                _inconclusive("Rede fisica: segundo ramal ausente",true)
+                return
+            _mode="IMPLICIT_BOCA_PAUSADA"
+            _implicit_pause_seen=true
+        elif _implicit_receiver and _network_select(false):
             _mode="IMPLICIT_BOCA_PAUSADA"
             _implicit_pause_seen=true
     _implicit_fill_hud()
@@ -1278,6 +1295,9 @@ func _network_existing_receiver() -> bool:
             candidates.append(i)
     if candidates.is_empty():
         return false
+    if _physical_network_mode:
+        _inconclusive("Rede fisica: receptor nao distinto",true)
+        return true
     if candidates.size()!=1:
         _pause_overflow("Receptor existente ambiguo")
         return true
@@ -1337,7 +1357,9 @@ func _implicit_fill_hud() -> void:
         note="Cascata: cada link tem atraso; somente a bacia 1 recebe fonte externa."
     if _fixture and _fixture_result and _mode=="IMPLICIT_LIMITE":
         note="Fixture MULTILINK: 3 fusoes, 2 links internos retirados, nova bacia | teste concluido. Feche para registrar." if _fixture_multilink else "Fixture FUSAO: 2 fusoes, 2 bacias, 2 links | teste concluido. Feche para registrar." if _fixture_merge else "Fixture DIAMANTE: 4 bacias, 4 links | teste concluido. Feche para registrar."
-    if _rating_mode and _mode=="IMPLICIT_BOCA_PAUSADA":
+    if _physical_network_mode and is_instance_valid(_surcharge) and _mode=="IMPLICIT_BOCA_PAUSADA":
+        note="Rede fisica: Scout descobrindo receptores; fonte em pausa. "+str(_implicit_models.size()-1)+"/2 ramais."
+    elif _rating_mode and _mode=="IMPLICIT_BOCA_PAUSADA":
         note=("Teste de secao concluido. Feche para salvar. " if _fixture_result else "Medicao provisoria, sem emissao. ")+_rating_hud(state)
     var tail_text: String="Ultima %d: %.1f / %.1f L | nivel %.3f m\n"%[basins.size(),float(tail.stock_ml)/1000.0,float(tail.capacity_ml)/1000.0,float(tail.height_m)] if basins.size()>1 else ""
     _show("%s\nBacia 1: %.1f / %.1f L | nivel %.3f m\n%s%d bacias | %d links | total %.1f L\nTransito %.1f L | pendente %.1f L\nDose %d L/s | tempo %dx | massa %s"%[note,float(source.stock_ml)/1000.0,float(source.capacity_ml)/1000.0,float(source.height_m),tail_text,basins.size(),int(state.link_count),float(state.total_ml)/1000.0,float(state.transit_ml)/1000.0,float(state.pending_ml)/1000.0,_dose_l,_implicit_speed,"conservada" if state.conserved else "INVALIDA"])
@@ -1364,7 +1386,10 @@ func _toggle_implicit_fill() -> void:
     _implicit_fill_hud()
 
 func _launch_implicit_overflow() -> void:
-    if _rating_mode:
+    if _physical_network_mode and (_network_from!=0 or _implicit_models.size()>=3 or not is_instance_valid(_surcharge)):
+        _inconclusive("Rede fisica: somente as duas bocas da fonte",true)
+        return
+    if _rating_mode and not _physical_network_mode:
         _show("Curva hipotetica; transferencia bloqueada nesta entrega. N alterna bocas, F9 nova busca.")
         return
     if not is_instance_valid(_implicit_flow) or not _implicit_pause_seen or not _epoch_current() or _implicit_mouth.is_empty():
@@ -1379,6 +1404,9 @@ func _launch_implicit_overflow() -> void:
         _inconclusive("Pausa de transbordamento invalida")
         return
     var target:=_tail_outlet()
+    if _physical_network_mode and target.kind!="NEW_RECEIVER":
+        _inconclusive("Rede fisica: topologia fora do ensaio",true)
+        return
     if target.kind=="MERGE_CANDIDATE":
         print("HYD_LAB IMPLICIT_MERGE_NOMINATED PASS scenario=",_scenario," from_basin=",target.tail," into_basin=",target.receiver," ceiling_ticks=",target.ceiling_ticks," mouth_distance_m=",target.mouth_distance_m," reciprocal_coverage=",target.reciprocal_coverage," reason=",target.reason)
         _begin_implicit_merge()
@@ -2825,12 +2853,33 @@ func _begin_surcharge(base: Dictionary,mouths: Array) -> void:
     _fill_due=Time.get_ticks_msec()+100
     _mode="IMPLICIT_SOBRECARGA"
     print("HYD_LAB SURCHARGE_PROFILE PASS scenario=",_scenario," area_m2=",proof.area_m2," cap_m=",cap," crest_m=",crest.y," samples=",proof.samples," base_ml=",base.source_ml," model=FIXED_PLANFORM_FREE_EXPORT certified=false")
+    if _physical_network_mode:
+        if not _network_select(false):
+            _inconclusive("Rede fisica: nenhuma boca inicial",true)
+            return
+        _mode="IMPLICIT_BOCA_PAUSADA"
+        _implicit_pause_seen=true
+        _implicit_fill_hud()
+        return
     _surcharge_hud(_surcharge.state())
 
 func _surcharge_hud(s: Dictionary) -> void:
+    if _physical_network_mode:
+        var n: Dictionary=_implicit_flow.state()
+        if n.basins.size()!=3:
+            return
+        var q: PackedFloat64Array=s.port_lps if _surcharge_stage<2 else PackedFloat64Array([0.0,0.0])
+        var note: String="Fonte 200 L/s" if _surcharge_stage==0 else "Fonte desligada" if _surcharge_stage==1 else "Janela encerrada; drenando transito"
+        if _fixture_result:
+            note="Teste concluido; janela encerrada. Feche para salvar."
+        _show("Rede fisica PROVISORIA | area fixa | 2 ramais\nOrigem %.1f L | nivel %.3f m | carga %.3f m\nBoca 1 %.2f L/s | boca 2 %.2f L/s\nReceptores %.1f L / %.1f L | transito %.1f L\nEntrada %.1f L | %s"%[float(s.stock_ml)/1000.0,float(s.level_m),float(s.head_m),q[0],q[1],float(n.basins[1].stock_ml)/1000.0,float(n.basins[2].stock_ml)/1000.0,float(n.transit_ml)/1000.0,float(s.input_ml)/1000.0,note])
+        return
     _show("Sobrecarga PROVISORIA: area fixa, descarga livre nas 2 bocas\nNivel %.3f m | acima da soleira %.3f m | estoque %.1f L\nBoca 1 %.2f L/s | boca 2 %.2f L/s | exportado %.1f L\nFonte %s | entrada %.1f L | destino ainda nao acoplado\n%s"%[float(s.level_m),float(s.head_m),float(s.stock_ml)/1000.0,float(s.port_lps[0]),float(s.port_lps[1]),float(s.exported_ml)/1000.0,"200 L/s" if _surcharge_stage==0 else "desligada",float(s.input_ml)/1000.0,"Teste concluido. Feche para salvar." if _fixture_result else "Aguarde subida e descida do nivel; camera livre."])
 
 func _advance_surcharge(now: int) -> void:
+    if _physical_network_mode:
+        _advance_physical_network(now)
+        return
     if not _epoch_current() or not _no_authority() or not is_instance_valid(_surcharge) or not is_instance_valid(_implicit_flow):
         _inconclusive("Sobrecarga: epoch/autoridade alterado",true)
         return
@@ -2872,6 +2921,125 @@ func _advance_surcharge(now: int) -> void:
             return
         _fixture_result=true
         print("HYD_LAB SURCHARGE_SYNTHETIC PASS scenario=",_scenario," peak_head_m=",_surcharge_peak," final_head_m=",s.head_m," ports_ml=",s.port_ml," stock_ml=",s.stock_ml," export_ml=",s.exported_ml," input_ml=",s.input_ml," conserved=true camera=true no_authority=true")
+    _surcharge_hud(s)
+
+# The native source holds only the original cap. The surcharge owns the
+# extra water. Count that base once, then add receiver stock and transit.
+func _physical_balance(n: Dictionary,s: Dictionary) -> bool:
+    if n.get("status")!="EXPERIMENTAL" or not n.get("conserved",false) or not s.get("conserved",false) or n.get("authorized",true) or n.get("certified",true) or n.get("transfer_authorized",true):
+        return false
+    if n.get("rate_model")!="PHYSICAL_DIRECT_OBSERVED_SCOUT_DELAY" or n.basin_count!=3 or n.link_count!=2 or n.source_ml!=_surcharge_base.source_ml or n.source_group!=_surcharge_base.source_group or n.source_identity!=_surcharge_base.source_identity or n.pending_ml!=0:
+        return false
+    if n.total_ml-n.source_ml!=s.exported_ml or n.input_ml-n.source_ml!=s.exported_ml or s.stock_ml+n.total_ml-n.source_ml!=s.input_ml:
+        return false
+    for m in range(2):
+        var edge: Dictionary=n.links[_physical_edges[m]]
+        if edge.from!=0 or edge.emitted_ml!=s.port_ml[m] or edge.arrived_ml!=n.basins[edge.to].stock_ml:
+            return false
+    return true
+
+func _start_physical_network() -> void:
+    var n: Dictionary=_implicit_flow.state()
+    if not _epoch_current() or not _no_authority() or not n.conserved or n.basin_count!=3 or n.link_count!=2 or n.input_ml!=_surcharge_base.input_ml or n.source_ml!=_surcharge_base.source_ml or _fixture_ids[0]!=0 or not (1 in _fixture_ids and 2 in _fixture_ids) or _implicit_routes.size()!=2 or _implicit_edge_mouths.size()!=2:
+        _inconclusive("Rede fisica: admissao dos ramais invalida",true)
+        return
+    _physical_edges.clear()
+    for mouth: Dictionary in _network_inventory[0]:
+        var found: int=-1
+        for e in range(n.links.size()):
+            var link: Dictionary=n.links[e]
+            if _implicit_edge_mouths[e].position==mouth.position and link.from==0 and link.to in [1,2] and int(link.travel_ticks)>0 and _implicit_routes[e].size()>1:
+                if found>=0:
+                    _inconclusive("Rede fisica: boca duplicada",true)
+                    return
+                found=e
+        if found<0 or found in _physical_edges:
+            _inconclusive("Rede fisica: boca sem rota distinta",true)
+            return
+        _physical_edges.append(found)
+    if _physical_edges.size()!=2 or not _implicit_flow.has_method("enable_physical_direct") or not _implicit_flow.enable_physical_direct() or not _physical_balance(_implicit_flow.state(),_surcharge.state()):
+        _inconclusive("Rede fisica: ledger direto recusado",true)
+        return
+    _mode="IMPLICIT_SOBRECARGA"
+    _fill_due=Time.get_ticks_msec()+100
+    print("HYD_LAB PHYSICAL_NETWORK_READY PASS scenario=",_scenario," basins=3 links=2 ports=",_physical_edges," delays=",[n.links[0].travel_ticks,n.links[1].travel_ticks]," base_ml=",n.source_ml," model=FIXED_PLANFORM_FREE_OVERFLOW_SCOUT_DELAY")
+    _surcharge_hud(_surcharge.state())
+
+func _physical_handoff(moved: PackedInt64Array) -> bool:
+    var amounts:=PackedInt64Array([0,0])
+    for m in range(2):
+        amounts[_physical_edges[m]]=moved[m]
+    if _implicit_flow.input_physical(_fill_command+1,amounts)!=0:
+        return false
+    _fill_command+=1
+    return true
+
+func _advance_physical_network(now: int) -> void:
+    if not _epoch_current() or not _no_authority() or not is_instance_valid(_surcharge) or not is_instance_valid(_implicit_flow):
+        _inconclusive("Rede fisica: epoch/autoridade alterado",true)
+        return
+    if _fixture_result or now<_fill_due:
+        return
+    _fill_due=now+100
+    var s: Dictionary=_surcharge.state()
+    var n: Dictionary=_implicit_flow.state()
+    for i in range(_implicit_speed):
+        if not _physical_balance(n,s):
+            _inconclusive("Rede fisica: balanco antes do passo",true)
+            return
+        if _surcharge_stage<2:
+            var room:=PackedInt64Array()
+            var tails:=PackedFloat64Array()
+            for m in range(2):
+                var edge: Dictionary=n.links[_physical_edges[m]]
+                var dest: Dictionary=n.basins[edge.to]
+                room.append(int(dest.capacity_ml)-int(dest.stock_ml)-int(edge.emitted_ml)+int(edge.arrived_ml))
+                tails.append(float(dest.height_m))
+            if not _surcharge.step(20000 if _surcharge_stage==0 else 0,_launch_revision,_launch_generation,room,tails,_physical_handoff):
+                _inconclusive("Rede fisica: descarga/admissao recusada; estoque preservado",true)
+                return
+            s=_surcharge.state()
+        # Existing packets drain only after the finite measurement window.
+        if not _implicit_flow.step():
+            _inconclusive("Rede fisica: passo nativo recusado",true)
+            return
+        n=_implicit_flow.state()
+        if not _physical_balance(n,s):
+            _inconclusive("Rede fisica: balanco depois do passo",true)
+            return
+        if not _physical_seen_transit and n.transit_ml>0 and n.links[0].emitted_ml>n.links[0].arrived_ml and n.links[1].emitted_ml>n.links[1].arrived_ml:
+            _physical_seen_transit=true
+            print("HYD_LAB PHYSICAL_NETWORK_TRANSIT PASS scenario=",_scenario," transit_ml=",n.transit_ml)
+        if _surcharge_stage==0 and float(s.head_m)>=0.18:
+            _surcharge_stage=1
+            _surcharge_peak=float(s.head_m)
+            print("HYD_LAB PHYSICAL_NETWORK_SOURCE_OFF PASS scenario=",_scenario," tick=",s.tick," head_m=",s.head_m," q_lps=",s.port_lps)
+        elif _surcharge_stage==1 and float(s.head_m)<=0.12:
+            _surcharge_stage=2
+            print("HYD_LAB PHYSICAL_NETWORK_WINDOW_END PASS scenario=",_scenario," head_m=",s.head_m," transit_ml=",n.transit_ml)
+        if _surcharge_stage==2 and n.transit_ml==0:
+            break
+    if not _implicit_views[0].set_water(_surcharge.water(),float(s.level_m)):
+        _inconclusive("Rede fisica: superficie da origem invalida",true)
+        return
+    for j in range(1,3):
+        var basin: Dictionary=n.basins[j]
+        if not _implicit_water_sync(_implicit_views[j],_implicit_models[j],int(basin.stock_ml),float(basin.height_m)):
+            _inconclusive("Rede fisica: superficie do receptor invalida",true)
+            return
+    _draw_implicit_packets(n)
+    if not _physical_seen_receivers and _network_has_water() and n.basins[1].stock_ml>0 and n.basins[2].stock_ml>0:
+        _physical_seen_receivers=true
+        print("HYD_LAB PHYSICAL_NETWORK_RECEIVERS PASS scenario=",_scenario," stocks_ml=",[n.basins[1].stock_ml,n.basins[2].stock_ml])
+    if int(s.tick)-_surcharge_log_tick>=200:
+        _surcharge_log_tick=int(s.tick)
+        print("HYD_LAB PHYSICAL_NETWORK_PROGRESS scenario=",_scenario," tick=",s.tick," head_m=",s.head_m," q_lps=",s.port_lps," transit_ml=",n.transit_ml," input_ml=",s.input_ml)
+    if _surcharge_stage==2 and n.transit_ml==0:
+        if not _physical_seen_transit or not _physical_seen_receivers or not _network_has_water() or not _camera_moved or not _no_authority() or s.rejected_ml!=0 or s.port_ml[0]<=0 or absi(s.port_ml[0]-s.port_ml[1])>1 or _surcharge_peak<0.18 or float(s.head_m)>0.12:
+            _inconclusive("Rede fisica: resposta ou observacao incompleta")
+            return
+        _fixture_result=true
+        print("HYD_LAB PHYSICAL_NETWORK_SYNTHETIC PASS scenario=",_scenario," basins=3 links=2 peak_head_m=",_surcharge_peak," final_head_m=",s.head_m," ports_ml=",s.port_ml," source_ml=",s.stock_ml," receivers_ml=",[n.basins[1].stock_ml,n.basins[2].stock_ml]," input_ml=",s.input_ml," transit_ml=0 pending_ml=0 conserved=true camera=true no_authority=true")
     _surcharge_hud(s)
 
 func _fixture_drive(now: int) -> void:

@@ -113,6 +113,8 @@ protected:
         ClassDB::bind_method(D_METHOD("merge_implicit_tail","expanded","crossing_upper_ticks"),&HydraulicLinkPreview::merge_implicit_tail);
         ClassDB::bind_method(D_METHOD("implicit_merge_history"),&HydraulicLinkPreview::implicit_merge_history);
         ClassDB::bind_method(D_METHOD("input","command","volume_ml"),&HydraulicLinkPreview::input);
+        ClassDB::bind_method(D_METHOD("enable_physical_direct"),&HydraulicLinkPreview::enable_physical_direct);
+        ClassDB::bind_method(D_METHOD("input_physical","command","port_ml"),&HydraulicLinkPreview::input_physical);
         ClassDB::bind_method(D_METHOD("step"),&HydraulicLinkPreview::step);
         ClassDB::bind_method(D_METHOD("freeze"),&HydraulicLinkPreview::freeze);
         ClassDB::bind_method(D_METHOD("state"),&HydraulicLinkPreview::state);
@@ -230,7 +232,7 @@ public:
         Array result;
         for(const auto& edge:merge.retired_links){
             Dictionary item;item["link_id"]=int64_t(edge.id);item["from_group"]=int64_t(edge.from_group);item["to_group"]=int64_t(edge.to_group);
-            item["travel_ticks"]=int64_t(edge.delay);item["rate_ml_tick"]=edge.quota;item["length_m"]=edge.length;
+            item["travel_ticks"]=int64_t(edge.delay);item["rate_ml_tick"]=cascade_->physical_direct()?int64_t(0):edge.quota;item["length_m"]=edge.length;
             item["emitted_ml"]=edge.emitted;item["arrived_ml"]=edge.arrived;result.push_back(item);
         }
         return result;
@@ -253,6 +255,20 @@ public:
         if(!flow_)return int64_t(LedgerResult::Invalid);
         try{return int64_t(flow_->input(uint64_t(command),volume_ml));}
         catch(const std::exception&){flow_->freeze();return int64_t(LedgerResult::ResourceLimit);}
+    }
+    bool enable_physical_direct(){
+        if(!cascade_)return false;
+        try{return cascade_->enable_physical_direct();}
+        catch(const std::exception&){cascade_->freeze();return false;}
+    }
+    int64_t input_physical(int64_t command,const PackedInt64Array& amounts){
+        using namespace sandbox::clean_hydraulics;
+        if(!cascade_||command<=0||amounts.size()>16)return int64_t(LedgerResult::Invalid);
+        try{
+            std::vector<std::int64_t> values;
+            for(int64_t i=0;i<amounts.size();++i)values.push_back(amounts[i]);
+            return int64_t(cascade_->input_physical(uint64_t(command),values));
+        }catch(const std::exception&){cascade_->freeze();return int64_t(LedgerResult::ResourceLimit);}
     }
     bool step(){
         if(cascade_){
@@ -288,11 +304,11 @@ public:
                 item["pending_ml"]=basin.pending;item["height_m"]=basin.height;item["group_id"]=int64_t(basin.group);basins.push_back(item);
             }
             for(const auto& edge:cascade_->edges()){
-                Dictionary item;item["from"]=int64_t(edge.from);item["to"]=int64_t(edge.to);item["link_id"]=int64_t(edge.owner);item["travel_ticks"]=int64_t(edge.delay);item["rate_ml_tick"]=edge.quota;
+                Dictionary item;item["from"]=int64_t(edge.from);item["to"]=int64_t(edge.to);item["link_id"]=int64_t(edge.owner);item["travel_ticks"]=int64_t(edge.delay);item["rate_ml_tick"]=cascade_->physical_direct()?int64_t(0):edge.quota;
                 item["length_m"]=edge.length;item["emitted_ml"]=edge.emitted;item["arrived_ml"]=edge.arrived;links.push_back(item);
             }
             d["basins"]=basins;d["links"]=links;
-            d["rate_model"]="DECLARED_LAB_RATE_OBSERVED_SCOUT_DELAY";d["global_bottleneck_proven"]=false;
+            d["rate_model"]=cascade_->physical_direct()?"PHYSICAL_DIRECT_OBSERVED_SCOUT_DELAY":"DECLARED_LAB_RATE_OBSERVED_SCOUT_DELAY";d["global_bottleneck_proven"]=false;
             return d;
         }
         if(!flow_)return d;
