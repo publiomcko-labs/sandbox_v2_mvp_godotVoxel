@@ -293,13 +293,32 @@ inline PitExtension certify_basin(const TerrainView& t, const std::vector<Vec3>&
                 out.state = PitExtension::State::Spill;
                 out.spill_y = ref_y + static_cast<double>(level) * c;
                 out.spill_at = centre(it.x, it.y, it.z);
-                double sx = 0, sz = 0;
-                for (const Vec3& s : seeds) { sx += s.x; sz += s.z; }
-                sx /= static_cast<double>(seeds.size());
-                sz /= static_cast<double>(seeds.size());
-                const double dx = out.spill_at.x - sx, dz = out.spill_at.z - sz;
+                // Exit direction: towards the lower neighbour when that step is horizontal, otherwise away from the
+                // water immediately around the rim cell. (The centroid of all seeds is wrong for a body that
+                // spans several pits: the scout would leave the lip towards the other pit and land in its own body.)
+                double dx = 0, dz = 0;
+                if (d[1] == 0) {
+                    dx = static_cast<double>(d[0]);
+                    dz = static_cast<double>(d[2]);
+                } else {
+                    double sx = 0, sz = 0;
+                    std::size_t cnt = 0;
+                    for (const auto& layer : out.layer_cells)
+                        for (const auto& [lx, lz] : layer)
+                            if (std::abs(lx - out.spill_at.x) <= 3.0 && std::abs(lz - out.spill_at.z) <= 3.0) {
+                                sx += lx; sz += lz; ++cnt;
+                            }
+                    if (cnt) { sx /= static_cast<double>(cnt); sz /= static_cast<double>(cnt); }
+                    else {
+                        for (const Vec3& s : seeds) { sx += s.x; sz += s.z; }
+                        sx /= static_cast<double>(seeds.size());
+                        sz /= static_cast<double>(seeds.size());
+                    }
+                    dx = out.spill_at.x - sx;
+                    dz = out.spill_at.z - sz;
+                }
                 const double n = std::sqrt(dx * dx + dz * dz);
-                out.spill_dir = n > 1e-9 ? Vec3{dx / n, 0, dz / n} : Vec3{static_cast<double>(d[0]), 0, static_cast<double>(d[2])};
+                out.spill_dir = n > 1e-9 ? Vec3{dx / n, 0, dz / n} : Vec3{1, 0, 0};
                 out.cells = seen.size();
                 return out;
             }
