@@ -618,7 +618,7 @@ inline void detect_merges(Twin& tw) {
         const Basin& r = tw.graph->basin(l.receiver);
         // Communicating pits are overfull together (their shared level is above each own rim), so excess is
         // expected here; a group already certified together is never requested again (loop guard).
-        if (a.surface_y() > l.diag_sill_y + 0.05 && r.surface_y() >= a.surface_y() - 0.1) {
+        if (a.surface_y() > l.diag_sill_y + 0.05 && r.surface_y() > l.diag_sill_y + 0.05) {  // both over the shared rim: one body
             parent.emplace(src, src);
             parent.emplace(l.receiver, l.receiver);
             parent[find(src)] = find(l.receiver);
