@@ -2,6 +2,7 @@
 #include "preview_capacity.hpp"
 #include "ledger.hpp"
 #include <array>
+#include <algorithm>
 #include <deque>
 #include <cmath>
 #include <stdexcept>
@@ -34,7 +35,16 @@ public:
         double height;
         std::uint64_t group;
     };
-    struct MergeNode { std::uint64_t group,left,right; std::int64_t stock,ceiling_ticks; };
+    struct RetiredLink {
+        std::uint64_t id,from_group,to_group,delay;
+        std::int64_t quota,emitted,arrived;
+        double length;
+    };
+    struct MergeNode {
+        std::uint64_t group,left,right;
+        std::int64_t stock,ceiling_ticks;
+        std::vector<RetiredLink> retired_links;
+    };
     struct State {
         std::uint64_t tick=0;
         std::int64_t input=0,total=0,capacity=0,pending=0,transit=0,remaining=0;
@@ -155,14 +165,18 @@ public:
         if(frozen_||!before.full||parent>=n||child>=n||parent==child||child==0||!joined.valid()||merges_>=4096||
            basins_[parent].ceiling_ticks!=basins_[child].ceiling_ticks||
            joined.ceiling_ticks<=basins_[child].ceiling_ticks)return false;
-        std::size_t internal=edges_.size();
+        std::vector<RetiredLink> internal;
         for(std::size_t i=0;i<edges_.size();++i){
             const auto& edge=edges_[i];
-            if(edge.from==parent&&edge.to==child){if(internal!=edges_.size())return false;internal=i;continue;}
+            if(edge.from==parent&&edge.to==child){
+                if(!edge.packets.empty()||edge.emitted!=edge.arrived)return false;
+                internal.push_back({edge.owner,groups_[parent],groups_[child],edge.delay,edge.quota,edge.emitted,edge.arrived,edge.length});
+                continue;
+            }
             if(edge.from==parent||edge.from==child)return false;
             if((edge.to==parent||edge.to==child)&&joined.ceiling_ticks>basins_[edge.from].ceiling_ticks)return false;
         }
-        if(internal==edges_.size())return false;
+        if(internal.empty())return false;
         const auto old_tick=basins_[child].ceiling_ticks;
         const auto stock=before.basins[parent].stock+before.basins[child].stock;
         if(joined.floor_ticks>old_tick||joined.ml[std::size_t(old_tick-joined.floor_ticks)]!=stock||joined.maximum()<=stock)return false;
@@ -173,7 +187,7 @@ public:
         new_basins[parent]=std::move(joined);new_groups[parent]=next_group_;
         new_basins.erase(new_basins.begin()+std::ptrdiff_t(child));new_groups.erase(new_groups.begin()+std::ptrdiff_t(child));
         new_owners.erase(new_owners.begin()+std::ptrdiff_t(child));
-        new_edges.erase(new_edges.begin()+std::ptrdiff_t(internal));
+        new_edges.erase(std::remove_if(new_edges.begin(),new_edges.end(),[&](const Edge& edge){return edge.from==parent&&edge.to==child;}),new_edges.end());
         for(auto& edge:new_edges){
             if(edge.to==child)edge.to=parent;
             if(edge.from>child)--edge.from;
@@ -182,7 +196,7 @@ public:
         const auto ceiling=new_basins[parent-(parent>child?1u:0u)].ceiling_ticks;
         const std::vector<Ledger::Transfer> move{{account(child,LedgerOwner::Stock),account(parent,LedgerOwner::Stock),before.basins[child].stock}};
         if(ledger_.transfer(merges_+1,move,true)!=LedgerResult::Accepted)return false;
-        history_.push_back({next_group_,groups_[parent],groups_[child],stock,ceiling});
+        history_.push_back({next_group_,groups_[parent],groups_[child],stock,ceiling,std::move(internal)});
         ++next_group_;++merges_;
         basins_.swap(new_basins);groups_.swap(new_groups);owners_.swap(new_owners);edges_.swap(new_edges);
         planned_={};reserved_={};rebuild_reach();

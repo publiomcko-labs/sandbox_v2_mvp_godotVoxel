@@ -226,11 +226,20 @@ public:
             merge_reason_="COMMITTED";return joined;
         }catch(const std::exception&){merge_reason_="RESOURCE_LIMIT";return {};}
     }
+    static Array retired_links(const sandbox::clean_hydraulics::PreviewCascade::MergeNode& merge){
+        Array result;
+        for(const auto& edge:merge.retired_links){
+            Dictionary item;item["link_id"]=int64_t(edge.id);item["from_group"]=int64_t(edge.from_group);item["to_group"]=int64_t(edge.to_group);
+            item["travel_ticks"]=int64_t(edge.delay);item["rate_ml_tick"]=edge.quota;item["length_m"]=edge.length;
+            item["emitted_ml"]=edge.emitted;item["arrived_ml"]=edge.arrived;result.push_back(item);
+        }
+        return result;
+    }
     Array implicit_merge_history()const{
         Array result;if(!cascade_)return result;
         for(const auto& merge:cascade_->merge_history()){
             Dictionary node;node["group"]=int64_t(merge.group);node["left"]=int64_t(merge.left);node["right"]=int64_t(merge.right);
-            node["stock_ml"]=merge.stock;node["ceiling_ticks"]=merge.ceiling_ticks;result.push_back(node);
+            node["stock_ml"]=merge.stock;node["ceiling_ticks"]=merge.ceiling_ticks;node["retired_links"]=retired_links(merge);result.push_back(node);
         }
         return result;
     }
@@ -271,7 +280,7 @@ public:
             if(!history.empty()){
                 const auto& merge=history.back();Dictionary last;
                 last["group"]=int64_t(merge.group);last["left"]=int64_t(merge.left);last["right"]=int64_t(merge.right);
-                last["stock_ml"]=merge.stock;last["ceiling_ticks"]=merge.ceiling_ticks;d["last_merge"]=last;
+                last["stock_ml"]=merge.stock;last["ceiling_ticks"]=merge.ceiling_ticks;last["retired_links"]=retired_links(merge);d["last_merge"]=last;
             }
             Array basins,links;
             for(const auto& basin:s.basins){

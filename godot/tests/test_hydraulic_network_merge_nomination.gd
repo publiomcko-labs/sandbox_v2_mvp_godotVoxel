@@ -22,6 +22,13 @@ func route(m: Dictionary) -> PackedVector3Array:
 
 func edge(id: int,from: int,to: int,ml: int) -> Dictionary:
     return {"link_id":id,"from":from,"to":to,"arrived_ml":ml,"emitted_ml":ml,"travel_ticks":12,"length_m":1.0,"rate_ml_tick":100}
+func retired(e: Dictionary,from_group: int,to_group: int) -> Dictionary:
+    var r:=e.duplicate(true)
+    r.erase("from")
+    r.erase("to")
+    r["from_group"]=from_group
+    r["to_group"]=to_group
+    return r
 func basin(id: int,stock: int,capacity: int) -> Dictionary:
     return {"group_id":id,"stock_ml":stock,"capacity_ml":capacity,"pending_ml":0,"height_m":1.0}
 func state(basins: Array,links: Array,full: bool,total: int,count: int) -> Dictionary:
@@ -53,7 +60,7 @@ func _initialize() -> void:
     outward.links.append(edge(5,1,2,10))
     ok=ok and MERGE.classify_network(models,outward,routes+[route(cd)],mouths+[cd],3,db,7,3).reason=="EXTERNAL_OUTLET_REQUIRES_REARBITRATION"
     var mid:=state([basin(1,100,100),basin(5,600,800),basin(3,300,300)],[edge(1,0,1,400),edge(2,0,2,500),edge(4,2,1,200)],false,1000,1)
-    mid.last_merge={"group":5,"left":2,"right":4}
+    mid.last_merge={"group":5,"left":2,"right":4,"retired_links":[retired(old.links[2],2,4)]}
     var audit:=MERGE.audit_pair(old,mid,1,3)
     ok=ok and not audit.is_empty() and audit.retained==[0,1,3] and audit.removed==2 and audit.joined==1
     var corrupt:=mid.duplicate(true)
@@ -74,8 +81,32 @@ func _initialize() -> void:
     var second:=MERGE.classify_network([a,joined,c],mid,[route(ab),route(ac),route(cd)],[ab,ac,cd],1,bc,7,3)
     ok=ok and second.kind=="MERGE_CANDIDATE" and second.parent==2 and second.child==1
     var final:=state([basin(1,100,100),basin(6,1100,1400)],[edge(1,0,1,500),edge(2,0,1,600)],false,1200,2)
-    final.last_merge={"group":6,"left":3,"right":5}
+    final.last_merge={"group":6,"left":3,"right":5,"retired_links":[retired(mid.links[2],3,5)]}
     var mapped:=MERGE.audit_pair(mid,final,2,1)
     ok=ok and not mapped.is_empty() and mapped.retained==[0,1] and mapped.removed==2 and mapped.joined==1
+    a.ticks=30
+    var bcd:=Model.new([Rect2(8,-1,4,2),Rect2(18,-1,4,2),Rect2(28,-1,4,2)],30)
+    var m1:=mouth(5,1,9,30)
+    var m2:=mouth(6,1,29,30)
+    var back:=mouth(5,9,1,30)
+    final.full=true
+    final.basins[1].stock_ml=1400
+    final.total_ml=1500
+    final.input_ml=1500
+    var parallel:=MERGE.classify_network([a,bcd],final,[route(m1),route(m2)],[m1,m2],1,back,7,3)
+    ok=ok and parallel.kind=="MERGE_CANDIDATE" and parallel.edge_ids==[1,2]
+    ok=ok and MERGE.classify_network([a,bcd],final,[route(m1),route(m1)],[m1,m2],1,back,7,3).reason=="NO_ADMITTED_FORWARD_ROUTE"
+    var unified:=state([basin(7,1500,2000)],[],false,1500,3)
+    unified.source_group=7
+    unified.last_merge={"group":7,"left":1,"right":6,"retired_links":[retired(final.links[0],1,6),retired(final.links[1],1,6)]}
+    var multi:=MERGE.audit_pair(final,unified,0,1)
+    ok=ok and not multi.is_empty() and multi.removed_indices==[0,1] and multi.retained.is_empty()
+    var bad:=unified.duplicate(true)
+    bad.last_merge.retired_links[1].arrived_ml+=1
+    ok=ok and MERGE.audit_pair(final,bad,0,1).is_empty()
+    bad=unified.duplicate(true)
+    bad.last_merge.retired_links.pop_back()
+    ok=ok and MERGE.audit_pair(final,bad,0,1).is_empty()
+    print("HYD NETWORK MULTILINK NOMINATION ","PASS" if ok else "FAIL"," result=",parallel," audit=",multi)
     print("HYD NETWORK MERGE NOMINATION FOCAL ","PASS" if ok else "FAIL"," first=",result," second=",second," remap=",mapped)
     quit(0 if ok else 1)

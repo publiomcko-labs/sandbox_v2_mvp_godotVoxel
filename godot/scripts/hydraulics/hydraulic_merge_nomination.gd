@@ -76,12 +76,23 @@ static func classify_network(models: Array,state: Dictionary,routes: Array,edge_
     if int(a.ceiling_ticks)!=int(b.ceiling_ticks):
         return {"kind":"BLOCKED","reason":"DIFFERENT_HEAD_RETURN"}
     var internal:=-1
+    var edge_ids: Array[int]=[]
+    var nearest:=INF
     for i in range(links.size()):
         var e: Dictionary=links[i]
         if int(e.from)==parent and int(e.to)==child:
-            if internal>=0:
-                return {"kind":"BLOCKED","reason":"MULTIPLE_INTERNAL_LINKS"}
-            internal=i
+            var prev: Dictionary=edge_mouths[i]
+            var route: PackedVector3Array=routes[i]
+            if not _live_mouth(prev,revision,generation) or int(prev.activation_ticks)!=int(a.ceiling_ticks) or route.size()<2 or not route[0].is_finite() or not route[-1].is_finite() or route[0].distance_to(Vector3(prev.position)+Vector3.UP*0.12)>0.0625 or not models[parent].water_covers(revision,generation,prev.approach):
+                return {"kind":"BLOCKED","reason":"NO_ADMITTED_FORWARD_ROUTE"}
+            var link_id:=int(e.link_id)
+            if link_id<=0 or link_id in edge_ids:
+                return {"kind":"INVALID","reason":"DUPLICATE_INTERNAL_LINK_ID"}
+            edge_ids.append(link_id)
+            var distance:=Vector3(prev.position).distance_to(mouth.position)
+            if distance<nearest:
+                nearest=distance
+                internal=i
         elif int(e.from) in [parent,child]:
             # Cannot preserve a currently active outward port under a new
             # head until it has been re-surveyed. Never discard it.
@@ -89,12 +100,9 @@ static func classify_network(models: Array,state: Dictionary,routes: Array,edge_
     if internal<0 or child==0:
         return {"kind":"BLOCKED","reason":"NO_ADMITTED_FORWARD_ROUTE"}
     var prev: Dictionary=edge_mouths[internal]
-    var route: PackedVector3Array=routes[internal]
-    if not _live_mouth(prev,revision,generation) or int(prev.activation_ticks)!=int(a.ceiling_ticks) or route.size()<2 or not route[0].is_finite() or not route[-1].is_finite() or route[0].distance_to(Vector3(prev.position)+Vector3.UP*0.12)>0.0625 or not models[parent].water_covers(revision,generation,prev.approach):
-        return {"kind":"BLOCKED","reason":"NO_ADMITTED_FORWARD_ROUTE"}
     if not state.get("full",false):
         return {"kind":"WAIT","reason":"FILL_NETWORK_BEFORE_MERGE"}
-    return {"kind":"MERGE_CANDIDATE","reason":"RETURN_TO_LINKED_PREDECESSOR","receiver":parent+1,"tail":child+1,"parent":parent,"child":child,"edge_id":int(links[internal].link_id),"ceiling_ticks":int(b.ceiling_ticks),"crossing_upper":int(b.ceiling_ticks)+1,"mouth_distance_m":Vector3(prev.position).distance_to(mouth.position),"reciprocal_coverage":models[child].water_covers(revision,generation,prev.downstream)}
+    return {"kind":"MERGE_CANDIDATE","reason":"RETURN_TO_LINKED_PREDECESSOR","receiver":parent+1,"tail":child+1,"parent":parent,"child":child,"edge_id":int(links[internal].link_id),"edge_ids":edge_ids,"ceiling_ticks":int(b.ceiling_ticks),"crossing_upper":int(b.ceiling_ticks)+1,"mouth_distance_m":Vector3(prev.position).distance_to(mouth.position),"reciprocal_coverage":models[child].water_covers(revision,generation,prev.downstream)}
 
 # Stable ID mapping: the ledger is authoritative. Verify all unrelated
 # stocks and every retained physical route, including parallel incoming links.
@@ -103,7 +111,7 @@ static func audit_pair(before: Dictionary,after: Dictionary,parent: int,child: i
     var new: Array=after.get("basins",[])
     var prior: Array=before.get("links",[])
     var links: Array=after.get("links",[])
-    if parent<0 or child<=0 or parent==child or parent>=old.size() or child>=old.size() or not before.get("full",false) or old.size()!=new.size()+1 or prior.size()!=links.size()+1 or not after.get("conserved",false):
+    if parent<0 or child<=0 or parent==child or parent>=old.size() or child>=old.size() or not before.get("full",false) or old.size()!=new.size()+1 or not after.get("conserved",false):
         return {}
     for key in ["total_ml","input_ml","source_identity","tick"]:
         if before.get(key)!=after.get(key):
@@ -120,14 +128,24 @@ static func audit_pair(before: Dictionary,after: Dictionary,parent: int,child: i
         if i not in [parent,child] and old[i]!=new[i-int(i>child)]:
             return {}
     var retained: Array[int]=[]
-    var removed:=-1
+    var removed: Array[int]=[]
+    var receipts: Array=merge.get("retired_links",[])
+    var ids: Array[int]=[]
     for i in range(prior.size()):
         var e: Dictionary=prior[i]
+        if int(e.link_id)<=0 or int(e.link_id) in ids:
+            return {}
+        ids.append(int(e.link_id))
         if int(e.from)==parent and int(e.to)==child:
-            if removed>=0:
+            var expected: Dictionary=e.duplicate(true)
+            expected.erase("from")
+            expected.erase("to")
+            expected["from_group"]=old[parent].group_id
+            expected["to_group"]=old[child].group_id
+            if e.emitted_ml!=e.arrived_ml or receipts.count(expected)!=1:
                 return {}
-            removed=i
-    if removed<0:
+            removed.append(i)
+    if removed.is_empty() or receipts.size()!=removed.size() or prior.size()!=links.size()+removed.size():
         return {}
     for e: Dictionary in links:
         var match_index:=-1
@@ -136,7 +154,7 @@ static func audit_pair(before: Dictionary,after: Dictionary,parent: int,child: i
                 if match_index>=0:
                     return {}
                 match_index=i
-        if match_index<0 or match_index==removed or match_index in retained:
+        if match_index<0 or match_index in removed or match_index in retained:
             return {}
         var expected: Dictionary=prior[match_index].duplicate(true)
         var dest:=int(expected.to)
@@ -147,4 +165,4 @@ static func audit_pair(before: Dictionary,after: Dictionary,parent: int,child: i
         if expected!=e:
             return {}
         retained.append(match_index)
-    return {"joined":joined,"removed":removed,"retained":retained}
+    return {"joined":joined,"removed":removed[0],"removed_indices":removed,"retained":retained}

@@ -26,8 +26,9 @@ func _enter_tree() -> void:
     var sdf_graph: VoxelGeneratorGraph
     if OS.get_environment("HYD_LAB_NETWORK_FIXTURE") == "1" and OS.get_environment("HYD_SCOUT_VISUAL_LAB") == "1" and OS.get_environment("HYD_LAB_NETWORK") == "1" and OS.get_environment("HYD_LAB_BASIN_PRODUCER") == "implicit":
         var merge_fixture:=OS.get_environment("HYD_LAB_NETWORK_MERGE_FIXTURE")=="1"
-        sdf_graph = build_network_fixture_generator(merge_fixture)
-        print("HYD NETWORK FIXTURE GENERATOR ", "MERGE_DIAMOND" if merge_fixture else "DIAMOND")
+        var multilink_fixture:=merge_fixture and OS.get_environment("HYD_LAB_NETWORK_MULTILINK_FIXTURE")=="1"
+        sdf_graph = build_network_fixture_generator(merge_fixture,multilink_fixture)
+        print("HYD NETWORK FIXTURE GENERATOR ", "MULTILINK_DIAMOND" if multilink_fixture else "MERGE_DIAMOND" if merge_fixture else "DIAMOND")
     elif OS.get_environment("HYD_SCOUT_V7_FIXTURE") == "1":
         sdf_graph = build_scout_v7_generator()
     else:
@@ -345,7 +346,7 @@ static func build_scout_v7_generator() -> VoxelGeneratorGraph:
 
 # Deterministic branching topology using the real VoxelGeneratorGraph.
 # No override of the Scout, collision, SDF capture or implicit DOM.
-static func build_network_fixture_generator(merge_fixture: bool=false) -> VoxelGeneratorGraph:
+static func build_network_fixture_generator(merge_fixture: bool=false,multilink_fixture: bool=false) -> VoxelGeneratorGraph:
     const FIXTURE = preload("res://scripts/hydraulics/hydraulic_network_fixture.gd")
     const MERGE_FIXTURE = preload("res://scripts/hydraulics/hydraulic_network_merge_fixture.gd")
     var result := VoxelGeneratorGraph.new()
@@ -358,7 +359,8 @@ static func build_network_fixture_generator(merge_fixture: bool=false) -> VoxelG
     var y := g.create_node(VoxelGraphFunction.NODE_INPUT_Y, Vector2.ZERO)
     var z := g.create_node(VoxelGraphFunction.NODE_INPUT_Z, Vector2.ZERO)
     var height := -1
-    for w: Array in (MERGE_FIXTURE.WELLS if merge_fixture else FIXTURE.WELLS):
+    const MULTILINK_FIXTURE = preload("res://scripts/hydraulics/hydraulic_network_multilink_fixture.gd")
+    for w: Array in (MULTILINK_FIXTURE.WELLS if multilink_fixture else MERGE_FIXTURE.WELLS if merge_fixture else FIXTURE.WELLS):
         var dx := _unary(g,VoxelGraphFunction.NODE_ABS,_offset(g,VoxelGraphFunction.NODE_SUBTRACT,x,w[0],Vector2.ZERO),Vector2.ZERO)
         var dz := _unary(g,VoxelGraphFunction.NODE_ABS,_offset(g,VoxelGraphFunction.NODE_SUBTRACT,z,w[1],Vector2.ZERO),Vector2.ZERO)
         if merge_fixture and float(w[5])>0.0:
