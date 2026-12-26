@@ -163,6 +163,34 @@ inline void ext_bounds(const PitExtension& e, Vec3& lo, Vec3& hi) {
 // A scout stopped in a pit nobody owns (a cave, a hollow below a rim): certify that pit from the terrain
 // and hand the graph a new empty basin plus its spill mouth. The water that spilled in is NOT a
 // continuation of the basin it came from; this basin fills, then spills onwards by the same rule.
+
+// Width of the free passage at the lip of a spill/breach, measured across the exit direction at 0.5 m above the sill:
+// the weir crest width. A 3 m hole discharges more than a 1 m notch (Q = Cw * w * h^1.5).
+inline double crest_width(const Twin& tw, Vec3 at, Vec3 dir, double sill_y) {
+    if (!tw.terrain) return 1.0;
+    const TerrainView tv = tw.terrain->view();
+    const double n = std::sqrt(dir.x * dir.x + dir.z * dir.z);
+    if (n < 1e-9) return 1.0;
+    const Vec3 perp{-dir.z / n, 0, dir.x / n};
+    const double y = sill_y + 0.5, step = 0.25, reach = 12.0;
+    auto free_at = [&](double t) {
+        const auto sd = tv.sdf({at.x + perp.x * t, y, at.z + perp.z * t});
+        return sd && *sd > 0.0;
+    };
+    // The lip point may sit a few cells off the free run: search a short way for a free start.
+    double t0 = 0;
+    bool ok = free_at(0);
+    for (double t = step; !ok && t <= 1.0; t += step) {
+        if (free_at(t)) { t0 = t; ok = true; }
+        else if (free_at(-t)) { t0 = -t; ok = true; }
+    }
+    if (!ok) return 1.0;
+    double lo = t0, hi = t0;
+    while (hi - t0 < reach && free_at(hi + step)) hi += step;
+    while (t0 - lo < reach && free_at(lo - step)) lo -= step;
+    return std::clamp(hi - lo + step, 0.5, 2.0 * reach);
+}
+
 inline std::optional<Certified> make_scout_basin(Twin& tw, Vec3 pit, const std::string& forced_id = "") {
     if (tw.scout_points.size() >= 48) return std::nullopt;
     PitParams pp;
@@ -257,30 +285,15 @@ inline std::optional<Certified> make_scout_basin(Twin& tw, Vec3 pit, const std::
             std::size_t cn = 0;
             for (const auto& [x, z] : old.layer_cells.front()) { cen.x += x; cen.z += z; ++cn; }
             if (cn) { cen.x /= static_cast<double>(cn); cen.z /= static_cast<double>(cn); }
+            // The pool keeps its whole certified capacity above the breach floor: the level may rise above the
+            // mouth when more water arrives than leaves, and the mouth law (head over the sill) drains it.
             ext = old;
-            std::vector<PitKnot> ks;
-            for (const PitKnot& k : old.knots)
-                if (k.level_y < sill) ks.push_back(k);
-            double extra_l = 0;
-            for (std::size_t i = 1; i < old.knots.size(); ++i)
-                if (old.knots[i].level_y >= sill) {
-                    const double a = old.knots[i - 1].level_y, b = old.knots[i].level_y;
-                    const double f = b > a ? (sill - a) / (b - a) : 0.0;
-                    extra_l = old.knots[i - 1].extra_litres + f * (old.knots[i].extra_litres - old.knots[i - 1].extra_litres);
-                    break;
-                }
-            ks.push_back({sill, extra_l});
-            if (ks.size() >= 2) {
-                ext.knots = ks;
-                ext.state = PitExtension::State::Spill;
-                ext.spill_y = sill;
-                ext.spill_at = {br.x, sill, br.z};
-                const double dx = br.x - cen.x, dz = br.z - cen.z, n = std::sqrt(dx * dx + dz * dz);
-                ext.spill_dir = n > 1e-9 ? Vec3{dx / n, 0, dz / n} : Vec3{1, 0, 0};
-                ext.reason = "breach:" + why;
-            } else {
-                ext = PitExtension{};
-            }
+            ext.state = PitExtension::State::Spill;
+            ext.spill_y = sill;
+            ext.spill_at = {br.x, sill, br.z};
+            const double dx = br.x - cen.x, dz = br.z - cen.z, n = std::sqrt(dx * dx + dz * dz);
+            ext.spill_dir = n > 1e-9 ? Vec3{dx / n, 0, dz / n} : Vec3{1, 0, 0};
+            ext.reason = "breach:" + why;
         }
         if (ext.knots.size() < 2) {
         provisional = true;
@@ -332,7 +345,7 @@ inline std::optional<Certified> make_scout_basin(Twin& tw, Vec3 pit, const std::
         m.position = ext.spill_at;
         m.outward = ext.spill_dir;
         m.sill_head_m = ext.spill_y;
-        m.weir_width_m = 1.0;
+        m.weir_width_m = crest_width(tw, ext.spill_at, ext.spill_dir, ext.spill_y);
         c.mouths.push_back(std::move(m));
     }
     PitState st;
@@ -424,7 +437,7 @@ inline void apply_certified_mouths(Twin& tw) {
         m.position = st.spill_at;
         m.outward = st.spill_dir;
         m.sill_head_m = sill_head;
-        m.weir_width_m = 1.0;
+        m.weir_width_m = crest_width(tw, st.spill_at, st.spill_dir, st.spill_y);
         tw.graph->add_mouth(std::move(m));
         st.mouth_added = true;
     }
@@ -536,7 +549,7 @@ inline std::optional<VisualOverride> visual_override(const Twin& tw, const std::
     if (pit == tw.pits.end() || pit->second.layer_cells.empty() || pit->second.knots.size() < 2) return std::nullopt;
     const PitState& st = pit->second;
     // Water may only be drawn where the certified footprint is complete: up to the rim, or the last explored level.
-    const double valid_top = st.state == PitExtension::State::Spill ? st.spill_y : st.knots.back().level_y;
+    const double valid_top = st.knots.back().level_y;  // a breach keeps capacity above its sill
     const double level_y = std::min(b.surface_y(), valid_top - 1e-6);
     if (level_y <= st.floor_y) return std::nullopt;
     const std::int64_t l = static_cast<std::int64_t>(std::floor((level_y - st.start_y) / st.cell_m)) - st.layer_min;
