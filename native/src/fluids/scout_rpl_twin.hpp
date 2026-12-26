@@ -115,6 +115,7 @@ struct Twin {
     std::vector<Delayed> delayed;  // in-flight litres of a replaced graph, delivered when they would have arrived
     std::vector<std::string> rebuild_log;  // one entry per rebuild (+ an AFTER entry): why, litres before/after
     std::size_t rebuild_n = 0;
+    double last_rebuild_s = -1e9;
     std::vector<Vec3> blocked_rims;                    // rims whose scout landed back in their own body
     std::vector<std::vector<Vec3>> merge_groups;       // landing points of pits that proved to be one basin
     std::size_t merges = 0;
@@ -334,7 +335,17 @@ inline std::optional<Certified> make_scout_basin(Twin& tw, Vec3 pit, const std::
         if (tw.pit_log.size() > 64) tw.pit_log.erase(tw.pit_log.begin());
         return std::nullopt;
     }
-    const std::string id = forced_id.empty() ? "scout:basin:" + std::to_string(++tw.scout_seq) : forced_id;
+    // Stable identity: the id comes from the body's lowest landing, so a rebuild gives the same body the same id
+    // (no mesh/visual churn). Only a clash inside one graph falls back to a counter.
+    std::string id = forced_id;
+    if (id.empty()) {
+        Vec3 key = landings.front();
+        for (const Vec3& q : landings)
+            if (q.y < key.y - 1e-9 || (std::abs(q.y - key.y) <= 1e-9 && (q.x < key.x || (q.x == key.x && q.z < key.z)))) key = q;
+        id = "scout:pit:" + std::to_string(static_cast<long long>(std::floor(key.x))) + "_" +
+             std::to_string(static_cast<long long>(std::floor(key.y * 2.0))) + "_" + std::to_string(static_cast<long long>(std::floor(key.z)));
+        if (tw.graph && tw.graph->has_basin(id)) id = "scout:basin:" + std::to_string(++tw.scout_seq);
+    }
     Certified c;
     c.basin.id = id;
     std::vector<sandbox::rpl::CapacityPoint> pts;
@@ -741,8 +752,9 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
         else if (sim_s < tw.last_sim_s) why = "time_back";
         else if (sim_s - tw.last_sim_s > 30.0) why = "time_gap";
         else if (tw.signature != sig) why = "topology";
-        else if (tw.force_rebuild) why = "merge";
+        else if (tw.force_rebuild && sim_s - tw.last_rebuild_s >= 3.0) why = "merge";  // coalesce chained merges
         const bool stale = !why.empty();
+        if (stale) tw.last_rebuild_s = sim_s;
         rep.rebuild_reason = why;
         if (!why.empty() && why != "first") {
             tw.pit_log.push_back("t=" + std::to_string(sim_s) + "|REBUILD " + why + " rev=" + std::to_string(revision));
