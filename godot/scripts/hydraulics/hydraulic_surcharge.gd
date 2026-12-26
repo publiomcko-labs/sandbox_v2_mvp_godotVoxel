@@ -25,6 +25,9 @@ var _q:=PackedFloat64Array()
 var _fraction:=PackedFloat64Array()
 var _tick:=0
 var _ready:=false
+var _expanded_model: RefCounted
+var _extra_curve:=PackedInt64Array()
+var _evaluated_level:=0.0
 
 static func _refused(reason: String,details: Dictionary={}) -> Dictionary:
     var result: Dictionary={"status":"INCONCLUSIVE","reason":reason,"authorized":false,"certified":false}
@@ -155,12 +158,56 @@ func begin(proof: Dictionary,top: PackedVector3Array,base_ml: int,sections: Arra
     _ready=true
     return true
 
+# Attach only before any new input. Existing source ledger and stock stay
+# unchanged across the switch from a fixed footprint to an observed curve.
+func attach_expanded(proof: Dictionary) -> bool:
+    if not _ready or _tick!=0 or is_instance_valid(_expanded_model) or proof.get("status")!="OBSERVED_EXPANDED_SHORELINE" or proof.get("revision")!=_revision or proof.get("generation")!=_generation or proof.get("base_ml")!=_base_ml or int(proof.get("cap_tick",0))!=roundi(_cap*16.0):
+        return false
+    var curve: PackedInt64Array=proof.get("extra_curve_ml",PackedInt64Array())
+    var model: RefCounted=proof.get("model")
+    if curve.size()<2 or curve[0]!=0 or curve[-1]>MAX_STOCK-_base_ml or not is_instance_valid(model) or not model.has_method("water_section"):
+        return false
+    for i in range(1,curve.size()):
+        if curve[i]<=curve[i-1]:
+            return false
+    var crest_index:=roundi((_crest-_cap)*16.0)
+    if absf(float(crest_index)/16.0-(_crest-_cap))>EPS or crest_index<0 or crest_index>=curve.size()-1 or absf(_cap+float(curve.size()-1)/16.0-(_cap+float(_limit_ml)/(_area*1000000.0)))>EPS:
+        return false
+    _extra_curve=curve.duplicate()
+    _expanded_model=model
+    _limit_ml=curve[-1]
+    _crest_ml=curve[crest_index]
+    return true
+
+func expanded_model() -> RefCounted:
+    return _expanded_model
+
+func _height_for(stock: int) -> float:
+    if _extra_curve.is_empty():
+        return _cap+float(stock)/(_area*1000000.0)
+    if stock>=_extra_curve[-1]:
+        return _cap+float(_extra_curve.size()-1)/16.0
+    var lo:=0
+    var hi:=_extra_curve.size()-1
+    while hi-lo>1:
+        var mid: int=(lo+hi)>>1
+        if _extra_curve[mid]<=stock:
+            lo=mid
+        else:
+            hi=mid
+    return _cap+(float(lo)+float(stock-_extra_curve[lo])/float(_extra_curve[hi]-_extra_curve[lo]))/16.0
+
 func height() -> float:
-    return _cap+float(_extra_ml)/(_area*1000000.0)
+    return _height_for(_extra_ml)
 
 func water() -> PackedVector3Array:
-    var vertices:=_footprint.duplicate()
     var h:=height()
+    if is_instance_valid(_expanded_model):
+        var section: Dictionary=_expanded_model.water_section(_revision,_generation,h)
+        if section.get("status")!="OBSERVED_WATER_SECTION":
+            return PackedVector3Array()
+        return section.get("vertices",PackedVector3Array())
+    var vertices:=_footprint.duplicate()
     for i in range(vertices.size()):
         vertices[i].y=h
     return vertices
@@ -176,7 +223,7 @@ func step(request_ml: int,revision: int,generation: int,room: PackedInt64Array=P
         return false
     var admitted:=mini(request_ml,_limit_ml-_extra_ml)
     var staged:=_extra_ml+admitted
-    var level:=_cap+float(staged)/(_area*1000000.0)
+    var level:=_height_for(staged)
     var available:=maxi(0,staged-_crest_ml)
     var demands:=PackedInt64Array()
     var fractions:=PackedFloat64Array()
@@ -216,6 +263,7 @@ func step(request_ml: int,revision: int,generation: int,room: PackedInt64Array=P
     # leaves the source stock, fractions and cumulative export untouched.
     if coupled and total>0 and not bool(handoff.call(moved)):
         return false
+    _evaluated_level=level
     _extra_ml=staged-total
     _accepted_ml+=admitted
     _rejected_ml+=request_ml-admitted
@@ -230,4 +278,4 @@ func state() -> Dictionary:
     var exported:=0
     for value in _out:
         exported+=value
-    return {"tick":_tick,"area_m2":_area,"level_m":height(),"head_m":maxf(0.0,height()-_crest),"base_ml":_base_ml,"extra_ml":_extra_ml,"stock_ml":_base_ml+_extra_ml,"input_ml":_base_ml+_accepted_ml,"accepted_ml":_accepted_ml,"rejected_ml":_rejected_ml,"port_ml":_out.duplicate(),"port_lps":_q.duplicate(),"exported_ml":exported,"conserved":_ready and _extra_ml>=0 and _extra_ml<=_limit_ml and _extra_ml+exported==_accepted_ml,"authorized":false,"certified":false,"transfer_authorized":false}
+    return {"tick":_tick,"area_m2":_area,"expanded":not _extra_curve.is_empty(),"evaluated_level_m":_evaluated_level,"level_m":height(),"head_m":maxf(0.0,height()-_crest),"base_ml":_base_ml,"extra_ml":_extra_ml,"stock_ml":_base_ml+_extra_ml,"input_ml":_base_ml+_accepted_ml,"accepted_ml":_accepted_ml,"rejected_ml":_rejected_ml,"port_ml":_out.duplicate(),"port_lps":_q.duplicate(),"exported_ml":exported,"conserved":_ready and _extra_ml>=0 and _extra_ml<=_limit_ml and _extra_ml+exported==_accepted_ml,"authorized":false,"certified":false,"transfer_authorized":false}

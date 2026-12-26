@@ -8,6 +8,7 @@
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/packed_byte_array.hpp>
 #include <godot_cpp/variant/vector3i.hpp>
+#include <godot_cpp/variant/vector2i.hpp>
 #include <godot_cpp/variant/vector3.hpp>
 namespace godot {
 class DomainSnapshotProbe : public RefCounted {
@@ -17,6 +18,7 @@ class DomainSnapshotProbe : public RefCounted {
     sandbox::clean_hydraulics::TickPoint spill_seed_{};
     std::unique_ptr<sandbox::clean_hydraulics::SurfaceBasin> surface_;
     std::unique_ptr<sandbox::clean_hydraulics::ImplicitBasin> implicit_;
+    bool implicit_partitioned_=false;
     int64_t implicit_revision_=-1,implicit_generation_=0;
     std::unique_ptr<sandbox::clean_hydraulics::implicit_view::WaterModel> water_model_;
     int64_t surface_revision_=-1,surface_generation_=0;
@@ -30,6 +32,7 @@ public:
     std::shared_ptr<const sandbox::clean_hydraulics::IncrementalProbe> spill_probe_snapshot() const { return spill_level_&&!draining_ ? session_ : nullptr; }
     sandbox::clean_hydraulics::TickPoint spill_seed() const { return spill_seed_; }
     Dictionary begin_implicit(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3 seed,int64_t ceiling);
+    Dictionary begin_implicit_cut(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3 seed,int64_t ceiling,Vector2i bank_z,int64_t minimum);
     Dictionary step_implicit(int64_t revision,int64_t generation,int64_t budget,int64_t time_us);
     bool extend_implicit(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation);
     Dictionary implicit_geometry_page(int64_t revision,int64_t generation,int64_t cursor,int64_t budget)const;
@@ -41,7 +44,7 @@ public:
     bool water_covers(int64_t revision,int64_t generation,Vector3 point)const;
     Ref<DomainSnapshotProbe> water_coalesce(const Ref<DomainSnapshotProbe>& a,const Ref<DomainSnapshotProbe>& b,int64_t upper)const;
     bool water_overlaps(const Ref<DomainSnapshotProbe>& other)const;
-    const sandbox::clean_hydraulics::implicit_view::WaterModel* water_model_read()const{return water_model_.get();}
+    const sandbox::clean_hydraulics::implicit_view::WaterModel* water_model_read()const{return implicit_partitioned_ ? nullptr : water_model_.get();}
     int64_t water_revision()const{return implicit_revision_;}
     int64_t water_generation()const{return implicit_generation_;}
     Dictionary begin_surface(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3i seed,int64_t ceiling);

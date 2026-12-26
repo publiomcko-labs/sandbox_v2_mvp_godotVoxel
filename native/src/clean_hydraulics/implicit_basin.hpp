@@ -20,7 +20,14 @@ public:
     };
     struct Metrics {
         std::size_t root_reads=0,solid_roots=0,free_roots=0,mixed_roots=0,non_affine_roots=0,
-            generated_parts=0,settled_parts=0,queue_pops=0,queue_peak=0,expansions=0;
+            generated_parts=0,settled_parts=0,queue_pops=0,queue_peak=0,expansions=0,cut_left=0,cut_right=0;
+    };
+    // Experimental source control volume: two opposite X-plane outlets.
+    // The untouched SDF stays authoritative; only the stated boundary
+    // portals may be exported. Unknown/unlisted openings remain unknown.
+    struct OutletCuts {
+        int x_min=0,x_max=0,z_min=0,z_max=0;
+        std::int64_t lowest_ticks=0;
     };
     struct Portal {
         Face key{};
@@ -75,12 +82,14 @@ private:
         Root target{};
         Face face{};
         int seed_part=-2; // -2 is a shared-face event
+        double portal_level=std::numeric_limits<double>::infinity();
         // Deterministic ordering across work budgets and capture extension.
         bool operator>(const Event& b)const{
             return std::tie(activation,target,seed_part,face)>std::tie(b.activation,b.target,b.seed_part,b.face);
         }
     };
     Limits limits_;
+    std::optional<OutletCuts> cuts_;
     Root origin_{},size_{};
     std::vector<std::uint8_t> bytes_;
     std::uint64_t revision_=0,generation_=0;
@@ -186,16 +195,28 @@ private:
         if(!available){state_=State::Unknown;return false;}
         return state_!=State::Unknown;
     }
+    bool approved_cut(const Event& e){
+        if(!cuts_||e.seed_part!=-2||e.portal_level<double(cuts_->lowest_ticks)/16)return false;
+        const bool left=e.target[0]==cuts_->x_min-1;
+        if(!left&&e.target[0]!=cuts_->x_max)return false;
+        const int plane=left?cuts_->x_min:cuts_->x_max;
+        for(const auto& v:e.face)if(v[0]!=plane||v[2]<cuts_->z_min||v[2]>cuts_->z_max)return false;
+        if(left)++metrics_.cut_left;else ++metrics_.cut_right;
+        return true;
+    }
     static bool valid_ceiling(std::int64_t h){return h>=INT32_MIN&&h<=INT32_MAX;}
 public:
     ImplicitBasin(const Sdf16Capture& c,std::uint64_t generation,Point seed,std::int64_t ceiling_ticks)
         :ImplicitBasin(c,generation,seed,ceiling_ticks,Limits{}){}
-    ImplicitBasin(const Sdf16Capture& c,std::uint64_t generation,Point seed,std::int64_t ceiling_ticks,Limits limits)
-        :limits_(limits),origin_(c.origin),size_(c.size),revision_(c.revision),generation_(generation),ceiling_ticks_(ceiling_ticks){
+    ImplicitBasin(const Sdf16Capture& c,std::uint64_t generation,Point seed,std::int64_t ceiling_ticks,Limits limits,std::optional<OutletCuts> cuts=std::nullopt)
+        :limits_(limits),cuts_(cuts),origin_(c.origin),size_(c.size),revision_(c.revision),generation_(generation),ceiling_ticks_(ceiling_ticks){
         using namespace implicit_geometry;
         if(!c.available){state_=State::Unknown;return;}
         if(!generation||!valid_ceiling(ceiling_ticks)||!limits_.roots||!limits_.parts||!limits_.events||
            limits_.samples>implicit_root_limit||limits_.roots>implicit_root_limit||limits_.parts>1048576||limits_.events>4194304||!shape(c,limits_.samples))return;
+        if(cuts_&&(cuts_->x_min!=origin_[0]||std::int64_t(cuts_->x_max)!=std::int64_t(origin_[0])+size_[0]-1||
+            cuts_->z_min>=cuts_->z_max||cuts_->z_min<origin_[2]||std::int64_t(cuts_->z_max)>=std::int64_t(origin_[2])+size_[2]||
+            !valid_ceiling(cuts_->lowest_ticks)||cuts_->lowest_ticks>=ceiling_ticks_))return;
         Root root{};Point local{};
         for(int i=0;i<3;++i){
             if(!std::isfinite(seed[i])||seed[i]<double(origin_[i])||seed[i]>=double(origin_[i])+size_[i]-1)return;
@@ -234,6 +255,7 @@ public:
             if(queue_.empty()||queue_.top().activation>=double(ceiling_ticks_)/16){state_=State::Ready;break;}
             const auto e=queue_.top();
             if(!inside(e.target)){
+                if(approved_cut(e)){queue_.pop();++work;++metrics_.queue_pops;continue;}
                 boundary_=Boundary{e.target,e.face,e.activation};state_=State::CaptureRequired;break;
             }
             queue_.pop();++work;++metrics_.queue_pops;
@@ -253,7 +275,7 @@ public:
                 hit->prepare_curve();
                 hit->activation=e.activation;settled_level_=e.activation;
                 settled_.emplace_back(hit->root,hit->part);++metrics_.settled_parts;
-                for(const auto& p:hit->portals)if(!push(Event{std::max(e.activation,p.level),p.target,p.key,-2}))break;
+                for(const auto& p:hit->portals)if(!push(Event{std::max(e.activation,p.level),p.target,p.key,-2,p.level}))break;
             }else{
                 // A positive shared face must have a reciprocal free piece.
                 bool matched=false;
@@ -274,7 +296,7 @@ public:
     // The caller captures a larger envelope. Compare ALL previously captured
     // sample bytes, not just consumed roots, before resuming the same frontier.
     bool extend(const Sdf16Capture& c,std::uint64_t generation){
-        if(!live(c.revision,generation,c.available)||state_!=State::CaptureRequired||!boundary_||!shape(c,limits_.samples))return false;
+        if(cuts_||!live(c.revision,generation,c.available)||state_!=State::CaptureRequired||!boundary_||!shape(c,limits_.samples))return false;
         for(int a=0;a<3;++a){
             if(c.origin[a]>origin_[a]||std::int64_t(c.origin[a])+c.size[a]<std::int64_t(origin_[a])+size_[a]||
                 boundary_->target[a]<c.origin[a]||std::int64_t(boundary_->target[a])>=std::int64_t(c.origin[a])+c.size[a]-1)return false;

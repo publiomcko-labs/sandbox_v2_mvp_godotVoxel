@@ -96,6 +96,23 @@ func append_top(vertices: PackedVector3Array, ceiling_ticks: int) -> bool:
     return true
 
 
+# Replace only the provisional cap; keep the retained bottom and real water.
+func replace_top(vertices: PackedVector3Array,ceiling_ticks: int) -> bool:
+    if vertices.is_empty() or not _valid(vertices) or _top_material==null:
+        return false
+    for v in vertices:
+        if absf(v.y-float(ceiling_ticks)/16.0)>0.0001:
+            return false
+    for node in _top_nodes:
+        node.visible=false
+        node.queue_free()
+    _top_nodes.clear()
+    top_count=0
+    for i in range(0,vertices.size(),CHUNK_VERTICES):
+        if not append_top(vertices.slice(i,mini(i+CHUNK_VERTICES,vertices.size())),ceiling_ticks):
+            return false
+    return true
+
 # Keep the light-blue search/maximum separate from the dark-blue water.
 # C toggles only search geometry. Actual water is never hidden by this toggle.
 func set_search_visible(enabled: bool) -> void:

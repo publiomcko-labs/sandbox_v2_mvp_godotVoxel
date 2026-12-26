@@ -10,6 +10,7 @@
 namespace godot {
 void DomainSnapshotProbe::_bind_methods(){
     ClassDB::bind_method(D_METHOD("begin_implicit","bytes","origin","size","revision","generation","seed","ceiling"),&DomainSnapshotProbe::begin_implicit);
+    ClassDB::bind_method(D_METHOD("begin_implicit_cut","bytes","origin","size","revision","generation","seed","ceiling","bank_z","minimum"),&DomainSnapshotProbe::begin_implicit_cut);
     ClassDB::bind_method(D_METHOD("step_implicit","revision","generation","budget","time_us"),&DomainSnapshotProbe::step_implicit);
     ClassDB::bind_method(D_METHOD("extend_implicit","bytes","origin","size","revision","generation"),&DomainSnapshotProbe::extend_implicit);
     ClassDB::bind_method(D_METHOD("implicit_geometry_page","revision","generation","cursor","budget"),&DomainSnapshotProbe::implicit_geometry_page);
@@ -72,7 +73,19 @@ Dictionary DomainSnapshotProbe::begin_implicit(const PackedByteArray& bytes,Vect
     if(water_model_||session_||surface_||implicit_||revision<0||generation<=0)return out;
     try{
         implicit_=std::make_unique<Implicit>(implicit_capture(bytes,origin,size,revision),uint64_t(generation),Implicit::Point{double(seed.x),double(seed.y),double(seed.z)},ceiling);
-        implicit_revision_=revision;implicit_generation_=generation;
+        implicit_revision_=revision;implicit_generation_=generation;implicit_partitioned_=false;
+        out["status"]=implicit_status(implicit_->state());
+    }catch(const std::exception&){implicit_.reset();out["status"]="RESOURCE_LIMIT";}
+    return out;
+}
+Dictionary DomainSnapshotProbe::begin_implicit_cut(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3 seed,int64_t ceiling,Vector2i bank_z,int64_t minimum){
+    auto out=implicit_observation(revision,generation);out["status"]="INVALID";
+    if(water_model_||session_||surface_||implicit_||revision<0||generation<=0||size.x<2||
+       int64_t(origin.x)+size.x-1>INT32_MAX)return out;
+    try{
+        const Implicit::OutletCuts cuts{origin.x,int(int64_t(origin.x)+size.x-1),bank_z.x,bank_z.y,minimum};
+        implicit_=std::make_unique<Implicit>(implicit_capture(bytes,origin,size,revision),uint64_t(generation),Implicit::Point{double(seed.x),double(seed.y),double(seed.z)},ceiling,Implicit::Limits{},cuts);
+        implicit_revision_=revision;implicit_generation_=generation;implicit_partitioned_=true;
         out["status"]=implicit_status(implicit_->state());
     }catch(const std::exception&){implicit_.reset();out["status"]="RESOURCE_LIMIT";}
     return out;
@@ -91,6 +104,7 @@ Dictionary DomainSnapshotProbe::step_implicit(int64_t revision,int64_t generatio
         out["queue_peak"]=int64_t(m.queue_peak);out["expansions"]=int64_t(m.expansions);
         out["level_m"]=std::isfinite(implicit_->settled_level())?implicit_->settled_level():0.0;
         out["ceiling_ticks"]=implicit_->ceiling_ticks();
+        out["cut_left"]=int64_t(m.cut_left);out["cut_right"]=int64_t(m.cut_right);
         const auto edge=implicit_->boundary();
         if(edge)out["target"]=Vector3i(edge->target[0],edge->target[1],edge->target[2]);
     }catch(const std::exception&){out["status"]="RESOURCE_LIMIT";}
@@ -129,7 +143,7 @@ Dictionary DomainSnapshotProbe::implicit_profile(int64_t revision,int64_t genera
         out["floor_ticks"]=p->floor_ticks;out["ceiling_ticks"]=p->ceiling_ticks;
         out["capacity_ml"]=p->ml.back();out["capacity_samples_ml"]=curve;
         out["parts"]=int64_t(implicit_->settled().size());out["implicit_sdf"]=true;
-        out["status"]="OBSERVED_PROFILE";out["containment_certified"]=false;
+        out["status"]="OBSERVED_PROFILE";out["containment_certified"]=false;out["partitioned_control"]=implicit_partitioned_;
     }catch(const std::exception&){out["status"]="RESOURCE_LIMIT";out["profile_reason"]="PROFILE_ALLOCATION_OR_EXPORT_FAILED";}
     return out;
 }
@@ -139,7 +153,7 @@ Ref<DomainSnapshotProbe> DomainSnapshotProbe::implicit_water_model(int64_t revis
         auto p=implicit_->profile();if(!p)return {};
         Ref<DomainSnapshotProbe> model;model.instantiate();
         model->water_model_=std::make_unique<sandbox::clean_hydraulics::implicit_view::WaterModel>(*implicit_,std::move(*p));
-        model->implicit_revision_=revision;model->implicit_generation_=generation;
+        model->implicit_revision_=revision;model->implicit_generation_=generation;model->implicit_partitioned_=implicit_partitioned_;
         return model;
     }catch(const std::exception&){return {};}
 }
@@ -150,7 +164,7 @@ Dictionary DomainSnapshotProbe::water_profile(int64_t revision,int64_t generatio
     PackedInt64Array curve;for(auto v:p.ml)curve.push_back(v);
     out["status"]="OBSERVED_PROFILE";out["implicit_sdf"]=true;out["floor_ticks"]=p.floor_ticks;
     out["ceiling_ticks"]=p.ceiling_ticks;out["capacity_ml"]=p.ml.back();out["capacity_samples_ml"]=curve;
-    out["parts"]=int64_t(water_model_->parts());out["containment_certified"]=false;
+    out["parts"]=int64_t(water_model_->parts());out["containment_certified"]=false;out["partitioned_control"]=implicit_partitioned_;
     return out;
 }
 Dictionary DomainSnapshotProbe::water_section(int64_t revision,int64_t generation,double height)const{
@@ -174,7 +188,7 @@ bool DomainSnapshotProbe::water_covers(int64_t revision,int64_t generation,Vecto
     return water_model_&&revision==implicit_revision_&&generation==implicit_generation_&&water_model_->covers(double(point.x),double(point.z));
 }
 Ref<DomainSnapshotProbe> DomainSnapshotProbe::water_coalesce(const Ref<DomainSnapshotProbe>& a,const Ref<DomainSnapshotProbe>& b,int64_t upper)const{
-    if(!water_model_||a.is_null()||b.is_null()||!a->water_model_||!b->water_model_||
+    if(implicit_partitioned_||!water_model_||a.is_null()||b.is_null()||a->implicit_partitioned_||b->implicit_partitioned_||!a->water_model_||!b->water_model_||
        implicit_revision_!=a->implicit_revision_||implicit_revision_!=b->implicit_revision_||
        implicit_generation_!=a->implicit_generation_||implicit_generation_!=b->implicit_generation_)return {};
     try{

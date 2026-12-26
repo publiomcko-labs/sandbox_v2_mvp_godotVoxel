@@ -26,6 +26,10 @@ static func sample(before: Dictionary,after: Dictionary,sections: Array,tails: P
     # Rating uses the level after input and BEFORE that tick's discharge.
     # Recover it from the conserved fixed-planform volume, not post-step Y.
     var eval_level:=float(after.level_m)+float(total)/(area*1000000.0)
+    if after.get("expanded",false):
+        eval_level=float(after.get("evaluated_level_m",NAN))
+        if not is_finite(eval_level) or eval_level<float(after.level_m):
+            return {}
     var expected:=PackedFloat64Array()
     for m in range(2):
         var result:=RATING.evaluate(sections[m],eval_level,tails[m],9.81,1000.0,1.0,revision,generation)
