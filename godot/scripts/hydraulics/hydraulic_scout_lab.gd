@@ -20,6 +20,7 @@ const BACKWATER_GEOMETRY := preload("res://scripts/hydraulics/hydraulic_backwate
 const BACKWATER_CONTROL := preload("res://scripts/hydraulics/hydraulic_backwater_control.gd")
 const HEAD_SWEEP := preload("res://scripts/hydraulics/hydraulic_head_sweep.gd")
 const RATING := preload("res://scripts/hydraulics/hydraulic_mouth_rating.gd")
+const LOCAL_MOUTH := preload("res://scripts/hydraulics/hydraulic_local_mouth.gd")
 const ADAPTIVE_MOUTH := preload("res://scripts/hydraulics/hydraulic_adaptive_mouth.gd")
 const MERGE := preload("res://scripts/hydraulics/hydraulic_merge_nomination.gd")
 var runtime: Node
@@ -102,6 +103,22 @@ var _fixture_auto:=false
 var _fixture_merge:=false
 var _fixture_multilink:=false
 var _rating_mode:=false
+var _local_mode:=false
+var _local_level:=0.0
+var _local_events: Array=[]
+var _local_reference:=PackedVector3Array()
+var _local_water: MeshInstance3D
+var _local_bounds:=AABB()
+var _local_running:=true
+var _local_export_ml:=0
+var _local_remainder:=0.0
+var _local_before: Dictionary={}
+var _local_control_before: Dictionary={}
+var _local_receipt:=false
+var _local_rate_step:=false
+var _local_last_tick:=0
+var _local_hud_due:=0
+var _local_changed_reference:=false
 var _adaptive_mode:=false
 var _adaptive_job: RefCounted
 var _adaptive_mouths: Array[Dictionary]=[]
@@ -231,7 +248,8 @@ func _initialize() -> void:
 func _start() -> void:
     _implicit_mode=OS.get_environment("HYD_LAB_BASIN_PRODUCER")=="implicit"
     _network=_implicit_mode and OS.get_environment("HYD_LAB_NETWORK")=="1"
-    _adaptive_mode=_network and OS.get_environment("HYD_LAB_ADAPTIVE_MOUTH")=="1"
+    _local_mode=_network and OS.get_environment("HYD_LAB_LOCAL_MOUTH")=="1"
+    _adaptive_mode=_network and (_local_mode or OS.get_environment("HYD_LAB_ADAPTIVE_MOUTH")=="1")
     _rating_mode=_network and not _adaptive_mode and OS.get_environment("HYD_LAB_PHYSICAL_RATING")=="1"
     _fixture=_network and OS.get_environment("HYD_LAB_NETWORK_FIXTURE")=="1"
     _fixture_merge=_fixture and OS.get_environment("HYD_LAB_NETWORK_MERGE_FIXTURE")=="1"
@@ -280,6 +298,8 @@ func _start() -> void:
     if material<=0 or not runtime.terrain.get("graph_ready"):
         runtime.request_close()
         return
+    if _local_mode:
+        runtime.terrain_edited.connect(_local_on_edit)
     _build_hud()
     root.window_input.connect(_on_input)
     root.close_requested.connect(_session_summary)
@@ -365,6 +385,9 @@ func _show(message: String) -> void:
         _fill_button.text="Observar vazamento (P)" if _mode=="IMPLICIT_BOCA_PAUSADA" else "Pausar (P)" if _mode in ["ENCHENDO","IMPLICIT_ENCHENDO","IMPLICIT_FLUXO"] else "Encher/retomar (P)"
         _less_button.disabled=not ready or _dose_l<=100
         _more_button.disabled=not ready or _dose_l>=100000
+    if _local_mode:
+        _hud.text="SCOUT + BOCA LOCAL | SAIDA LIVRE | "+_mode+"\n"+message+"\nF9 Scout | F10 voltar | WASD/EQ + mouse | Esc cursor\n+/- nivel absoluto 25cm | N boca | J/K escava/eleva | LMB/RMB mira\nP pausa descarga | R remede secao | X raio-X | Azul = nivel imposto"
+        return
     if _adaptive_mode:
         _hud.text="SCOUT + BOCA ADAPTATIVA | OBSERVACAO | "+_mode+"\n"+message+"\nF9 Scout | F10 voltar | WASD/EQ + mouse | Esc cursor\n+/- carga 25cm | N boca | J/K edita soleira | LMB/RMB edita na mira\nR repetir busca | X raio-X | Rosa = terreno; azul = secao hipotetica."
         return
@@ -529,6 +552,20 @@ func _draw_cells(cells: PackedInt32Array,stride: int = 4) -> bool:
     return true
 
 func _clear_visuals() -> void:
+    _local_reference.clear()
+    _local_events.clear()
+    _local_before={}
+    _local_control_before={}
+    _local_receipt=false
+    _local_rate_step=false
+    _local_changed_reference=false
+    _local_export_ml=0
+    _local_remainder=0.0
+    _local_running=true
+    _local_last_tick=0
+    if is_instance_valid(_local_water):
+        _local_water.queue_free()
+    _local_water=null
     _adaptive_job=null
     _adaptive_mouths.clear()
     _adaptive_last={}
@@ -757,6 +794,31 @@ func _on_input(event: InputEvent) -> void:
     if not event is InputEventKey or not event.pressed or event.echo:
         return
     if is_instance_valid(inspection):
+        if _local_mode and _mode in ["IMPLICIT_ADAPTIVE_READY","IMPLICIT_ADAPTIVE_SCAN","IMPLICIT_ADAPTIVE_UNAVAILABLE"]:
+            match event.keycode:
+                KEY_N:
+                    _local_select((_adaptive_index+1)%maxi(1,_adaptive_mouths.size()))
+                KEY_EQUAL, KEY_PLUS, KEY_KP_ADD, KEY_MINUS, KEY_KP_SUBTRACT:
+                    _local_control_before=_adaptive_last.duplicate(true)
+                    _local_level+=0.25 if event.keycode in [KEY_EQUAL,KEY_PLUS,KEY_KP_ADD] else -0.25
+                    _local_before={}
+                    _local_request()
+                KEY_J, KEY_K:
+                    if _mode=="IMPLICIT_ADAPTIVE_READY":
+                        _adaptive_edit(event.keycode==KEY_K)
+                KEY_R:
+                    if is_instance_valid(_adaptive_job):
+                        _local_request()
+                    else:
+                        _local_select(_adaptive_index)
+                KEY_P:
+                    _local_running=not _local_running
+                    _local_last_tick=0
+                _:
+                    pass
+            if event.keycode in [KEY_N,KEY_EQUAL,KEY_PLUS,KEY_KP_ADD,KEY_MINUS,KEY_KP_SUBTRACT,KEY_J,KEY_K,KEY_R,KEY_P]:
+                root.set_input_as_handled()
+                return
         if _adaptive_mode:
             match event.keycode:
                 KEY_N:
@@ -776,7 +838,8 @@ func _on_input(event: InputEvent) -> void:
                     return
                 KEY_R:
                     if _mode in ["IMPLICIT_ADAPTIVE_READY","IMPLICIT_ADAPTIVE_UNAVAILABLE","IMPLICIT_ADAPTIVE_SCAN","INCONCLUSIVO"]:
-                        _adaptive_restart("MANUAL_REOBSERVE")
+                        if not _local_mode:
+                            _adaptive_restart("MANUAL_REOBSERVE")
                     root.set_input_as_handled()
                     return
                 KEY_P:
@@ -907,6 +970,9 @@ func _on_frame() -> void:
     if is_instance_valid(inspection):
         camera_changed=not inspection.global_transform.is_equal_approx(_previous_camera)
         _previous_camera=inspection.global_transform
+    if _local_mode and _mode in ["IMPLICIT_ADAPTIVE_READY","IMPLICIT_ADAPTIVE_SCAN","IMPLICIT_ADAPTIVE_UNAVAILABLE"]:
+        _local_frame(now)
+        return
     if _adaptive_mode and _mode in ["IMPLICIT_ADAPTIVE_READY","IMPLICIT_ADAPTIVE_SCAN","IMPLICIT_ADAPTIVE_UNAVAILABLE"] and not _epoch_current():
         _adaptive_restart("EPOCH_CHANGED")
         return
@@ -1256,6 +1322,14 @@ func _draw_implicit_final() -> void:
     _mode="IMPLICIT_PRONTO"
     _show("%.3f L | cota %.3f m | %d fragmentos"%[float(_implicit_final_capacity)/1000.0,float(_implicit_final_ceiling)/16.0,_last_total])
     print("HYD_LAB IMPLICIT_FINAL PASS scenario=",_scenario," capacity_ml=",_implicit_final_capacity," parts=",_last_total," shell_triangles=",int(_implicit_view.shell_count/3.0)," top_triangles=",int(_implicit_view.top_count/3.0)," live_pages=",_cell_snapshots," containment_certified=false")
+    if _local_mode:
+        _local_reference=_implicit_final_top.duplicate()
+        _local_bounds=AABB(_local_reference[0],Vector3.ZERO)
+        for v in _local_reference:
+            _local_bounds=_local_bounds.expand(v)
+        # Include the entire observed vertical shell, not only the cap.
+        for v in _implicit_final_shell:
+            _local_bounds=_local_bounds.expand(v)
     _implicit_final_shell=PackedVector3Array()
     _implicit_final_top=PackedVector3Array()
     if _adaptive_mode:
@@ -1285,7 +1359,151 @@ func _adaptive_ready() -> void:
         _inconclusive("Nenhuma soleira local observada; tente outra bacia.")
         return
     print("HYD_LAB ADAPTIVE_INVENTORY scenario=",_scenario," mouths=",_adaptive_mouths.size()," partial=",_network_partial," revision=",_launch_revision," generation=",_launch_generation)
-    _adaptive_select(0)
+    if _local_mode:
+        _local_level=float(_adaptive_mouths[0].position.y)+0.25
+        _local_select(0)
+    else:
+        _adaptive_select(0)
+
+# Local edit boundary experiment. The original native DOM is retired only
+# as an *authority*; the immutable drawn footprint remains a reference.
+# No old native profile is passed off as current after any terrain edit.
+func _local_select(index: int) -> void:
+    if _adaptive_mouths.is_empty() or runtime.geo7_observation_generation()<=0:
+        return
+    _adaptive_index=index
+    _local_before={}
+    _local_control_before={}
+    _adaptive_last={}
+    _local_events.clear()
+    _adaptive_clear_mesh()
+    _adaptive_job=LOCAL_MOUTH.new()
+    if not _adaptive_job.open_anchor(runtime.geometry_query,_adaptive_mouths[index],runtime.geometry_query.revision,runtime.geo7_observation_generation()):
+        _adaptive_job=null
+        _mode="IMPLICIT_ADAPTIVE_UNAVAILABLE"
+        _show("Boca local indisponivel; R remede ou N outra.")
+        return
+    _local_request()
+
+func _local_request() -> void:
+    _adaptive_clear_mesh()
+    if is_instance_valid(_selected_mark):
+        _selected_mark.visible=false
+    _adaptive_last={}
+    _local_last_tick=0
+    _local_draw_water()
+    if is_instance_valid(_adaptive_job) and _adaptive_job.request_absolute(_local_level):
+        _mode="IMPLICIT_ADAPTIVE_SCAN"
+        _show("Boca %d | nivel %.3f m | medindo secao local..."%[_adaptive_index+1,_local_level])
+    else:
+        _mode="IMPLICIT_ADAPTIVE_UNAVAILABLE"
+        _show("Secao sem epoca valida; aguardando captura.")
+
+func _local_draw_water() -> void:
+    if _local_reference.is_empty():
+        return
+    var vertices:=_local_reference.duplicate()
+    for i in range(vertices.size()):
+        vertices[i].y=_local_level
+    var arrays: Array=[]
+    arrays.resize(Mesh.ARRAY_MAX)
+    arrays[Mesh.ARRAY_VERTEX]=vertices
+    var mesh:=ArrayMesh.new()
+    mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+    if not is_instance_valid(_local_water):
+        _local_water=MeshInstance3D.new()
+        var mat:=_material_for(Color(0.015,0.21,0.74,1.0))
+        mat.no_depth_test=false
+        mat.cull_mode=BaseMaterial3D.CULL_DISABLED
+        _local_water.material_override=mat
+        runtime.terrain.add_child(_local_water)
+    _local_water.mesh=mesh
+
+func _local_on_edit(bounds: AABB,revision: int,command: int) -> void:
+    if not is_instance_valid(_adaptive_job) or _local_reference.is_empty():
+        return
+    if _local_events.is_empty() and not _adaptive_last.is_empty():
+        _local_before=_adaptive_last.duplicate(true)
+    _local_events.append({"bounds":bounds,"revision":revision,"command":command})
+    if _local_bounds.grow(1.0).intersects(bounds.grow(1.0)):
+        _local_changed_reference=true
+    _local_last_tick=0
+    _adaptive_clear_mesh()
+    if is_instance_valid(_selected_mark):
+        _selected_mark.visible=false
+    print("HYD_LAB LOCAL_EDIT_EVENT scenario=",_scenario," mouth=",_adaptive_index+1," revision=",revision," command=",command," bounds=",bounds," reference_hit=",_local_changed_reference)
+
+func _local_frame(now: int) -> void:
+    if not is_instance_valid(_adaptive_job) or not _no_authority():
+        return
+    var revision: int=runtime.geometry_query.revision
+    var generation: int=runtime.geo7_observation_generation()
+    if generation<=0:
+        _local_last_tick=0
+        _adaptive_clear_mesh()
+        if is_instance_valid(_selected_mark):
+            _selected_mark.visible=false
+        _show("Streaming pendente; descarga suspensa, bacia mantida.")
+        return
+    if not _adaptive_job.current() or not _local_events.is_empty():
+        var had_edit:=not _local_events.is_empty()
+        var policy: String=_adaptive_job.apply_epoch(revision,generation,_local_events)
+        _local_events.clear()
+        _local_last_tick=0
+        _adaptive_last={}
+        print("HYD_LAB LOCAL_INVALIDATION scenario=",_scenario," mouth=",_adaptive_index+1," revision=",revision," policy=",policy," edit=",had_edit," scout_relaunches=0")
+        if policy=="UNAVAILABLE":
+            _mode="IMPLICIT_ADAPTIVE_UNAVAILABLE"
+            return
+        if absf(float(_adaptive_job.result().level_m)-_local_level)>0.00001:
+            _adaptive_job.request_absolute(_local_level)
+        _mode="IMPLICIT_ADAPTIVE_SCAN"
+        _adaptive_clear_mesh()
+        if is_instance_valid(_selected_mark):
+            _selected_mark.visible=false
+    if _mode=="IMPLICIT_ADAPTIVE_SCAN":
+        if not _adaptive_job.work(24,2000):
+            return
+        var section: Dictionary=_adaptive_job.result()
+        var q: Dictionary=_adaptive_job.wet_estimate()
+        if q.status!="OBSERVED_LOCAL_ESTIMATE" or not _adaptive_visual(section,q):
+            _mode="IMPLICIT_ADAPTIVE_UNAVAILABLE"
+            _adaptive_clear_mesh()
+            _show("Secao inconclusiva: "+str(section.reason)+" | R remede; N outra boca.")
+            return
+        var previous:=_local_before
+        _adaptive_last={"revision":revision,"generation":generation,"crest":section.crest,"anchor":section.anchor,"normal":section.normal,"level":_local_level,"sill":section.sill_m,"q":q.free_lps,"width":q.width_m,"area":q.area_m2}
+        if is_instance_valid(_selected_mark):
+            _selected_mark.position=section.crest
+            _selected_mark.visible=true
+        print("HYD_LAB LOCAL_SECTION PASS scenario=",_scenario," mouth=",_adaptive_index+1," revision=",revision," anchor=",section.anchor," sill_m=",section.sill_m," level_m=",_local_level," width_m=",q.width_m," area_m2=",q.area_m2," q_lps=",q.free_lps," reads=",section.new_reads)
+        if not previous.is_empty() and revision>int(previous.revision) and previous.anchor==section.anchor and previous.normal==section.normal and absf(previous.level-_local_level)<0.00001:
+            var changed: bool=absf(previous.sill-section.sill_m)>0.001 or absf(previous.width-q.width_m)>0.001 or absf(previous.area-q.area_m2)>0.0001
+            if changed:
+                _local_receipt=true
+                print("HYD_LAB LOCAL_EDIT_SECTION PASS scenario=",_scenario," mouth=",_adaptive_index+1," old_revision=",previous.revision," revision=",revision," anchor=",section.anchor," old_sill=",previous.sill," sill=",section.sill_m," level_m=",_local_level," old_q=",previous.q," new_q=",q.free_lps," same_level=true same_anchor=true scout_relaunches=0")
+            _local_before={}
+        if not _local_control_before.is_empty():
+            var old:=_local_control_before
+            if old.revision==revision and old.generation==generation and old.anchor==section.anchor and old.level!=_local_level and absf(q.free_lps-old.q)>0.001 and (q.free_lps-old.q)*(_local_level-old.level)>0.0:
+                _local_rate_step=true
+                print("HYD_LAB LOCAL_LEVEL_RESPONSE PASS scenario=",_scenario," mouth=",_adaptive_index+1," revision=",revision," old_level=",old.level," level=",_local_level," old_q=",old.q," new_q=",q.free_lps)
+            _local_control_before={}
+        _mode="IMPLICIT_ADAPTIVE_READY"
+    if _mode!="IMPLICIT_ADAPTIVE_READY" or _adaptive_last.is_empty():
+        _local_last_tick=0
+        return
+    if _local_running and _local_last_tick>0:
+        # Maintained-level boundary: an ideal supply replaces exactly the
+        # counted export. No native water stock or receiver is invented.
+        var amount:=_local_remainder+float(_adaptive_last.q)*minf(float(now-_local_last_tick),100.0)
+        var whole:=floori(amount)
+        _local_export_ml+=whole
+        _local_remainder=amount-float(whole)
+    _local_last_tick=now
+    if now>=_local_hud_due:
+        _local_hud_due=now+200
+        _show("Bacia %d | boca %d/%d | rev %d | nivel %.3f m\nSoleira %.3f m | carga %.3f m | largura %.3f m | area %.3f m2\nVazao livre estimada %.2f L/s | %s | exportado %.1f L\n%s; sem estoque fisico, destino infinito."%[_scenario,_adaptive_index+1,_adaptive_mouths.size(),revision,_local_level,_adaptive_last.sill,_local_level-_adaptive_last.sill,_adaptive_last.width,_adaptive_last.area,_adaptive_last.q,"ativa" if _local_running else "pausada",float(_local_export_ml)/1000.0,"Bacia de referencia editada" if _local_changed_reference else "Bacia de referencia fixa"])
 
 func _adaptive_select(index: int) -> void:
     if not _epoch_current() or _adaptive_mouths.is_empty():
@@ -1329,7 +1547,7 @@ func _adaptive_request(head: float) -> void:
 
 func _adaptive_visual(section: Dictionary,estimate: Dictionary) -> bool:
     var points: PackedVector3Array=section.points
-    if points.size()<3 or not _epoch_current():
+    if points.size()<3 or (not _adaptive_job.current() if _local_mode else not _epoch_current()):
         return false
     var mesh:=ImmediateMesh.new()
     mesh.surface_begin(Mesh.PRIMITIVE_LINE_STRIP)
@@ -1345,24 +1563,28 @@ func _adaptive_visual(section: Dictionary,estimate: Dictionary) -> bool:
     # Fill the *vertical section*, not the water surface of the basin.
     # Clip each segment to the first dry bank on each side.
     var center: Vector3=section.crest
-    var level: float=center.y+_adaptive_head
+    var level: float=_local_level if _local_mode else center.y+_adaptive_head
     var normal: Vector2=section.normal
     var wet:=ImmediateMesh.new()
     var triangles:=PackedVector3Array()
     for side: int in [-1,1]:
         var hs: PackedFloat64Array=section.left if side<0 else section.right
         for i in range(hs.size()-1):
-            if hs[i]>=level:
+            if hs[i]>=level and not _local_mode:
                 break
             var a:=center+Vector3(normal.x*i*section.step_m*side,hs[i]-center.y,normal.y*i*section.step_m*side)
             var b:=center+Vector3(normal.x*(i+1)*section.step_m*side,hs[i+1]-center.y,normal.y*(i+1)*section.step_m*side)
+            if a.y>=level and b.y>=level:
+                continue
+            if a.y>=level:
+                a=b.lerp(a,(level-b.y)/(a.y-b.y))
             var dry:=b.y>=level
             if dry:
                 b=a.lerp(b,(level-a.y)/(b.y-a.y))
             var ta:=Vector3(a.x,level,a.z)
             var tb:=Vector3(b.x,level,b.z)
             triangles.append_array(PackedVector3Array([a,b,ta,b,tb,ta]))
-            if dry:
+            if dry and not _local_mode:
                 break
     if not is_instance_valid(_adaptive_wet):
         _adaptive_wet=MeshInstance3D.new()
@@ -1438,7 +1660,7 @@ func _adaptive_edit_aim(add: bool) -> void:
     _adaptive_edit_at(contact+direction*(1.5*(-0.55 if add else 0.55)),add)
 
 func _adaptive_edit_at(center: Vector3,add: bool) -> void:
-    if not _epoch_current() or _adaptive_last.is_empty() or not _no_authority():
+    if (not _adaptive_job.current() if _local_mode else not _epoch_current()) or _adaptive_last.is_empty() or not _no_authority():
         return
     var before:=_adaptive_last.duplicate(true)
     # Same V3 coordinator, transaction, radius and SDF revision as the game
@@ -1446,6 +1668,9 @@ func _adaptive_edit_at(center: Vector3,add: bool) -> void:
     var status: String=runtime.submit_brush(center,add,1.5)
     if status!="accepted":
         _show("Edicao "+status+"; nao houve revisao aceita. J/K tenta novamente.")
+        return
+    if _local_mode:
+        print("HYD_LAB LOCAL_EDIT_ACCEPTED PASS scenario=",_scenario," mouth=",_adaptive_index+1," old_revision=",before.revision," revision=",runtime.geometry_query.revision," center=",center," radius=1.5")
         return
     before["edit_accepted"]=true
     _adaptive_previous=before
@@ -2475,7 +2700,9 @@ func _report() -> void:
         print("HYD_LAB SCENARIO ", "PASS" if _stage1_pass else "INCONCLUSIVE"," scenario=",_scenario," camera=",_camera_moved," motion=",_motion_observed," dynamics=",_dynamics_observed," rest=",_rest_observed," live_cells=",_dom_progress," profile=",_dom_final," no_authority=",no_authority)
 
 func _session_summary() -> void:
-    if _adaptive_mode:
+    if _local_mode:
+        print("HYD_LAB LOCAL_SESSION ", "PASS" if _local_receipt and _local_rate_step and _local_export_ml>0 and _no_authority() else "INCONCLUSIVE"," scenario=",_scenario," edited=",_local_receipt," level_response=",_local_rate_step," export_ml=",_local_export_ml," supplied_ml=",_local_export_ml," no_authority=",_no_authority())
+    elif _adaptive_mode:
         print("HYD_LAB ADAPTIVE_SESSION ", "PASS" if _adaptive_baseline and _adaptive_after_edit and _no_authority() else "INCONCLUSIVE"," extended=",_adaptive_baseline," edit_reobserved=",_adaptive_after_edit," rechecks=",_adaptive_rechecks," no_authority=",_no_authority())
     _end_fill()
     _report()
