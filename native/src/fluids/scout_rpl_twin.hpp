@@ -244,8 +244,46 @@ inline std::optional<Certified> make_scout_basin(Twin& tw, Vec3 pit, const std::
     if ((ext.knots.size() < 2 || ext.layer_cells.empty()) && ext.reason != "max_rise" && ext.reason != "open_terrain") {
         // The scout rested somewhere the certifier cannot bound (huge or unloaded terrain). The water must not
         // stall at an unresolved link: it is held in a provisional basin at the landing (no footprint, no spill).
-        provisional = true;
         const std::string why = ext.reason;
+        if (body && !extra.empty() && body->ext.knots.size() >= 2 && !body->ext.layer_cells.empty()) {
+            // A known body that an edit opened onto huge or unbounded terrain: it is not a new pit but a BREACH.
+            // Keep its certified footprint, truncate its capacity at the breach floor and spill there; the scout
+            // then finds where the water goes (the old basin keeps its identity and its water stays visible).
+            Vec3 br = extra.front();
+            for (const Vec3& q : extra) if (q.y < br.y) br = q;
+            const PitExtension& old = body->ext;
+            double sill = std::clamp(br.y + 0.25, old.floor_y + 0.5, old.knots.back().level_y);
+            Vec3 cen{0, 0, 0};
+            std::size_t cn = 0;
+            for (const auto& [x, z] : old.layer_cells.front()) { cen.x += x; cen.z += z; ++cn; }
+            if (cn) { cen.x /= static_cast<double>(cn); cen.z /= static_cast<double>(cn); }
+            ext = old;
+            std::vector<PitKnot> ks;
+            for (const PitKnot& k : old.knots)
+                if (k.level_y < sill) ks.push_back(k);
+            double extra_l = 0;
+            for (std::size_t i = 1; i < old.knots.size(); ++i)
+                if (old.knots[i].level_y >= sill) {
+                    const double a = old.knots[i - 1].level_y, b = old.knots[i].level_y;
+                    const double f = b > a ? (sill - a) / (b - a) : 0.0;
+                    extra_l = old.knots[i - 1].extra_litres + f * (old.knots[i].extra_litres - old.knots[i - 1].extra_litres);
+                    break;
+                }
+            ks.push_back({sill, extra_l});
+            if (ks.size() >= 2) {
+                ext.knots = ks;
+                ext.state = PitExtension::State::Spill;
+                ext.spill_y = sill;
+                ext.spill_at = {br.x, sill, br.z};
+                const double dx = br.x - cen.x, dz = br.z - cen.z, n = std::sqrt(dx * dx + dz * dz);
+                ext.spill_dir = n > 1e-9 ? Vec3{dx / n, 0, dz / n} : Vec3{1, 0, 0};
+                ext.reason = "breach:" + why;
+            } else {
+                ext = PitExtension{};
+            }
+        }
+        if (ext.knots.size() < 2) {
+        provisional = true;
         ext = PitExtension{};
         ext.state = PitExtension::State::Closed;
         ext.reason = "provisional:" + why;
@@ -253,6 +291,7 @@ inline std::optional<Certified> make_scout_basin(Twin& tw, Vec3 pit, const std::
         ext.origin_y = ext.floor_y;
         ext.knots = {{ext.floor_y, 0}, {ext.floor_y + 20.0, 4.0e6}};
         ext.cells = 0;
+        }
     }
     if (!provisional && !ext.knots.empty() && !ext.layer_cells.empty()) {
         Twin::Body nb;

@@ -50,4 +50,4 @@ jobs:
         shell: pwsh
         run: |
           $e=if('${{ github.event.inputs.sim_end }}'){[int]'${{ github.event.inputs.sim_end }}'}else{200}
-          ./scripts/scout4-replay.ps1 -SimEnd $e
+          foreach($f in 'docs/fixtures/scout_edits_20261225_session1.jsonl','docs/fixtures/scout_edits_20261225_session2.jsonl'){ Write-Host "SCOUT_REPLAY_FIXTURE $f"; ./scripts/scout4-replay.ps1 -Edits $f -SimEnd $e }
