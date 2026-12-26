@@ -7,6 +7,29 @@ extends "res://scripts/hydraulics/hydraulic_adaptive_mouth.gd"
 const LOCAL_PAGE:=4
 const LOCAL_MAX_PAGES:=64
 const LOCAL_MAX_SIDE:=256
+# Initial localization is bounded to the nominated mouth only. A chord
+# through two path witnesses is not necessarily the flow axis at a saddle.
+# Search a few nearby centres and rotations BEFORE locking the cut.
+const CALIBRATION_OFFSETS:=3 # 0.5 m lattice, radius 1.5 m
+const CALIBRATION_ANGLES:=[0.0,15.0,-15.0,30.0,-30.0,45.0,-45.0,60.0,-60.0,75.0,-75.0]
+const CALIBRATION_RADII:=[0.5,1.0,2.0,3.0,4.0]
+const CALIBRATION_RISE:=0.025
+const CALIBRATION_DROP:=0.025
+const CALIBRATION_ELEVATION:=0.125
+const CALIBRATION_RIM_TOL:=0.0625
+var _nomination:=Vector3.INF
+var _approach:=Vector2.INF
+var _downstream:=Vector2.INF
+var _nominal_forward:=Vector2.ZERO
+var _anchor_locked:=false
+var _calibration_centers: Array[Vector2]=[]
+var _calibration_center:=0
+var _calibration_angle:=0
+var _calibration_trials:=0
+var _calibration_unknown:=0
+var _calibration_heights: Dictionary={}
+var _calibration_best: Dictionary={}
+var _calibration_receipt: Dictionary={}
 var _column_reason: String=""
 var _column_failure:=Vector2.INF
 var _capture_failure:=Vector3i.ZERO
@@ -28,7 +51,7 @@ static func flat_preview(top: PackedVector3Array,level: float) -> PackedVector3A
         vertices[i].y=level
     return vertices
 
-func open_anchor(geo: RefCounted,mouth: Dictionary,revision: int,generation: int) -> bool:
+func open_anchor(geo: RefCounted,mouth: Dictionary,revision: int,generation: int,refine: bool=false) -> bool:
     # The original mouth witness defines identity/orientation, not a new
     # current rim certificate. Re-read its bed even after accepted edits.
     _geo=geo
@@ -43,7 +66,133 @@ func open_anchor(geo: RefCounted,mouth: Dictionary,revision: int,generation: int
     if _forward.length_squared()<0.9 or _forward.dot(Vector2(_crest.x-a.x,_crest.z-a.z))<=EPS:
         return _fail("AMBIGUOUS_ANCHOR")
     _normal=Vector2(-_forward.y,_forward.x)
+    _nomination=_crest
+    _approach=Vector2(a.x,a.z)
+    _downstream=Vector2(b.x,b.z)
+    _nominal_forward=_forward
+    _anchor_locked=not refine
+    _calibration_receipt={}
     return true
+
+# Receipt is legal even if a user explicitly edits an unmeasured candidate.
+# The accepted terrain transaction's old revision is independent of any
+# prior measured section. Never dereference an empty estimate dictionary.
+static func edit_receipt(old_revision: int,new_revision: int,before: Dictionary) -> Dictionary:
+    return {"old_revision":old_revision,"revision":new_revision,"measured_before":not before.is_empty() and before.get("revision",-1)==old_revision}
+
+func _start_calibration() -> void:
+    _calibration_centers.clear()
+    for x in range(-CALIBRATION_OFFSETS,CALIBRATION_OFFSETS+1):
+        for z in range(-CALIBRATION_OFFSETS,CALIBRATION_OFFSETS+1):
+            if x*x+z*z<=CALIBRATION_OFFSETS*CALIBRATION_OFFSETS:
+                _calibration_centers.append(Vector2(x,z)*0.5)
+    _calibration_centers.sort_custom(func(a: Vector2,b: Vector2) -> bool:
+        if not is_equal_approx(a.length_squared(),b.length_squared()):
+            return a.length_squared()<b.length_squared()
+        if a.x!=b.x:
+            return a.x<b.x
+        return a.y<b.y)
+    _calibration_center=0
+    _calibration_angle=0
+    _calibration_trials=0
+    _calibration_unknown=0
+    _calibration_best={}
+    _calibration_heights.clear()
+    _calibration_receipt={}
+
+func _probe(p: Vector2) -> float:
+    if _calibration_heights.has(p):
+        return float(_calibration_heights[p])
+    var h:=_height(p)
+    _calibration_heights[p]=h
+    if not is_finite(h):
+        _calibration_unknown+=1
+    return h
+
+# For a local cross-saddle, both transverse shoulders must actually rise
+# and become dry at the nominated H. Both longitudinal sides must descend
+# without an intervening higher ridge. A broad slope or arbitrary trace
+# through the basin does not satisfy this witness. Evidence is provisional,
+# not a global minimax or continuity certificate.
+func _test_cut(center: Vector2,h: float,angle: float) -> Dictionary:
+    var f:=_nominal_forward.rotated(deg_to_rad(angle))
+    if f.dot(_approach-center)>=-0.10 or f.dot(_downstream-center)<=0.10:
+        return {}
+    var n:=Vector2(-f.y,f.x)
+    var shoulder:=PackedFloat64Array()
+    var drop:=PackedFloat64Array()
+    var banks:=PackedVector2Array()
+    var dry_h:=maxf(h+CALIBRATION_RISE,_nomination.y+0.005)
+    for side: float in [-1.0,1.0]:
+        var rise:=0.0
+        var reached:=false
+        for radius: float in CALIBRATION_RADII:
+            var point:=center+n*side*radius
+            var bed:=_probe(point)
+            if not is_finite(bed) or bed<h-CALIBRATION_ELEVATION:
+                return {}
+            if bed>=dry_h:
+                rise=bed-h
+                banks.append(point)
+                reached=true
+                break
+        if not reached:
+            return {}
+        shoulder.append(rise)
+        reached=false
+        var descent:=0.0
+        for radius: float in CALIBRATION_RADII:
+            var bed:=_probe(center+f*side*radius)
+            if not is_finite(bed) or bed>h+CALIBRATION_RIM_TOL:
+                return {}
+            if bed<=h-CALIBRATION_DROP:
+                descent=h-bed
+                reached=true
+                break
+        if not reached:
+            return {}
+        drop.append(descent)
+    # Rank local topographic evidence, never a fabricated discharge or
+    # arbitrary short width. Prefer aligned orientation on equal evidence.
+    var score:=minf(shoulder[0],shoulder[1])+minf(drop[0],drop[1])
+    return {"center":Vector3(center.x,h,center.y),"forward":f,"normal":n,"angle_deg":angle,"banks":banks,"rise_m":shoulder,"drop_m":drop,"score":score}
+
+func _calibrate_step() -> void:
+    if _calibration_center>=_calibration_centers.size():
+        _fail("NO_LOCAL_SADDLE_CUT")
+        return
+    var center:=Vector2(_nomination.x,_nomination.z)+_calibration_centers[_calibration_center]
+    var h:=_probe(center)
+    if not is_finite(h) or absf(h-_nomination.y)>CALIBRATION_ELEVATION:
+        _calibration_center+=1
+        _calibration_angle=0
+        _calibration_best={}
+        return
+    var angle: float=CALIBRATION_ANGLES[_calibration_angle]
+    _calibration_trials+=1
+    var trial:=_test_cut(center,h,angle)
+    if not trial.is_empty() and (_calibration_best.is_empty() or trial.score>float(_calibration_best.score)+EPS):
+        _calibration_best=trial
+    _calibration_angle+=1
+    if _calibration_angle<CALIBRATION_ANGLES.size():
+        return
+    if _calibration_best.is_empty():
+        _calibration_center+=1
+        _calibration_angle=0
+        return
+    # Nearest viable centre (distance-ordered); stable XZ and normal from
+    # this point onward, including level changes, edits and re-selection.
+    _calibration_receipt=_calibration_best.duplicate(true)
+    _crest=_calibration_receipt.center
+    _forward=_calibration_receipt.forward
+    _normal=_calibration_receipt.normal
+    _anchor_locked=true
+    _calibration_heights.clear()
+    _column_reason=""
+    _column_failure=Vector2.INF
+
+func anchor_position() -> Vector3:
+    return _crest
 
 func request_absolute(level: float) -> bool:
     if not current() or not is_finite(level):
@@ -58,6 +207,8 @@ func request_absolute(level: float) -> bool:
     _column_failure=Vector2.INF
     _status="PENDING"
     _reason=""
+    if not _anchor_locked:
+        _start_calibration()
     return true
 
 # Committed edit bounds are in terrain coordinates. A one-lattice-cell
@@ -224,6 +375,11 @@ func work(budget: int=24,time_us: int=2000) -> bool:
     for i in range(maxi(1,budget)):
         if Time.get_ticks_usec()>=deadline:
             break
+        if not _anchor_locked:
+            _calibrate_step()
+            if _status!="PENDING":
+                return true
+            continue
         if _left.is_empty():
             var h:=_height(Vector2(_crest.x,_crest.z))
             if not is_finite(h):
@@ -273,6 +429,11 @@ func work(budget: int=24,time_us: int=2000) -> bool:
 func result() -> Dictionary:
     var r:=super.result()
     r["anchor"]=_crest
+    r["nomination"]=_nomination
+    r["anchor_locked"]=_anchor_locked
+    r["calibration"]=_calibration_receipt
+    r["calibration_trials"]=_calibration_trials
+    r["calibration_unknown"]=_calibration_unknown
     r["level_m"]=_level
     r["sill_m"]=_minimum
     r["intervals"]=_intervals

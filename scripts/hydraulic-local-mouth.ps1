@@ -56,7 +56,7 @@ $focalErr="$out/local.focal.stderr.log"
 $f=Start-Process -FilePath $godot -ArgumentList @('--headless','--path','godot','--script','res://tests/test_hydraulic_local_mouth.gd') -WorkingDirectory $root -RedirectStandardOutput $focalLog -RedirectStandardError $focalErr -PassThru
 if (-not $f.WaitForExit(120000)) { $f.Kill(); $f.WaitForExit(); throw 'Local mouth focal timeout' }
 Get-Content -LiteralPath $focalLog
-if ($f.ExitCode -ne 0 -or -not (Select-String -LiteralPath $focalLog -Pattern '^HYD LOCAL MOUTH FOCAL PASS .*disjoint=DISJOINT_REUSED reset=LOCAL_RECAPTURE gap=LOCAL_RECAPTURE' -Quiet) -or -not (Select-String -LiteralPath $focalLog -Pattern '^HYD LOCAL RECOVERY FOCAL PASS .*cavity=OVERHANG_OR_CAVITY_IN_LOCAL_BAND unknown=SDF_CELL_UNAVAILABLE bankless=NO_DRY_BANK_WITHIN_LOCAL_32M single_flat_plane=true' -Quiet) -or (Select-String -LiteralPath $focalErr -Pattern 'SCRIPT ERROR|Parse Error' -Quiet)) {
+if ($f.ExitCode -ne 0 -or -not (Select-String -LiteralPath $focalLog -Pattern '^HYD LOCAL MOUTH FOCAL PASS .*disjoint=DISJOINT_REUSED reset=LOCAL_RECAPTURE gap=LOCAL_RECAPTURE' -Quiet) -or -not (Select-String -LiteralPath $focalLog -Pattern '^HYD LOCAL CALIBRATION FOCAL PASS old_cut=NO_DRY_BANK_WITHIN_LOCAL_32M .*no_saddle=NO_LOCAL_SADDLE_CUT stable_anchor=true empty_edit_receipt=true epoch_reuse=LOCAL_RECAPTURE' -Quiet) -or -not (Select-String -LiteralPath $focalLog -Pattern '^HYD LOCAL RECOVERY FOCAL PASS .*cavity=OVERHANG_OR_CAVITY_IN_LOCAL_BAND unknown=SDF_CELL_UNAVAILABLE bankless=NO_DRY_BANK_WITHIN_LOCAL_32M single_flat_plane=true' -Quiet) -or (Select-String -LiteralPath $focalErr -Pattern 'SCRIPT ERROR|Parse Error' -Quiet)) {
     Get-Content -LiteralPath $focalErr -Tail 40
     throw 'Local mouth focal failed'
 }
@@ -95,7 +95,7 @@ try {
     while (-not $p.HasExited -and (Get-Date) -lt $deadline -and -not (Select-String -LiteralPath $log -Pattern '^HYD_LAB READY\s*$' -Quiet)) { Start-Sleep -Milliseconds 500 }
     if (-not $p.HasExited -and -not (Select-String -LiteralPath $log -Pattern '^HYD_LAB READY\s*$' -Quiet)) { $p.Kill(); $p.WaitForExit(); throw 'Adaptive mouth lab startup timeout' }
     if (-not $p.HasExited) {
-        Write-Host 'HYD LOCAL MOUTH REAL: F9 em bacia natural. Boca laranja candidata, vermelha medida; perfil rosa. Inicio na soleira; + sobe 25 cm, - desce. J escava e K eleva a MESMA boca quando centro observado; LMB/RMB edita na mira. Se inconclusiva, marcador permanece, vazao suspensa. R remede; N outra boca; C referencia DOM desligada por padrao. P pausa/retoma; feche para salvar.'
+        Write-Host 'HYD LOCAL MOUTH REAL: F9 em bacia natural. Boca laranja candidata; ajuste inicial do corte (ate 3 candidatas), vermelha medida; perfil rosa. Inicio na soleira; + sobe 25 cm, - desce. J escava e K eleva a MESMA boca quando centro observado; LMB/RMB edita na mira. Se inconclusiva, marcador permanece, vazao suspensa. R remede; N outra boca; C referencia DOM desligada por padrao. P pausa/retoma; feche para salvar.'
         $p.WaitForExit()
     }
     $run=$p.ExitCode
@@ -116,20 +116,28 @@ if ($ok -and $normal) {
     $lines=Get-Content -LiteralPath $log
     $scenario=$null
     $launches=0
-    $levelResponse=$false
-    $edit=$null
-    $patched=$false
+    $locked=@{}
+    $levelResponse=@{}
+    $edits=@{}
+    $patched=@{}
     foreach ($line in $lines) {
         if ($line -match '^HYD_LAB LAUNCH PASS scenario=(\d+) ') {
-            $scenario=$Matches[1]; $launches=1; $levelResponse=$false; $edit=$null; $patched=$false
-        } elseif ($line -match '^HYD_LAB LOCAL_LEVEL_RESPONSE PASS scenario=(\d+) ') {
-            if ($Matches[1] -eq $scenario) { $levelResponse=$true }
-        } elseif ($line -match '^HYD_LAB LOCAL_EDIT_ACCEPTED PASS scenario=(\d+) mouth=(\d+) old_revision=(\d+) revision=(\d+) ') {
-            if ($Matches[1] -eq $scenario) { $edit=@{Mouth=$Matches[2]; Old=$Matches[3]; New=$Matches[4]} }
+            $scenario=$Matches[1]; $launches=1; $locked=@{}; $levelResponse=@{}; $edits=@{}; $patched=@{}
+        } elseif ($line -match '^HYD_LAB LOCAL_CUT_LOCKED PASS scenario=(\d+) mouth=(\d+) ') {
+            if ($Matches[1] -eq $scenario) { $locked[$Matches[2]]=$true }
+        } elseif ($line -match '^HYD_LAB LOCAL_LEVEL_RESPONSE PASS scenario=(\d+) mouth=(\d+) ') {
+            if ($Matches[1] -eq $scenario -and $locked.ContainsKey($Matches[2])) { $levelResponse[$Matches[2]]=$true }
+        } elseif ($line -match '^HYD_LAB LOCAL_EDIT_ACCEPTED PASS scenario=(\d+) mouth=(\d+) old_revision=(\d+) revision=(\d+) .*measured_before=true') {
+            if ($Matches[1] -eq $scenario -and $locked.ContainsKey($Matches[2])) { $edits[$Matches[2]]=@{Old=$Matches[3]; New=$Matches[4]} }
         } elseif ($line -match '^HYD_LAB LOCAL_EDIT_SECTION PASS scenario=(\d+) mouth=(\d+) old_revision=(\d+) revision=(\d+) .*same_level=true same_anchor=true scout_relaunches=0') {
-            if ($null -ne $edit -and $Matches[1] -eq $scenario -and $Matches[2] -eq $edit.Mouth -and $Matches[3] -eq $edit.Old -and $Matches[4] -eq $edit.New -and [long]$edit.New -gt [long]$edit.Old) { $patched=$true }
+            $mouth=$Matches[2]
+            if ($Matches[1] -eq $scenario -and $edits.ContainsKey($mouth) -and $Matches[3] -eq $edits[$mouth].Old -and $Matches[4] -eq $edits[$mouth].New -and [long]$Matches[4] -gt [long]$Matches[3]) { $patched[$mouth]=$true }
         } elseif ($line -match '^HYD_LAB LOCAL_SESSION PASS scenario=(\d+) edited=true level_response=true export_ml=(\d+) supplied_ml=(\d+) no_authority=true') {
-            if ($Matches[1] -eq $scenario -and $levelResponse -and $patched -and $launches -eq 1 -and [long]$Matches[2] -gt 0 -and $Matches[2] -eq $Matches[3]) { $pass=$true }
+            if ($Matches[1] -eq $scenario -and $launches -eq 1 -and [long]$Matches[2] -gt 0 -and $Matches[2] -eq $Matches[3]) {
+                foreach ($mouth in $patched.Keys) {
+                    if ($levelResponse.ContainsKey($mouth) -and $locked.ContainsKey($mouth)) { $pass=$true }
+                }
+            }
         }
     }
 }
