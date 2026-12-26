@@ -11,6 +11,7 @@ const FIXTURE := preload("res://scripts/hydraulics/hydraulic_network_fixture.gd"
 const MERGE_FIXTURE := preload("res://scripts/hydraulics/hydraulic_network_merge_fixture.gd")
 const MULTILINK_FIXTURE := preload("res://scripts/hydraulics/hydraulic_network_multilink_fixture.gd")
 const SURCHARGE := preload("res://scripts/hydraulics/hydraulic_surcharge.gd")
+const HEAD_SWEEP := preload("res://scripts/hydraulics/hydraulic_head_sweep.gd")
 const RATING := preload("res://scripts/hydraulics/hydraulic_mouth_rating.gd")
 const MERGE := preload("res://scripts/hydraulics/hydraulic_merge_nomination.gd")
 var runtime: Node
@@ -95,6 +96,12 @@ var _fixture_multilink:=false
 var _rating_mode:=false
 var _surcharge_mode:=false
 var _physical_network_mode:=false
+var _head_sweep_mode:=false
+var _head_sweep_rise: Array[Dictionary]=[]
+var _head_sweep_fall: Array[Dictionary]=[]
+var _head_sweep_sections: Array[Dictionary]=[]
+var _head_sweep_hold_until:=0
+var _head_sweep_gauge: MeshInstance3D
 var _physical_edges:=PackedInt32Array()
 var _physical_seen_transit:=false
 var _physical_seen_receivers:=false
@@ -180,6 +187,7 @@ func _start() -> void:
     _fixture_auto=_fixture and OS.get_environment("HYD_LAB_NETWORK_AUTORUN")=="1"
     _surcharge_mode=_rating_mode and _fixture_auto and _fixture_merge and not _fixture_multilink and OS.get_environment("HYD_LAB_PHYSICAL_SURCHARGE")=="1"
     _physical_network_mode=_surcharge_mode and OS.get_environment("HYD_LAB_PHYSICAL_NETWORK")=="1"
+    _head_sweep_mode=_physical_network_mode and OS.get_environment("HYD_LAB_PHYSICAL_HEAD_SWEEP")=="1"
     var base:=ProjectSettings.globalize_path("user://hyd_scout_lab_"+str(Time.get_ticks_usec()))
     var mod:=base.path_join("mods/preview")
     if DirAccess.make_dir_recursive_absolute(mod.path_join("content"))!=OK:
@@ -460,6 +468,13 @@ func _draw_cells(cells: PackedInt32Array,stride: int = 4) -> bool:
     return true
 
 func _clear_visuals() -> void:
+    _head_sweep_rise.clear()
+    _head_sweep_fall.clear()
+    _head_sweep_sections.clear()
+    _head_sweep_hold_until=0
+    if is_instance_valid(_head_sweep_gauge):
+        _head_sweep_gauge.queue_free()
+    _head_sweep_gauge=null
     _physical_edges.clear()
     _physical_seen_transit=false
     _physical_seen_receivers=false
@@ -654,6 +669,8 @@ func _on_input(event: InputEvent) -> void:
                             mark.material_override.no_depth_test=_xray
                 if is_instance_valid(_implicit_packets):
                     _implicit_packets.material_override.no_depth_test=_xray
+                if is_instance_valid(_head_sweep_gauge):
+                    _head_sweep_gauge.material_override.no_depth_test=_xray
                 for m in [_mouth_material,_selected_material]:
                     if is_instance_valid(m):
                         m.no_depth_test=_xray
@@ -2828,7 +2845,8 @@ func _begin_surcharge(base: Dictionary,mouths: Array) -> void:
     if _implicit_models.size()!=1 or _implicit_views.size()!=1 or not is_instance_valid(_implicit_views[0]):
         _inconclusive("Sobrecarga: modelo de origem ausente",true)
         return
-    var proof:=SURCHARGE.capture_full_source(runtime.geometry_query,_implicit_models[0],base,crest.y+0.25,_launch_revision,_launch_generation)
+    var envelope: float=HEAD_SWEEP.MAX_HEAD if _head_sweep_mode else 0.25
+    var proof:=SURCHARGE.capture_full_source(runtime.geometry_query,_implicit_models[0],base,crest.y+envelope,_launch_revision,_launch_generation)
     if proof.get("status")!="OBSERVED_FIXED_PLANFORM":
         print("HYD_LAB SURCHARGE_GEOMETRY_DIAGNOSTIC scenario=",_scenario," detail=",proof," transient_vertices=",_implicit_final_top.size())
         _inconclusive("Sobrecarga: "+str(proof.get("reason","UNKNOWN")))
@@ -2847,6 +2865,8 @@ func _begin_surcharge(base: Dictionary,mouths: Array) -> void:
         _inconclusive("Sobrecarga: volume/portas incompatíveis")
         return
     _surcharge_base=base.duplicate(true)
+    if _head_sweep_mode:
+        _head_sweep_sections=sections.duplicate(true)
     _surcharge_stage=0
     _surcharge_peak=0.0
     _surcharge_log_tick=0
@@ -2869,9 +2889,24 @@ func _surcharge_hud(s: Dictionary) -> void:
         if n.basins.size()!=3:
             return
         var q: PackedFloat64Array=s.port_lps if _surcharge_stage<2 else PackedFloat64Array([0.0,0.0])
-        var note: String="Fonte 200 L/s" if _surcharge_stage==0 else "Fonte desligada" if _surcharge_stage==1 else "Janela encerrada; drenando transito"
+        var dose: int=HEAD_SWEEP.SOURCE_LPS if _head_sweep_mode else 200
+        var note: String=("Fonte %d L/s"%dose) if _surcharge_stage==0 else "Fonte desligada" if _surcharge_stage==1 else "Janela encerrada; drenando transito"
         if _fixture_result:
             note="Teste concluido; janela encerrada. Feche para salvar."
+        if _head_sweep_mode:
+            var comparison: PackedStringArray=[]
+            for sample: Dictionary in _head_sweep_rise:
+                comparison.append("%dcm: %.1f / %.1f L/s"%[int(sample.landmark_cm),sample.q_lps[0],sample.q_lps[1]])
+            var measured: String=" | ".join(comparison) if not comparison.is_empty() else "Aguardando +10 cm"
+            var peak_text: String="Subida: "+measured
+            if _head_sweep_rise.size()>2:
+                peak_text="Subida: "+" | ".join(comparison.slice(0,2))+"\n             "+" | ".join(comparison.slice(2))
+            if not _fixture_result and Time.get_ticks_msec()<_head_sweep_hold_until:
+                note="Pausa de observacao (camera livre); "+note
+            if _fixture_result:
+                note="Janela encerrada. Ultima vazao %.2f / %.2f L/s; feche."%[_head_sweep_fall[-1].q_lps[0],_head_sweep_fall[-1].q_lps[1]]
+            _show("Teste de carga | area fixa | limite +50 cm\nOrigem %.1f L | nivel %.3f m | acima da boca %.1f cm\nBoca 1 %.2f L/s | Boca 2 %.2f L/s\n%s\nReceptores %.1f / %.1f L | transito %.1f L\n%s"%[float(s.stock_ml)/1000.0,float(s.level_m),float(s.head_m)*100.0,q[0],q[1],peak_text,float(n.basins[1].stock_ml)/1000.0,float(n.basins[2].stock_ml)/1000.0,float(n.transit_ml)/1000.0,note])
+            return
         _show("Rede fisica PROVISORIA | area fixa | 2 ramais\nOrigem %.1f L | nivel %.3f m | carga %.3f m\nBoca 1 %.2f L/s | boca 2 %.2f L/s\nReceptores %.1f L / %.1f L | transito %.1f L\nEntrada %.1f L | %s"%[float(s.stock_ml)/1000.0,float(s.level_m),float(s.head_m),q[0],q[1],float(n.basins[1].stock_ml)/1000.0,float(n.basins[2].stock_ml)/1000.0,float(n.transit_ml)/1000.0,float(s.input_ml)/1000.0,note])
         return
     _show("Sobrecarga PROVISORIA: area fixa, descarga livre nas 2 bocas\nNivel %.3f m | acima da soleira %.3f m | estoque %.1f L\nBoca 1 %.2f L/s | boca 2 %.2f L/s | exportado %.1f L\nFonte %s | entrada %.1f L | destino ainda nao acoplado\n%s"%[float(s.level_m),float(s.head_m),float(s.stock_ml)/1000.0,float(s.port_lps[0]),float(s.port_lps[1]),float(s.exported_ml)/1000.0,"200 L/s" if _surcharge_stage==0 else "desligada",float(s.input_ml)/1000.0,"Teste concluido. Feche para salvar." if _fixture_result else "Aguarde subida e descida do nivel; camera livre."])
@@ -2962,6 +2997,8 @@ func _start_physical_network() -> void:
         return
     _mode="IMPLICIT_SOBRECARGA"
     _fill_due=Time.get_ticks_msec()+100
+    if _head_sweep_mode:
+        print("HYD_LAB HEAD_SWEEP_READY PASS scenario=",_scenario," max_head_m=",HEAD_SWEEP.MAX_HEAD," target_m=",HEAD_SWEEP.UP[-1]," source_lps=",HEAD_SWEEP.SOURCE_LPS," area_fixed=true")
     print("HYD_LAB PHYSICAL_NETWORK_READY PASS scenario=",_scenario," basins=3 links=2 ports=",_physical_edges," delays=",[n.links[0].travel_ticks,n.links[1].travel_ticks]," base_ml=",n.source_ml," model=FIXED_PLANFORM_FREE_OVERFLOW_SCOUT_DELAY")
     _surcharge_hud(_surcharge.state())
 
@@ -2974,11 +3011,54 @@ func _physical_handoff(moved: PackedInt64Array) -> bool:
     _fill_command+=1
     return true
 
+# Draw a literal vertical head indicator at each crest. No vertical
+# exaggeration, and no modification of the volume or terrain.
+func _draw_head_sweep_gauge(level: float) -> void:
+    if not is_instance_valid(_head_sweep_gauge):
+        _head_sweep_gauge=MeshInstance3D.new()
+        _head_sweep_gauge.mesh=ImmediateMesh.new()
+        _head_sweep_gauge.material_override=_material_for(Color(1.0,0.81,0.12))
+        runtime.terrain.add_child(_head_sweep_gauge)
+    _head_sweep_gauge.material_override.no_depth_test=_xray
+    var mesh: ImmediateMesh=_head_sweep_gauge.mesh
+    mesh.clear_surfaces()
+    mesh.surface_begin(Mesh.PRIMITIVE_LINES)
+    for mouth: Dictionary in _network_inventory[0]:
+        var crest: Vector3=mouth.position
+        var top:=Vector3(crest.x,maxf(crest.y,level),crest.z)
+        if top.y>crest.y:
+            mesh.surface_add_vertex(crest)
+            mesh.surface_add_vertex(top)
+        for point: Vector3 in [crest,top]:
+            mesh.surface_add_vertex(point-Vector3(0.0,0.0,0.35))
+            mesh.surface_add_vertex(point+Vector3(0.0,0.0,0.35))
+    mesh.surface_end()
+
+func _head_sweep_record(before: Dictionary,after: Dictionary,tails: PackedFloat64Array,now: int) -> int:
+    var rising:=_surcharge_stage==0
+    var landmarks: Array=HEAD_SWEEP.UP if rising else HEAD_SWEEP.DOWN
+    var samples: Array[Dictionary]=_head_sweep_rise if rising else _head_sweep_fall
+    if samples.size()>=landmarks.size():
+        return 0
+    var target:=float(landmarks[samples.size()])
+    if (rising and float(after.head_m)<target) or (not rising and float(after.head_m)>target):
+        return 0
+    # Falling samples start after the actually measured peak, not zero.
+    var previous: Dictionary=samples[-1] if not samples.is_empty() else {} if rising else _head_sweep_rise[-1]
+    var sample:=HEAD_SWEEP.sample(before,after,_head_sweep_sections,tails,_launch_revision,_launch_generation)
+    if not HEAD_SWEEP.monotonic(previous,sample,rising):
+        return -1
+    sample["landmark_cm"]=roundi(100.0*target)
+    samples.append(sample)
+    _head_sweep_hold_until=now+(5000 if rising and samples.size()==landmarks.size() else 2300)
+    print("HYD_LAB HEAD_SWEEP_SAMPLE PASS scenario=",_scenario," phase=","UP" if rising else "DOWN"," landmark_cm=",sample.landmark_cm," head_m=",sample.head_m," evaluated_head_m=",sample.evaluated_head_m," q_lps=",sample.q_lps," ideal_lps=",sample.expected_lps," moved_ml=",sample.moved_ml)
+    return 1
+
 func _advance_physical_network(now: int) -> void:
     if not _epoch_current() or not _no_authority() or not is_instance_valid(_surcharge) or not is_instance_valid(_implicit_flow):
         _inconclusive("Rede fisica: epoch/autoridade alterado",true)
         return
-    if _fixture_result or now<_fill_due:
+    if _fixture_result or now<_fill_due or (_head_sweep_mode and now<_head_sweep_hold_until):
         return
     _fill_due=now+100
     var s: Dictionary=_surcharge.state()
@@ -2987,15 +3067,18 @@ func _advance_physical_network(now: int) -> void:
         if not _physical_balance(n,s):
             _inconclusive("Rede fisica: balanco antes do passo",true)
             return
+        var before: Dictionary=s
+        var tails:=PackedFloat64Array()
+        var measuring:=_head_sweep_mode and _surcharge_stage<2
         if _surcharge_stage<2:
             var room:=PackedInt64Array()
-            var tails:=PackedFloat64Array()
             for m in range(2):
                 var edge: Dictionary=n.links[_physical_edges[m]]
                 var dest: Dictionary=n.basins[edge.to]
                 room.append(int(dest.capacity_ml)-int(dest.stock_ml)-int(edge.emitted_ml)+int(edge.arrived_ml))
                 tails.append(float(dest.height_m))
-            if not _surcharge.step(20000 if _surcharge_stage==0 else 0,_launch_revision,_launch_generation,room,tails,_physical_handoff):
+            var request: int=HEAD_SWEEP.SOURCE_LPS*100 if _head_sweep_mode else 20000
+            if not _surcharge.step(request if _surcharge_stage==0 else 0,_launch_revision,_launch_generation,room,tails,_physical_handoff):
                 _inconclusive("Rede fisica: descarga/admissao recusada; estoque preservado",true)
                 return
             s=_surcharge.state()
@@ -3010,14 +3093,21 @@ func _advance_physical_network(now: int) -> void:
         if not _physical_seen_transit and n.transit_ml>0 and n.links[0].emitted_ml>n.links[0].arrived_ml and n.links[1].emitted_ml>n.links[1].arrived_ml:
             _physical_seen_transit=true
             print("HYD_LAB PHYSICAL_NETWORK_TRANSIT PASS scenario=",_scenario," transit_ml=",n.transit_ml)
-        if _surcharge_stage==0 and float(s.head_m)>=0.18:
+        var checkpoint:=0
+        if measuring:
+            checkpoint=_head_sweep_record(before,s,tails,now)
+            if checkpoint<0:
+                _inconclusive("Teste de carga: vazao observada diverge da curva ou nao monotona",true)
+                return
+        var peak_target: float=HEAD_SWEEP.UP[-1] if _head_sweep_mode else 0.18
+        if _surcharge_stage==0 and float(s.head_m)>=peak_target:
             _surcharge_stage=1
             _surcharge_peak=float(s.head_m)
             print("HYD_LAB PHYSICAL_NETWORK_SOURCE_OFF PASS scenario=",_scenario," tick=",s.tick," head_m=",s.head_m," q_lps=",s.port_lps)
         elif _surcharge_stage==1 and float(s.head_m)<=0.12:
             _surcharge_stage=2
             print("HYD_LAB PHYSICAL_NETWORK_WINDOW_END PASS scenario=",_scenario," head_m=",s.head_m," transit_ml=",n.transit_ml)
-        if _surcharge_stage==2 and n.transit_ml==0:
+        if checkpoint>0 or (_surcharge_stage==2 and n.transit_ml==0):
             break
     if not _implicit_views[0].set_water(_surcharge.water(),float(s.level_m)):
         _inconclusive("Rede fisica: superficie da origem invalida",true)
@@ -3028,6 +3118,8 @@ func _advance_physical_network(now: int) -> void:
             _inconclusive("Rede fisica: superficie do receptor invalida",true)
             return
     _draw_implicit_packets(n)
+    if _head_sweep_mode:
+        _draw_head_sweep_gauge(float(s.level_m))
     if not _physical_seen_receivers and _network_has_water() and n.basins[1].stock_ml>0 and n.basins[2].stock_ml>0:
         _physical_seen_receivers=true
         print("HYD_LAB PHYSICAL_NETWORK_RECEIVERS PASS scenario=",_scenario," stocks_ml=",[n.basins[1].stock_ml,n.basins[2].stock_ml])
@@ -3038,6 +3130,11 @@ func _advance_physical_network(now: int) -> void:
         if not _physical_seen_transit or not _physical_seen_receivers or not _network_has_water() or not _camera_moved or not _no_authority() or s.rejected_ml!=0 or s.port_ml[0]<=0 or absi(s.port_ml[0]-s.port_ml[1])>1 or _surcharge_peak<0.18 or float(s.head_m)>0.12:
             _inconclusive("Rede fisica: resposta ou observacao incompleta")
             return
+        if _head_sweep_mode:
+            if _head_sweep_rise.size()!=HEAD_SWEEP.UP.size() or _head_sweep_fall.size()!=HEAD_SWEEP.DOWN.size() or _surcharge_peak<float(HEAD_SWEEP.UP[-1]) or _surcharge_peak>HEAD_SWEEP.MAX_HEAD:
+                _inconclusive("Teste de carga: amostras ou pico incompletos",true)
+                return
+            print("HYD_LAB HEAD_SWEEP_SYNTHETIC PASS scenario=",_scenario," rise=4 fall=3 peak_head_m=",_surcharge_peak," peak_q_lps=",_head_sweep_rise[-1].q_lps," final_head_m=",s.head_m," final_q_lps=",_head_sweep_fall[-1].q_lps," receivers_ml=",[n.basins[1].stock_ml,n.basins[2].stock_ml]," transit_ml=0 pending_ml=0 conserved=true camera=true no_authority=true")
         _fixture_result=true
         print("HYD_LAB PHYSICAL_NETWORK_SYNTHETIC PASS scenario=",_scenario," basins=3 links=2 peak_head_m=",_surcharge_peak," final_head_m=",s.head_m," ports_ml=",s.port_ml," source_ml=",s.stock_ml," receivers_ml=",[n.basins[1].stock_ml,n.basins[2].stock_ml]," input_ml=",s.input_ml," transit_ml=0 pending_ml=0 conserved=true camera=true no_authority=true")
     _surcharge_hud(s)
