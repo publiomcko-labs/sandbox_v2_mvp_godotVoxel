@@ -20,6 +20,7 @@ const BACKWATER_GEOMETRY := preload("res://scripts/hydraulics/hydraulic_backwate
 const BACKWATER_CONTROL := preload("res://scripts/hydraulics/hydraulic_backwater_control.gd")
 const HEAD_SWEEP := preload("res://scripts/hydraulics/hydraulic_head_sweep.gd")
 const RATING := preload("res://scripts/hydraulics/hydraulic_mouth_rating.gd")
+const VARIABLE := preload("res://scripts/hydraulics/hydraulic_variable_discharge.gd")
 const STORAGE_CONTROL := preload("res://scripts/hydraulics/hydraulic_storage_control.gd")
 const LOCAL_MOUTH := preload("res://scripts/hydraulics/hydraulic_local_mouth.gd")
 const ADAPTIVE_MOUTH := preload("res://scripts/hydraulics/hydraulic_adaptive_mouth.gd")
@@ -104,6 +105,26 @@ var _fixture_auto:=false
 var _fixture_merge:=false
 var _fixture_multilink:=false
 var _rating_mode:=false
+var _variable_mode:=false
+var _variable: RefCounted
+var _variable_streams: Array[MeshInstance3D]=[]
+var _variable_seen:=0
+var _variable_due:=0
+var _variable_speed:=1
+var _variable_flow:=false
+var _variable_head:=false
+var _variable_edit:=false
+var _variable_equilibrium:=false
+var _variable_equil_ticks:=0
+var _variable_last_level:=NAN
+var _variable_last_q:=0.0
+var _variable_last_revision:=-1
+var _variable_before: Dictionary={}
+var _variable_edit_event: Dictionary={}
+var _variable_draw_level:=NAN
+var _variable_draw_revision:=-1
+var _variable_log_tick:=0
+var _scout_started:=0
 var _storage_mode:=false
 var _storage_control: RefCounted
 var _storage_section: Dictionary={}
@@ -269,7 +290,8 @@ func _initialize() -> void:
 func _start() -> void:
     _implicit_mode=OS.get_environment("HYD_LAB_BASIN_PRODUCER")=="implicit"
     _network=_implicit_mode and OS.get_environment("HYD_LAB_NETWORK")=="1"
-    _storage_mode=_network and OS.get_environment("HYD_LAB_STORAGE_REVISION")=="1"
+    _variable_mode=_network and OS.get_environment("HYD_LAB_VARIABLE_DISCHARGE")=="1"
+    _storage_mode=_network and (_variable_mode or OS.get_environment("HYD_LAB_STORAGE_REVISION")=="1")
     _local_mode=_network and (_storage_mode or OS.get_environment("HYD_LAB_LOCAL_MOUTH")=="1")
     _adaptive_mode=_network and (_local_mode or OS.get_environment("HYD_LAB_ADAPTIVE_MOUTH")=="1")
     _rating_mode=_network and not _adaptive_mode and OS.get_environment("HYD_LAB_PHYSICAL_RATING")=="1"
@@ -407,6 +429,9 @@ func _show(message: String) -> void:
         _fill_button.text="Observar vazamento (P)" if _mode=="IMPLICIT_BOCA_PAUSADA" else "Pausar (P)" if _mode in ["ENCHENDO","IMPLICIT_ENCHENDO","IMPLICIT_FLUXO"] else "Encher/retomar (P)"
         _less_button.disabled=not ready or _dose_l<=100
         _more_button.disabled=not ready or _dose_l>=100000
+    if _variable_mode:
+        _hud.text="SCOUT + DESCARGA VARIAVEL | SAIDA LIVRE | "+_mode+"\n"+message+"\nF9 Scout | F10 voltar | WASD/EQ + mouse | Esc cursor\nP fonte liga/desliga | +/- 100 L/s | F8 1x/10x | N boca\nJ/K escava/eleva boca | LMB/RMB mira na boca\nAzul escuro = estoque; filete azul = descarga local contabilizada."
+        return
     if _storage_mode:
         _hud.text="SCOUT + ESTOQUE LOCAL | PROVISORIO | "+_mode+"\n"+message+"\nF9 Scout | F10 voltar | WASD/EQ + mouse | Esc cursor\nP fonte liga/desliga | +/- 100 L/s | N boca | R remede\nLMB/RMB escava/eleva (mire no interior da bacia) | C referencia\nAzul escuro = estoque; rosa = secao; limite observado, sem extrapolar."
         return
@@ -577,6 +602,27 @@ func _draw_cells(cells: PackedInt32Array,stride: int = 4) -> bool:
     return true
 
 func _clear_visuals() -> void:
+    for stream in _variable_streams:
+        if is_instance_valid(stream):
+            stream.queue_free()
+    _variable_streams.clear()
+    _variable=null
+    _variable_seen=0
+    _variable_due=0
+    _variable_speed=1
+    _variable_flow=false
+    _variable_head=false
+    _variable_edit=false
+    _variable_equilibrium=false
+    _variable_equil_ticks=0
+    _variable_last_level=NAN
+    _variable_last_revision=-1
+    _variable_last_q=0.0
+    _variable_before={}
+    _variable_edit_event={}
+    _variable_draw_level=NAN
+    _variable_draw_revision=-1
+    _variable_log_tick=0
     _storage_control=null
     _storage_section={}
     _storage_fault=""
@@ -839,6 +885,27 @@ func _on_input(event: InputEvent) -> void:
     if not event is InputEventKey or not event.pressed or event.echo:
         return
     if is_instance_valid(inspection):
+        if _variable_mode and is_instance_valid(_variable) and event.keycode in [KEY_C,KEY_N,KEY_EQUAL,KEY_PLUS,KEY_KP_ADD,KEY_MINUS,KEY_KP_SUBTRACT,KEY_J,KEY_K,KEY_R,KEY_P,KEY_F8]:
+            match event.keycode:
+                KEY_N:
+                    _adaptive_index=(_adaptive_index+1)%_variable.jobs.size() if not _variable.jobs.is_empty() else 0
+                    _variable_select()
+                KEY_EQUAL, KEY_PLUS, KEY_KP_ADD, KEY_MINUS, KEY_KP_SUBTRACT:
+                    _variable.source_lps=clampf(_variable.source_lps+(100.0 if event.keycode in [KEY_EQUAL,KEY_PLUS,KEY_KP_ADD] else -100.0),0.0,100000.0)
+                    _variable_equil_ticks=0
+                KEY_P:
+                    if _variable.status=="READY":
+                        _variable.source_on=not _variable.source_on
+                        _variable_equil_ticks=0
+                KEY_J, KEY_K:
+                    if _variable.status=="READY":
+                        _adaptive_edit(event.keycode==KEY_K)
+                KEY_F8:
+                    _variable_speed=10 if _variable_speed==1 else 1
+                KEY_R:
+                    _show("Aguarde geometria; se inconclusiva F10 preserva a evidencia.")
+            root.set_input_as_handled()
+            return
         if _local_mode and _mode in ["IMPLICIT_ADAPTIVE_READY","IMPLICIT_ADAPTIVE_SCAN","IMPLICIT_ADAPTIVE_UNAVAILABLE"]:
             match event.keycode:
                 KEY_N:
@@ -1070,6 +1137,7 @@ func _on_frame() -> void:
                 _inconclusive("Lancamento recusado: dados/epoch/slot nao disponiveis")
                 return
             _mode="VOO"
+            _scout_started=Time.get_ticks_msec()
             print("HYD_LAB LAUNCH PASS scenario=",_scenario," origin=",_launch_transform.origin," velocity=",-_launch_transform.basis.z.normalized()*6.0," generation=",generation)
             _show("Scout em voo; amarelo = caminho observado. Despacho ate 6x." if _implicit_mode else "Scout em voo; amarelo = posicao e caminho realmente observados.")
         "IMPLICIT_OVERFLOW_RETRY":
@@ -1099,14 +1167,14 @@ func _on_frame() -> void:
                 return
             result=runtime.hybrid_take_observation()
             if _implicit_mode:
-                print("HYD_LAB SCOUT_SPEED scenario=",_scenario," target=6 peak_dispatches=",runtime._hybrid_lab_peak_dispatches," dt=1/120")
+                print("HYD_LAB SCOUT_SPEED scenario=",_scenario," target=",runtime._hybrid_lab_dispatch_limit()," peak_dispatches=",runtime._hybrid_lab_peak_dispatches," dt=1/120 mode=",OS.get_environment("HYD_SCOUT_PACING")," elapsed_ms=",now-_scout_started)
             var points: PackedVector3Array=result.get("trace",PackedVector3Array())
             _draw_trace(points)
             var segment: Dictionary=result.get("segment",{})
             var proof: Dictionary=result.get("route_certificate",{})
             var dynamics: Dictionary=result.get("lab_motion",{})
             var incoming:=float(dynamics.get("first_impact_in_mps",0.0))
-            _dynamics_observed=int(dynamics.get("verified_contacts",0))>0 and incoming>0.0 and float(dynamics.get("first_impact_out_mps",INF))<=incoming*BACKEND.LAB_IMPACT_RETENTION+0.0001 and float(dynamics.get("peak_support_mps",INF))<=BACKEND.LAB_SUPPORT_SPEED+0.0001 and int(dynamics.get("uphill_energy_violations",-1))==0
+            _dynamics_observed=int(dynamics.get("verified_contacts",0))>0 and incoming>0.0 and float(dynamics.get("first_impact_out_mps",INF))<=incoming*BACKEND.LAB_IMPACT_RETENTION+0.0001 and (OS.get_environment("HYD_SCOUT_PACING")=="normal" or float(dynamics.get("peak_support_mps",INF))<=BACKEND.LAB_SUPPORT_SPEED+0.0001) and int(dynamics.get("uphill_energy_violations",-1))==0 and int(dynamics.get("contact_energy_violations",-1))==0
             print("HYD_LAB DYNAMICS scenario=",_scenario," ",dynamics)
             print("HYD_LAB DISSIPATION ", "PASS" if _dynamics_observed else "INCONCLUSIVE"," scenario=",_scenario)
             print("HYD_LAB SCOUT_MOTION_STATS scenario=",_scenario," ",result.get("collider_swept",{}))
@@ -1427,6 +1495,31 @@ func _adaptive_ready() -> void:
         _inconclusive("Nenhuma soleira local observada; tente outra bacia.")
         return
     print("HYD_LAB ADAPTIVE_INVENTORY scenario=",_scenario," mouths=",_adaptive_mouths.size()," partial=",_network_partial," revision=",_launch_revision," generation=",_launch_generation)
+    if _variable_mode:
+        var profile: Dictionary=_implicit_current_model.storage_profile(_launch_revision,_launch_generation)
+        _storage_initial=roundi(float(profile.get("capacity_ml",0))*0.85)
+        _variable=VARIABLE.new()
+        if not _variable.open(runtime.geometry_query,profile,_adaptive_mouths,_rest,_storage_initial):
+            _inconclusive("Descarga: "+_variable.reason,true)
+            return
+        _variable.source_lps=1000.0
+        _adaptive_index=0
+        _adaptive_job=_variable.jobs[0]
+        _local_water=MeshInstance3D.new()
+        var water_mat:=_material_for(STORAGE_CONTROL.CURRENT_COLOR)
+        water_mat.no_depth_test=false
+        water_mat.cull_mode=BaseMaterial3D.CULL_DISABLED
+        _local_water.material_override=water_mat
+        runtime.terrain.add_child(_local_water)
+        var section: Dictionary=_implicit_current_model.storage_section(_launch_revision,_launch_generation,_variable.level())
+        if section.get("status")!="OBSERVED_STORAGE_SECTION" or not STORAGE_CONTROL.commit_surface(_local_water,section.get("vertices",PackedVector3Array()),_storage_initial):
+            _inconclusive("Descarga: superficie inicial indisponivel",true)
+            return
+        _show_cubes=false
+        _implicit_view.set_search_visible(false)
+        _variable_select()
+        _mode="IMPLICIT_ADAPTIVE_SCAN"
+        return
     if _local_mode:
         # Start at the actual nominated sill, not an unmeasured head. The
         # next + tests the new bank extent at absolute H + 25 cm.
@@ -1610,6 +1703,15 @@ func _local_draw_water() -> void:
     _local_water.visible=true
 
 func _local_on_edit(bounds: AABB,revision: int,command: int) -> void:
+    if _variable_mode and is_instance_valid(_variable):
+        if _variable.status=="READY":
+            _variable_before={"stock":_variable.stock_ml,"level":_variable.level(),"section":_variable.sections[_adaptive_index].duplicate(true),"index":_adaptive_index,"revision":_variable.revision}
+        _variable_hide_streams()
+        _variable_equil_ticks=0
+        _variable_edit_event={"bounds":bounds,"revision":revision,"command":command,"started":Time.get_ticks_msec()}
+        _mode="IMPLICIT_ADAPTIVE_SCAN"
+        print("HYD_LAB VARIABLE_EDIT_PENDING scenario=",_scenario," revision=",revision," stock_ml=",_variable.stock_ml," dark_blue_retained=",_local_water.visible if is_instance_valid(_local_water) else false)
+        return
     if not is_instance_valid(_adaptive_job) or _local_reference.is_empty():
         return
     _local_initial_auto=false
@@ -1632,6 +1734,9 @@ func _local_on_edit(bounds: AABB,revision: int,command: int) -> void:
     print("HYD_LAB LOCAL_EDIT_EVENT scenario=",_scenario," mouth=",_adaptive_index+1," revision=",revision," command=",command," bounds=",bounds," reference_hit=",_local_changed_reference)
 
 func _local_frame(now: int) -> void:
+    if _variable_mode:
+        _variable_frame(now)
+        return
     if not is_instance_valid(_adaptive_job) or not _no_authority():
         return
     var revision: int=runtime.geometry_query.revision
@@ -2014,6 +2119,17 @@ func _adaptive_edit_aim(add: bool) -> void:
 
 func _adaptive_edit_at(center: Vector3,add: bool) -> void:
     if not _no_authority():
+        return
+    if _variable_mode:
+        if not is_instance_valid(_variable) or _variable.status!="READY" or not _variable_edit_event.is_empty():
+            _show("Aguarde geometria antes de editar.")
+            return
+        var anchor: Vector3=_variable.sections[_adaptive_index].center_observed
+        if runtime.terrain.to_local(center).distance_to(anchor)>3.0:
+            _show("Nesta entrega edite apenas a boca selecionada (J/K).")
+            return
+        var edit_status: String=runtime.submit_brush(center,add,1.5)
+        print("HYD_LAB VARIABLE_BRUSH scenario=",_scenario," status=",edit_status," center=",center)
         return
     if _local_mode:
         if _storage_mode and (not _storage_fault.is_empty() or not _local_events.is_empty()):
@@ -3065,7 +3181,11 @@ func _report() -> void:
         print("HYD_LAB SCENARIO ", "PASS" if _stage1_pass else "INCONCLUSIVE"," scenario=",_scenario," camera=",_camera_moved," motion=",_motion_observed," dynamics=",_dynamics_observed," rest=",_rest_observed," live_cells=",_dom_progress," profile=",_dom_final," no_authority=",no_authority)
 
 func _session_summary() -> void:
-    if _storage_mode:
+    if _variable_mode:
+        if is_instance_valid(_variable):
+            var passed: bool=_variable_flow and _variable_head and _variable_edit and _variable_equilibrium and _variable.conserved() and _variable.status=="READY" and _no_authority()
+            print("HYD_LAB VARIABLE_SESSION ","PASS" if passed else "INCONCLUSIVE"," scenario=",_scenario," flow=",_variable_flow," head_response=",_variable_head," edit=",_variable_edit," equilibrium=",_variable_equilibrium," stock_ml=",_variable.stock_ml," input_ml=",_variable.input_ml," export_ml=",_variable.export_ml," conserved=",_variable.conserved()," blocked_input_ml=",_variable.blocked_input_ml," reason=",_variable.reason," no_authority=",_no_authority())
+    elif _storage_mode:
         if is_instance_valid(_storage_control):
             print("HYD_LAB STORAGE_SESSION ","PASS" if _storage_changed and _storage_control.conserved() and _storage_fault.is_empty() and not _storage_visual_pending and _local_events.is_empty() and _storage_control.input_ml>=_storage_initial and _storage_control.excess_ml()==0 and _no_authority() else "INCONCLUSIVE"," scenario=",_scenario," changed=",_storage_changed," initial_ml=",_storage_initial," stock_ml=",_storage_control.stock_ml," input_ml=",_storage_control.input_ml," export_ml=",_storage_control.export_ml," excess_ml=",_storage_control.excess_ml()," conserved=",_storage_control.conserved()," no_authority=",_no_authority()," reason=",_storage_fault)
     elif _local_mode:
@@ -4599,3 +4719,160 @@ func _fixture_drive(now: int) -> void:
         _toggle_implicit_fill()
     elif _mode=="IMPLICIT_LIMITE":
         _inconclusive("Fixture: sem boca apta antes de concluir o grafo")
+
+# Isolated physical source experiment. Visible stream is a local flow proxy,
+# not an additional water account or a routed downstream simulation.
+func _variable_select() -> void:
+    if not is_instance_valid(_variable) or _variable.jobs.is_empty():
+        return
+    _adaptive_job=_variable.jobs[_adaptive_index]
+    _local_jobs[_adaptive_index]=_adaptive_job
+    _local_anchor_visual("MEDIDA" if _variable.status=="READY" else "PENDENTE",_adaptive_job.anchor_position())
+
+func _variable_hide_streams() -> void:
+    for stream in _variable_streams:
+        if is_instance_valid(stream):
+            stream.visible=false
+
+func _variable_draw() -> bool:
+    _local_level=_variable.level()
+    if _variable_draw_revision!=_variable.revision or _variable_draw_level!=_local_level:
+        if not STORAGE_CONTROL.commit_surface(_local_water,_variable.water_vertices(),_variable.stock_ml):
+            return _variable._fail("WATER_SURFACE_UNAVAILABLE")
+        _variable_draw_revision=_variable.revision
+        _variable_draw_level=_local_level
+    var seen_flow:=false
+    for i in _variable.sections.size():
+        while _variable_streams.size()<=i:
+            var node:=MeshInstance3D.new()
+            var shader:=Shader.new()
+            shader.code="shader_type spatial; render_mode unshaded, cull_disabled; uniform float flow_speed=1.0; void fragment(){ float ripple=0.5+0.5*sin(UV.y*24.0-TIME*flow_speed*9.0); ALBEDO=mix(vec3(0.025,0.18,0.75),vec3(0.08,0.52,0.95),ripple*0.55); }"
+            var mat:=ShaderMaterial.new()
+            mat.shader=shader
+            node.material_override=mat
+            node.visible=false
+            runtime.terrain.add_child(node)
+            _variable_streams.append(node)
+        var stream:=_variable_streams[i]
+        var rate: float=_variable.actual_lps[i]
+        var path: PackedVector3Array=_variable.routes[i]
+        if rate<=0.0 or path.size()<4:
+            stream.visible=false
+            continue
+        var section: Dictionary=_variable.sections[i]
+        var estimate:=STORAGE_CONTROL.rate(section,_local_level)
+        if estimate.get("status")!="OBSERVED_LOCAL_ESTIMATE":
+            stream.visible=false
+            continue
+        var width:=minf(float(estimate.width_m)*0.25,0.35)*clampf(sqrt(rate/100.0),0.08,1.0)
+        if width<=0.0:
+            stream.visible=false
+            continue
+        var n: Vector2=section.normal
+        var side:=Vector3(n.x,0,n.y)*width*0.5
+        var mesh:=ImmediateMesh.new()
+        mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+        for k in range(2,path.size()-1):
+            var a:=path[k]+Vector3.UP*0.04
+            var b:=path[k+1]+Vector3.UP*0.04
+            var vertices: Array[Vector3]=[a-side,b-side,a+side,a+side,b-side,b+side]
+            var uv: Array[Vector2]=[Vector2(0,k),Vector2(0,k+1),Vector2(1,k),Vector2(1,k),Vector2(0,k+1),Vector2(1,k+1)]
+            for j in vertices.size():
+                mesh.surface_set_uv(uv[j])
+                mesh.surface_add_vertex(vertices[j])
+        mesh.surface_end()
+        var mat:=stream.material_override as ShaderMaterial
+        mat.set_shader_parameter("flow_speed",clampf(sqrt(rate/100.0),0.15,5.0))
+        stream.mesh=mesh
+        stream.visible=true
+        seen_flow=true
+    if seen_flow and not _variable_flow:
+        _variable_flow=true
+        print("HYD_LAB VARIABLE_FLOW PASS scenario=",_scenario," revision=",_variable.revision," port_lps=",_variable.actual_lps," stock_ml=",_variable.stock_ml," conserved=",_variable.conserved()," local_stream=true")
+    return true
+
+func _variable_frame(now: int) -> void:
+    if not is_instance_valid(_variable) or not _no_authority():
+        return
+    if not _variable_edit_event.is_empty():
+        var generation: int=runtime.geo7_observation_generation()
+        if generation<=0 and now-int(_variable_edit_event.started)<10000:
+            _show("Aguardando streaming da edicao; estoque e superficie mantidos.")
+            return
+        var event:=_variable_edit_event
+        _variable_edit_event={}
+        _variable.edit(event.bounds,event.revision,event.command)
+    if not _variable.current() and _variable.status!="INCONCLUSIVE":
+        _variable._fail("OBSERVATION_EPOCH_CHANGED")
+    if _variable.status in ["PORTS","GEOMETRY"]:
+        _variable_hide_streams()
+        _variable.work()
+        _variable_due=now+100
+        _mode="IMPLICIT_ADAPTIVE_SCAN"
+        _show("Medindo secoes e curva SDF | estoque %.1f L preservado | %s"%[_variable.stock_ml/1000.0,_variable.status])
+        return
+    if _variable.status!="READY":
+        _variable_hide_streams()
+        _mode="IMPLICIT_ADAPTIVE_UNAVAILABLE"
+        _show("Geometria inconclusiva: "+_variable.reason+"\nUltima superficie azul mantida; estoque contabilizado, fonte e descarga suspensas.")
+        return
+    if _variable_seen!=_variable.ready_count:
+        _variable_seen=_variable.ready_count
+        _mode="IMPLICIT_ADAPTIVE_READY"
+        _variable_select()
+        if not _variable_draw():
+            return
+        print("HYD_LAB VARIABLE_READY PASS scenario=",_scenario," revision=",_variable.revision," mouths=",_variable.sections.size()," cap_m=",_variable.limit_ticks/16.0," stock_ml=",_variable.stock_ml," conserved=",_variable.conserved()," atomic_dark_blue=true")
+        if not _variable_before.is_empty():
+            var index: int=_variable_before.index
+            var old: Dictionary=_variable_before.section
+            var new: Dictionary=_variable.sections[index]
+            var comparison: float=minf(float(old.level_m),float(new.level_m))
+            var qa:=STORAGE_CONTROL.rate(old,comparison)
+            var qb:=STORAGE_CONTROL.rate(new,comparison)
+            if _variable_before.stock==_variable.stock_ml and old.anchor==new.anchor and qa.status=="OBSERVED_LOCAL_ESTIMATE" and qb.status=="OBSERVED_LOCAL_ESTIMATE" and absf(float(qa.free_lps)-float(qb.free_lps))>0.01:
+                _variable_edit=true
+                print("HYD_LAB VARIABLE_EDIT PASS scenario=",_scenario," revision=",_variable.revision," stock_ml=",_variable.stock_ml," compare_h_m=",comparison," old_q=",qa.free_lps," new_q=",qb.free_lps," same_anchor=true scout_relaunches=0 conserved=",_variable.conserved())
+            _variable_before={}
+        _variable_due=now+100
+    if now<_variable_due:
+        return
+    _variable_due=now+100
+    for i in _variable_speed:
+        var before: float=_variable.level()
+        var blocked: int=_variable.blocked_input_ml
+        if not _variable.tick():
+            _variable._fail("BALANCE_TICK")
+            return
+        var q:=0.0
+        for rate in _variable.actual_lps:
+            q+=rate
+        if is_finite(_variable_last_level) and _variable_last_revision==_variable.revision and absf(before-_variable_last_level)>0.02 and (before-_variable_last_level)*(q-_variable_last_q)>0.0 and absf(q-_variable_last_q)>0.1:
+            if not _variable_head:
+                print("HYD_LAB VARIABLE_HEAD_RESPONSE PASS scenario=",_scenario," level_m=",before," old_level_m=",_variable_last_level," q_lps=",q," old_q_lps=",_variable_last_q," conserved=",_variable.conserved())
+            _variable_head=true
+        if not is_finite(_variable_last_level) or absf(before-_variable_last_level)>0.02 or _variable_last_revision!=_variable.revision:
+            _variable_last_level=before
+            _variable_last_q=q
+            _variable_last_revision=_variable.revision
+        var equilibrium: bool=_variable.source_on and _variable.source_lps>0.0 and absf(q-_variable.source_lps)<=maxf(1.0,_variable.source_lps*0.02) and absf(_variable.level()-before)<0.0005 and blocked==_variable.blocked_input_ml
+        _variable_equil_ticks=_variable_equil_ticks+1 if equilibrium else 0
+        if _variable_equil_ticks>=30 and not _variable_equilibrium:
+            _variable_equilibrium=true
+            print("HYD_LAB VARIABLE_EQUILIBRIUM PASS scenario=",_scenario," qin_lps=",_variable.source_lps," qout_lps=",q," level_m=",_variable.level()," ticks=",_variable_equil_ticks," conserved=",_variable.conserved())
+        if _variable.source_on and _variable.level()>=float(_variable.limit_ticks)/16.0-0.03 and q<_variable.source_lps:
+            # Keep this tick's actual accounted surface, then freeze while
+            # a wider/higher observation is prepared.
+            if _variable_draw():
+                _variable.expand()
+            _variable_hide_streams()
+            return
+    if not _variable_draw():
+        return
+    var total_q:=0.0
+    for rate in _variable.actual_lps:
+        total_q+=rate
+    if _variable.ticks-_variable_log_tick>=100:
+        _variable_log_tick=_variable.ticks
+        print("HYD_LAB VARIABLE_BALANCE scenario=",_scenario," tick=",_variable.ticks," level_m=",_variable.level()," qin_lps=",_variable.source_lps if _variable.source_on else 0.0," qout_lps=",total_q," ports=",_variable.actual_lps," stock_ml=",_variable.stock_ml," input_ml=",_variable.input_ml," export_ml=",_variable.export_ml," conserved=",_variable.conserved())
+    _show("Bacia 1 | rev %d | nivel %.3f m | estoque %.1f L\nEntrada %.1f L/s (%s) | saida total %.2f L/s | boca %d/%d %.2f L/s\nExportado %.1f L | massa conservada | %dx | equilibrio %s"%[_variable.revision,_variable.level(),_variable.stock_ml/1000.0,_variable.source_lps,"ligada" if _variable.source_on else "desligada",total_q,_adaptive_index+1,_variable.sections.size(),_variable.actual_lps[_adaptive_index],_variable.export_ml/1000.0,_variable_speed,"observado" if _variable_equil_ticks>=30 else "em busca"])

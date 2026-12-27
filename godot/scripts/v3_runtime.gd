@@ -841,13 +841,17 @@ func hybrid_budget_pause(paused: bool) -> void:
 func _hybrid_fast_lab() -> bool:
     return OS.get_environment("HYD_LAB_BASIN_PRODUCER")=="implicit" and OS.get_environment("HYD_SCOUT_VISUAL_LAB")=="1" and is_instance_valid(_hybrid_job) and _hybrid_job.request.get("unpublished_seed",false)
 
+func _hybrid_lab_dispatch_limit() -> int:
+    return 12 if OS.get_environment("HYD_SCOUT_PACING")=="normal" else 1 if OS.get_environment("HYD_SCOUT_PACING")=="slow" else 6
+
 func hybrid_physics_can_step(reserve: int = 1) -> bool:
     # The ordinary ordered guard reserves 4096 operations per dispatch,
     # hence it previously allowed one actual step per rendered frame.
     # In this isolated visual lab only, permit six guarded dispatches.
     # The job's fixed 1/120 s physics integration does not change.
     if _hybrid_fast_lab():
-        return _hybrid_lab_dispatches<6 and _hybrid_pending_us<9600 and _hybrid_pending_ops+maxi(1,reserve)<=24576
+        var limit:=_hybrid_lab_dispatch_limit()
+        return _hybrid_lab_dispatches<limit and _hybrid_pending_us<mini(12000,limit*1600) and _hybrid_pending_ops+maxi(1,reserve)<=limit*4096
     return _hybrid_pending_us < 1600 and _hybrid_pending_ops + maxi(1,reserve) <= 4096
 
 func hybrid_charge_physics(us: int, ops: int = 1) -> void:

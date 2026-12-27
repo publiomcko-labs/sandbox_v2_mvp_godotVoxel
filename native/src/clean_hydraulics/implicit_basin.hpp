@@ -29,6 +29,13 @@ public:
         int x_min=0,x_max=0,z_min=0,z_max=0;
         std::int64_t lowest_ticks=0;
     };
+    // Vertical observation cut at a measured transverse mouth. A closed
+    // half-space clips actual affine SDF pieces; it is not a terrain wall.
+    struct SectionCut {
+        double x=0,z=0,nx=0,nz=0,left=0,right=0,bottom=0;
+        double eval(const Point& world)const{return -(world[0]-x)*nx-(world[2]-z)*nz;}
+        double across(const Point& world)const{return -(world[0]-x)*nz+(world[2]-z)*nx;}
+    };
     struct Portal {
         Face key{};
         Root target{};
@@ -41,6 +48,7 @@ public:
         implicit_geometry::Affine sdf{};
         implicit_geometry::Polyhedron solid_cut; // positive SDF region
         std::vector<Portal> portals;
+        std::vector<SectionCut> section_cuts; // only clipped roots need membership checks
         double min_y=0,max_y=1,full_volume=0;
         double activation=std::numeric_limits<double>::infinity();
         // Cached cross-sections at the existing hydraulic 1/16m level
@@ -90,6 +98,8 @@ private:
     };
     Limits limits_;
     std::optional<OutletCuts> cuts_;
+    std::vector<SectionCut> section_cuts_;
+    std::vector<double> cut_areas_;
     Root origin_{},size_{};
     Point seed_{};
     std::vector<std::uint8_t> bytes_;
@@ -141,12 +151,12 @@ private:
 public:
     // One conforming native-root geometry producer shared by the initial
     // discovery and the opt-in local storage revision.
-    static std::vector<Piece> pieces_for_field(const Root& r,const FieldCell& field){
+    static std::vector<Piece> pieces_for_field(const Root& r,const FieldCell& field,bool force_tetra=false){
         using namespace implicit_geometry;
         std::vector<Piece> pieces;
         const auto [lo,hi]=std::minmax_element(field.corners.begin(),field.corners.end());
         if(*hi<=0){}
-        else if(*lo>0){
+        else if(*lo>0&&!force_tetra){
             Piece p;p.root=r;p.full=true;p.full_volume=1;
             for(int i=0;i<6;++i){
                 const auto t=tetra(i);
@@ -175,6 +185,68 @@ public:
         return pieces;
     }
 private:
+    // Recompute all portal polygons after clipping. Keep original triangular
+    // keys for reciprocal matching; a facet lying ON an outlet is exported,
+    // never traversed into an unowned downstream component.
+    std::vector<Piece> section_pieces(const Root& r,const FieldCell& field)const{
+        using namespace implicit_geometry;
+        if(section_cuts_.empty())return pieces_for_field(r,field);
+        const Point offset{double(r[0]),double(r[1]),double(r[2])};
+        std::vector<SectionCut> active;
+        for(const auto& cut:section_cuts_){
+            double lo=std::numeric_limits<double>::infinity(),hi=-lo;
+            for(int x:{0,1})for(int z:{0,1}){
+                const double h=cut.eval({offset[0]+x,offset[1],offset[2]+z});lo=std::min(lo,h);hi=std::max(hi,h);
+            }
+            if(hi<=0)return {};
+            // Equality matters: a shared root face may be the outlet itself.
+            if(lo<=epsilon)active.push_back(cut);
+        }
+        auto pieces=pieces_for_field(r,field,!active.empty());
+        if(active.empty())return pieces;
+        std::vector<Piece> out;
+        for(auto& p:pieces){
+            for(const auto& cut:active)p.solid_cut=clip_polyhedron(p.solid_cut,[&](const Point& v){return cut.eval(add(v,offset));});
+            p.full_volume=volume(p.solid_cut);if(p.full_volume<=epsilon)continue;
+            p.section_cuts=active;
+            p.min_y=1;p.max_y=0;
+            for(const auto& f:p.solid_cut)for(const auto& v:f){p.min_y=std::min(p.min_y,v[1]);p.max_y=std::max(p.max_y,v[1]);}
+            p.portals.clear();const auto t=tetra(p.part);
+            for(const auto& f:faces){
+                const Polygon tri{t[f[0]],t[f[1]],t[f[2]]};
+                auto portal=make_portal(r,tri,p.sdf,false);if(!portal)continue;
+                auto poly=clip_polygon(tri,p.sdf);
+                for(const auto& cut:active)poly=clip_polygon(poly,[&](const Point& v){return cut.eval(add(v,offset));});
+                if(poly.empty()||area(poly)<=epsilon||std::none_of(poly.begin(),poly.end(),[&](const Point& v){return p.sdf(v)>epsilon;}))continue;
+                bool on_cut=false;
+                for(const auto& cut:active)if(std::all_of(poly.begin(),poly.end(),[&](const Point& v){return std::abs(cut.eval(add(v,offset)))<=epsilon;})){on_cut=true;break;}
+                if(on_cut)continue;
+                portal->level=offset[1]+minimum_y(poly);p.portals.push_back(*portal);
+            }
+            out.push_back(std::move(p));
+        }
+        return out;
+    }
+    bool observe_section_cuts(const Piece& p){
+        using namespace implicit_geometry;
+        const Point offset{double(p.root[0]),double(p.root[1]),double(p.root[2])};
+        const double ceiling=double(ceiling_ticks_)/16;
+        for(std::size_t i=0;i<section_cuts_.size();++i){
+            const auto& cut=section_cuts_[i];
+            for(const auto& f:p.solid_cut){
+                if(!std::all_of(f.begin(),f.end(),[&](const Point& v){return std::abs(cut.eval(add(v,offset)))<=epsilon;}))continue;
+                const auto wet=clip_polygon(f,[&](const Point& v){return ceiling-offset[1]-v[1];});
+                if(wet.empty()||std::none_of(wet.begin(),wet.end(),[&](const Point& v){return p.sdf(v)>epsilon;}))continue;
+                // A wet cut outside the measured dry banks or below the
+                // measured mouth is an unapproved opening, not a wall.
+                for(const auto& v:wet){const auto w=add(v,offset);const auto u=cut.across(w);
+                    if(u< -cut.left-0.125||u>cut.right+0.125||w[1]<cut.bottom-0.125)return false;
+                }
+                cut_areas_[i]+=area(wet);
+            }
+        }
+        return true;
+    }
     RootData* load(const Root& r){
         using namespace implicit_geometry;
         const auto found=roots_.find(r);
@@ -191,7 +263,7 @@ private:
         if(*hi<=0)++metrics_.solid_roots;
         else if(*lo>0)++metrics_.free_roots;
         else {++metrics_.mixed_roots;if(non_affine(field))++metrics_.non_affine_roots;}
-        RootData data{pieces_for_field(r,field)};
+        RootData data{section_pieces(r,field)};
         if(data.pieces.size()>limits_.parts-metrics_.generated_parts){state_=State::ResourceLimit;return nullptr;}
         metrics_.generated_parts+=data.pieces.size();
         return &roots_.emplace(r,std::move(data)).first->second;
@@ -219,8 +291,8 @@ private:
 public:
     ImplicitBasin(const Sdf16Capture& c,std::uint64_t generation,Point seed,std::int64_t ceiling_ticks)
         :ImplicitBasin(c,generation,seed,ceiling_ticks,Limits{}){}
-    ImplicitBasin(const Sdf16Capture& c,std::uint64_t generation,Point seed,std::int64_t ceiling_ticks,Limits limits,std::optional<OutletCuts> cuts=std::nullopt)
-        :limits_(limits),cuts_(cuts),origin_(c.origin),size_(c.size),seed_(seed),revision_(c.revision),generation_(generation),ceiling_ticks_(ceiling_ticks){
+    ImplicitBasin(const Sdf16Capture& c,std::uint64_t generation,Point seed,std::int64_t ceiling_ticks,Limits limits,std::optional<OutletCuts> cuts=std::nullopt,std::vector<SectionCut> section_cuts={})
+        :limits_(limits),cuts_(cuts),section_cuts_(std::move(section_cuts)),origin_(c.origin),size_(c.size),seed_(seed),revision_(c.revision),generation_(generation),ceiling_ticks_(ceiling_ticks){
         using namespace implicit_geometry;
         if(!c.available){state_=State::Unknown;return;}
         if(!generation||!valid_ceiling(ceiling_ticks)||!limits_.roots||!limits_.parts||!limits_.events||
@@ -228,6 +300,12 @@ public:
         if(cuts_&&(cuts_->x_min!=origin_[0]||std::int64_t(cuts_->x_max)!=std::int64_t(origin_[0])+size_[0]-1||
             cuts_->z_min>=cuts_->z_max||cuts_->z_min<origin_[2]||std::int64_t(cuts_->z_max)>=std::int64_t(origin_[2])+size_[2]||
             !valid_ceiling(cuts_->lowest_ticks)||cuts_->lowest_ticks>=ceiling_ticks_))return;
+        if(section_cuts_.size()>16||(!section_cuts_.empty()&&cuts_))return;
+        for(const auto& cut:section_cuts_){
+            if(!std::isfinite(cut.x)||!std::isfinite(cut.z)||!std::isfinite(cut.nx)||!std::isfinite(cut.nz)||!std::isfinite(cut.left)||!std::isfinite(cut.right)||!std::isfinite(cut.bottom)||
+               std::abs(cut.nx*cut.nx+cut.nz*cut.nz-1)>1e-5||cut.left<=0||cut.right<=0||cut.left>32||cut.right>32||cut.eval(seed)<=epsilon)return;
+        }
+        cut_areas_.resize(section_cuts_.size(),0.0);
         Root root{};Point local{};
         for(int i=0;i<3;++i){
             if(!std::isfinite(seed[i])||seed[i]<double(origin_[i])||seed[i]>=double(origin_[i])+size_[i]-1)return;
@@ -246,7 +324,8 @@ public:
     State state()const{return state_;}
     Sdf16Capture retained_capture()const{return {origin_,size_,revision_,state_==State::Ready,bytes_};}
     const Point& seed_position()const{return seed_;}
-    bool partitioned()const{return cuts_.has_value();}
+    bool partitioned()const{return cuts_.has_value()||!section_cuts_.empty();}
+    const std::vector<double>& section_cut_areas()const{return cut_areas_;}
     std::uint64_t generation()const{return generation_;}
     const Metrics& metrics()const{return metrics_;}
     std::int64_t ceiling_ticks()const{return ceiling_ticks_;}
@@ -287,6 +366,7 @@ public:
                 }
             }
             if(hit){
+                if(!section_cuts_.empty()&&!observe_section_cuts(*hit)){state_=State::Invalid;break;}
                 hit->prepare_curve();
                 hit->activation=e.activation;settled_level_=e.activation;
                 settled_.emplace_back(hit->root,hit->part);++metrics_.settled_parts;
@@ -305,13 +385,13 @@ public:
     // Raise only after the current sublevel has been exhausted. Previously
     // settled parts and deferred portals are retained, with no repeated SDF reads.
     bool raise(std::int64_t ceiling,std::uint64_t revision,std::uint64_t generation,bool available){
-        if(!live(revision,generation,available)||state_!=State::Ready||!valid_ceiling(ceiling)||ceiling<=ceiling_ticks_)return false;
+        if(!section_cuts_.empty()||!live(revision,generation,available)||state_!=State::Ready||!valid_ceiling(ceiling)||ceiling<=ceiling_ticks_)return false;
         ceiling_ticks_=ceiling;state_=State::Pending;return true;
     }
     // The caller captures a larger envelope. Compare ALL previously captured
     // sample bytes, not just consumed roots, before resuming the same frontier.
     bool extend(const Sdf16Capture& c,std::uint64_t generation){
-        if(cuts_||!live(c.revision,generation,c.available)||state_!=State::CaptureRequired||!boundary_||!shape(c,limits_.samples))return false;
+        if(partitioned()||!live(c.revision,generation,c.available)||state_!=State::CaptureRequired||!boundary_||!shape(c,limits_.samples))return false;
         for(int a=0;a<3;++a){
             if(c.origin[a]>origin_[a]||std::int64_t(c.origin[a])+c.size[a]<std::int64_t(origin_[a])+size_[a]||
                 boundary_->target[a]<c.origin[a]||std::int64_t(boundary_->target[a])>=std::int64_t(c.origin[a])+c.size[a]-1)return false;

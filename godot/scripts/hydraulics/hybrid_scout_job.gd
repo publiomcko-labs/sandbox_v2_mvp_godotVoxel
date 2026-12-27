@@ -106,6 +106,7 @@ func begin(host: Node, spec: Dictionary) -> void:
     body = BACKEND.new()
     body.skin_proxy = _unpublished_motion() and OS.get_environment("HYD_SCOUT_DOM8C_SKIN_PROXY") == "1" and OS.get_environment("HYD_SCOUT_DOM8C_RAW_MOTION") == "1" and OS.get_environment("HYD_SCOUT_DOM8C_COLLIDER_TRACE") == "1" and OS.get_environment("HYD_SCOUT_DOM8C_ORDERED_TRACE") == "1" and OS.get_environment("HYD_SCOUT_DOM8C_CERTIFIED_TRACE") == "1"
     body.lab_seed_proxy = request.get("unpublished_seed",false) and OS.get_environment("HYD_SCOUT_VISUAL_LAB")=="1"
+    body.lab_uncapped_support=body.lab_seed_proxy and OS.get_environment("HYD_SCOUT_PACING")=="normal"
     body.recovery_rest_mode = body.skin_proxy and OS.get_environment("HYD_SCOUT_DOM8C_RECOVERY_SUPPORT") == "1"
     add_child(body)
     body.setup(runtime.terrain, request.start, request.velocity)
@@ -226,7 +227,7 @@ func _physics_process(_delta: float) -> void:
             runtime.geo7_cancel_dom_request()
             finish("TIMEOUT")
         return
-    for i in range((6 if runtime._hybrid_fast_lab() else 3) if request.get("unpublished_seed",false) else 4):
+    for i in range((runtime._hybrid_lab_dispatch_limit() if runtime._hybrid_fast_lab() else 3) if request.get("unpublished_seed",false) else 4):
         # Worst-case one ordered motion needs six pieces. Seal before that
         # boundary, including if a preceding step ended just below the cap.
         if request.get("unpublished_seed",false) and swept_guard!=null and steps>lab_chunk_start and swept_guard.ordered_pairs.size()/2>=SWEPT_GUARD.MAX_ORDERED_PIECES-6:

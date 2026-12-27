@@ -23,12 +23,13 @@ const LAB_WALL_DRAG := 3.0*LAB_FRICTION_SCALE
 const LAB_COHESIVE_RESISTANCE := 0.0
 const LAB_SUPPORT_SPEED := 3.5
 const LAB_CONTACT_GAP := 0.075
+var lab_uncapped_support:=false
 var lab_contact_age := 0.0
 var lab_motion_stats := {"verified_contacts":0,"verified_upward":0,"impacts":0,
     "first_impact_in_mps":0.0,"first_impact_out_mps":0.0,"first_impact_time_s":0.0,
     "peak_support_mps":0.0,"peak_horizontal_after_contact_mps":0.0,
     "path_m":0.0,"time_s":0.0,"uphill_steps":0,"uphill_limited_steps":0,
-    "uphill_rise_m":0.0,"downhill_drop_m":0.0,"uphill_energy_violations":0,"downhill_recovery_rises":0}
+    "uphill_rise_m":0.0,"downhill_drop_m":0.0,"uphill_energy_violations":0,"contact_energy_violations":0,"downhill_recovery_rises":0}
 var lab_seed_proxy := false
 var skin_proxy := false
 var recovery_rest_mode := false
@@ -181,7 +182,7 @@ func _legacy_rest_update(from: Vector3, to: Vector3, terrain_hit: bool, supporte
 # component, dissipate tangential momentum at new contact, then apply
 # time-based contact drag. A cap applies only to verified upward support.
 # No velocity or position modification during contact-free flight.
-static func lab_contact_velocity(incoming: Vector3, normal: Vector3, impact: bool, contact_dt: float, drag: float) -> Vector3:
+static func lab_contact_velocity(incoming: Vector3, normal: Vector3, impact: bool, contact_dt: float, drag: float, cap_support: bool=true) -> Vector3:
     if not incoming.is_finite() or not normal.is_finite() or normal.length_squared()<0.9 or contact_dt<=0.0:
         return incoming
     var n:=normal.normalized()
@@ -197,7 +198,8 @@ static func lab_contact_velocity(incoming: Vector3, normal: Vector3, impact: boo
         # Gravity was already applied in next_motion_velocity; its tangent
         # component accelerates downhill and opposes uphill travel.
         v=v.move_toward(Vector3.ZERO,LAB_COHESIVE_RESISTANCE*contact_dt)
-        v=v.limit_length(LAB_SUPPORT_SPEED)
+        if cap_support:
+            v=v.limit_length(LAB_SUPPORT_SPEED)
     return v
 
 # Recovery transforms are geometry, not a source of kinetic energy. On
@@ -228,7 +230,8 @@ func _lab_finalize_contact(segment: Dictionary, recovery_contact: Dictionary, dt
         var first: bool=int(lab_motion_stats.verified_contacts)==0
         var impact: bool=first or lab_contact_age>LAB_CONTACT_GAP
         var incoming:=motion_velocity
-        motion_velocity=lab_contact_velocity(incoming,n,impact,dt if impact else minf(lab_contact_age,LAB_CONTACT_GAP),drag)
+        motion_velocity=lab_contact_velocity(incoming,n,impact,dt if impact else minf(lab_contact_age,LAB_CONTACT_GAP),drag,not lab_uncapped_support)
+        lab_motion_stats.contact_energy_violations+=int(motion_velocity.length()>incoming.length()+0.00001)
         if supported and n.y>0.5:
             var rise: float=segment.to.y-segment.from.y
             # Ordered collision recovery may move the centre slightly

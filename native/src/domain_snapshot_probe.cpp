@@ -12,6 +12,7 @@ namespace godot {
 void DomainSnapshotProbe::_bind_methods(){
     ClassDB::bind_method(D_METHOD("begin_implicit","bytes","origin","size","revision","generation","seed","ceiling"),&DomainSnapshotProbe::begin_implicit);
     ClassDB::bind_method(D_METHOD("begin_implicit_cut","bytes","origin","size","revision","generation","seed","ceiling","bank_z","minimum"),&DomainSnapshotProbe::begin_implicit_cut);
+    ClassDB::bind_method(D_METHOD("begin_implicit_sections","bytes","origin","size","revision","generation","seed","ceiling","sections"),&DomainSnapshotProbe::begin_implicit_sections);
     ClassDB::bind_method(D_METHOD("step_implicit","revision","generation","budget","time_us"),&DomainSnapshotProbe::step_implicit);
     ClassDB::bind_method(D_METHOD("extend_implicit","bytes","origin","size","revision","generation"),&DomainSnapshotProbe::extend_implicit);
     ClassDB::bind_method(D_METHOD("implicit_geometry_page","revision","generation","cursor","budget"),&DomainSnapshotProbe::implicit_geometry_page);
@@ -27,6 +28,7 @@ void DomainSnapshotProbe::_bind_methods(){
     ClassDB::bind_method(D_METHOD("water_section","revision","generation","height"),&DomainSnapshotProbe::water_section);
     ClassDB::bind_method(D_METHOD("water_contains","revision","generation","point"),&DomainSnapshotProbe::water_contains);
     ClassDB::bind_method(D_METHOD("water_covers","revision","generation","point"),&DomainSnapshotProbe::water_covers);
+    ClassDB::bind_method(D_METHOD("water_retains_wet_connection","old","old_head","new_head"),&DomainSnapshotProbe::water_retains_wet_connection);
     ClassDB::bind_method(D_METHOD("water_overlaps","other"),&DomainSnapshotProbe::water_overlaps);
     ClassDB::bind_method(D_METHOD("begin_surface","bytes","origin","size","revision","generation","seed","ceiling"),&DomainSnapshotProbe::begin_surface);
     ClassDB::bind_method(D_METHOD("step_surface","revision","generation","budget","time_us"),&DomainSnapshotProbe::step_surface);
@@ -97,6 +99,18 @@ Dictionary DomainSnapshotProbe::begin_implicit_cut(const PackedByteArray& bytes,
     }catch(const std::exception&){implicit_.reset();out["status"]="RESOURCE_LIMIT";}
     return out;
 }
+Dictionary DomainSnapshotProbe::begin_implicit_sections(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3 seed,int64_t ceiling,const PackedFloat64Array& sections){
+    auto out=implicit_observation(revision,generation);out["status"]="INVALID";
+    if(water_model_||session_||surface_||implicit_||revision<0||generation<=0||sections.is_empty()||sections.size()%7||sections.size()>112)return out;
+    try{
+        std::vector<Implicit::SectionCut> cuts;
+        for(int64_t i=0;i<sections.size();i+=7)cuts.push_back({sections[i],sections[i+1],sections[i+2],sections[i+3],sections[i+4],sections[i+5],sections[i+6]});
+        implicit_=std::make_unique<Implicit>(implicit_capture(bytes,origin,size,revision),uint64_t(generation),Implicit::Point{double(seed.x),double(seed.y),double(seed.z)},ceiling,Implicit::Limits{},std::nullopt,std::move(cuts));
+        implicit_revision_=revision;implicit_generation_=generation;implicit_partitioned_=true;
+        out["status"]=implicit_status(implicit_->state());
+    }catch(const std::exception&){implicit_.reset();out["status"]="RESOURCE_LIMIT";}
+    return out;
+}
 Dictionary DomainSnapshotProbe::step_implicit(int64_t revision,int64_t generation,int64_t budget,int64_t time_us){
     auto out=implicit_observation(revision,generation);
     if(!implicit_||revision!=implicit_revision_||generation!=implicit_generation_)return out;
@@ -112,6 +126,7 @@ Dictionary DomainSnapshotProbe::step_implicit(int64_t revision,int64_t generatio
         out["level_m"]=std::isfinite(implicit_->settled_level())?implicit_->settled_level():0.0;
         out["ceiling_ticks"]=implicit_->ceiling_ticks();
         out["cut_left"]=int64_t(m.cut_left);out["cut_right"]=int64_t(m.cut_right);
+        PackedFloat64Array areas;for(const auto area:implicit_->section_cut_areas())areas.push_back(area);out["section_cut_areas"]=areas;
         const auto edge=implicit_->boundary();
         if(edge)out["target"]=Vector3i(edge->target[0],edge->target[1],edge->target[2]);
     }catch(const std::exception&){out["status"]="RESOURCE_LIMIT";}
@@ -287,6 +302,11 @@ Ref<DomainSnapshotProbe> DomainSnapshotProbe::water_coalesce(const Ref<DomainSna
         result->implicit_revision_=implicit_revision_;result->implicit_generation_=implicit_generation_;
         return result;
     }catch(const std::exception&){return {};}
+}
+bool DomainSnapshotProbe::water_retains_wet_connection(const Ref<DomainSnapshotProbe>& old,double old_head,double new_head)const{
+    if(old.is_null()||!water_model_||!old->water_model_||!implicit_partitioned_||!old->implicit_partitioned_||implicit_generation_!=old->implicit_generation_||implicit_revision_<old->implicit_revision_)return false;
+    try{return water_model_->retains_wet_connection(*old->water_model_,old_head,new_head);}
+    catch(const std::exception&){return false;}
 }
 bool DomainSnapshotProbe::water_overlaps(const Ref<DomainSnapshotProbe>& other)const{
     // Unknown or different epoch is treated as overlap for stock admission.

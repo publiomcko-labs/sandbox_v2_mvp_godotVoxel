@@ -76,7 +76,7 @@ public:
             if(!piece)throw std::invalid_argument("missing settled piece");
             // Avoid retaining the search portals or cached integration data.
             ImplicitBasin::Piece copy;
-            copy.root=piece->root;copy.part=piece->part;copy.full=piece->full;
+            copy.root=piece->root;copy.part=piece->part;copy.full=piece->full;copy.section_cuts=piece->section_cuts;
             copy.sdf=piece->sdf;copy.solid_cut=piece->solid_cut;
             copy.min_y=piece->min_y;copy.max_y=piece->max_y;
             copy.activation=piece->activation;copy.full_volume=piece->full_volume;
@@ -130,7 +130,7 @@ public:
         for(const auto& p:pieces_){
             const Point local{world[0]-p.root[0],world[1]-p.root[1],world[2]-p.root[2]};
             if(local[0]<0||local[0]>1||local[1]<0||local[1]>1||local[2]<0||local[2]>1)continue;
-            if(p.full||(contains_tetra(local,p.part)&&p.sdf(local)>epsilon))return true;
+            if((p.full||(contains_tetra(local,p.part)&&p.sdf(local)>epsilon))&&std::all_of(p.section_cuts.begin(),p.section_cuts.end(),[&](const auto& cut){return cut.eval(world)>=0;}))return true;
         }
         return false;
     }
@@ -201,6 +201,31 @@ public:
         result.profile_.ml[junction]=stock;
         if(!std::is_sorted(result.profile_.ml.begin(),result.profile_.ml.end()))return {};
         return result;
+    }
+    // Conservative guard for a bounded control-volume reobservation after
+    // a mouth edit. Every formerly wet piece must have a surviving counterpart;
+    // don't silently pour a trapped old pocket into the source. A missing piece
+    // may be solid deposition or a split: leave that case pending.
+    bool retains_wet_connection(const WaterModel& old,double old_head,double new_head)const{
+        if(!std::isfinite(old_head)||!std::isfinite(new_head)||old_head>old.ceiling()+epsilon||new_head>ceiling()+epsilon)return false;
+        std::map<ImplicitBasin::Root,std::vector<const ImplicitBasin::Piece*>> by_root;
+        for(const auto& p:pieces_)by_root[p.root].push_back(&p);
+        for(const auto& prior:old.pieces_){
+            if(prior.activation>=old_head||prior.below(old_head)<=epsilon)continue;
+            const auto it=by_root.find(prior.root);if(it==by_root.end())return false;
+            bool found=false;
+            for(const auto* next:it->second){
+                if(!prior.full&&!next->full&&prior.part!=next->part)continue;
+                found=true;
+                if(next->activation<new_head-epsilon)continue;
+                // At a lowered common head, surviving old wet material
+                // below its new drainage saddle cannot be assigned elsewhere.
+                const double h=std::min(old_head,next->activation);
+                if(prior.below(h)>epsilon&&next->below(h)>epsilon)return false;
+            }
+            if(!found)return false;
+        }
+        return true;
     }
     bool overlaps(const WaterModel& other)const{
         // Same epoch/conforming tessellation: a common positive-volume

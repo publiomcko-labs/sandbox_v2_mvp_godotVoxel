@@ -8,6 +8,7 @@
 #include "clean_hydraulics/implicit_storage_revision.hpp"
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/packed_byte_array.hpp>
+#include <godot_cpp/variant/packed_float64_array.hpp>
 #include <godot_cpp/variant/vector3i.hpp>
 #include <godot_cpp/variant/vector2i.hpp>
 #include <godot_cpp/variant/vector3.hpp>
@@ -35,6 +36,7 @@ public:
     sandbox::clean_hydraulics::TickPoint spill_seed() const { return spill_seed_; }
     Dictionary begin_implicit(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3 seed,int64_t ceiling);
     Dictionary begin_implicit_cut(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3 seed,int64_t ceiling,Vector2i bank_z,int64_t minimum);
+    Dictionary begin_implicit_sections(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3 seed,int64_t ceiling,const PackedFloat64Array& sections);
     Dictionary step_implicit(int64_t revision,int64_t generation,int64_t budget,int64_t time_us);
     bool extend_implicit(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation);
     Dictionary implicit_geometry_page(int64_t revision,int64_t generation,int64_t cursor,int64_t budget)const;
@@ -51,6 +53,7 @@ public:
     bool water_contains(int64_t revision,int64_t generation,Vector3 point)const;
     bool water_covers(int64_t revision,int64_t generation,Vector3 point)const;
     Ref<DomainSnapshotProbe> water_coalesce(const Ref<DomainSnapshotProbe>& a,const Ref<DomainSnapshotProbe>& b,int64_t upper)const;
+    bool water_retains_wet_connection(const Ref<DomainSnapshotProbe>& old,double old_head,double new_head)const;
     bool water_overlaps(const Ref<DomainSnapshotProbe>& other)const;
     const sandbox::clean_hydraulics::implicit_view::WaterModel* water_model_read()const{return implicit_partitioned_ ? nullptr : water_model_.get();}
     int64_t water_revision()const{return implicit_revision_;}
