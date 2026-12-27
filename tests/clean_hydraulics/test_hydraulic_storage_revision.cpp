@@ -288,6 +288,54 @@ int main(){
         CHECK(actual&&expected&&!actual->empty()&&std::abs(area(*actual)-area(*expected))<1e-8);
     }
     CHECK(prior_head<double(initial_floor)/16);
+    // Deep narrow shaft: repeatedly extend a real local SDF capture,
+    // crossing both 512 and 1024 height samples without reducing resolution.
+    // Old initial producer intentionally keeps the discovery height limit;
+    // independent oracle integrates all settled pieces directly at every tick.
+    const auto shaft=[](int x,int y,int z,int depth){
+        return std::abs(x)<=1&&std::abs(z)<=1&&y>=-depth?64:-64;
+    };
+    Field shaft_initial({-3,-2,-3},{7,6,7},[&](int x,int y,int z){return shaft(x,y,z,0);});
+    B shaft_basin(shaft_initial.read(),3,{0,-0.25,0},16);CHECK(run(shaft_basin,0));
+    ImplicitStorageRevision shaft_edit(shaft_basin);
+    const std::int64_t shaft_stock=1000000;
+    auto shaft_prior=shaft_edit.profile();
+    std::int64_t shaft_added=0;
+    for(int edit_index=1;edit_index<=36;++edit_index){
+        const int depth=2*edit_index;
+        const auto rev=std::uint64_t(edit_index);
+        const Root dirty_min{-1,-depth,-1},dirty_max{1,-depth+1,1};
+        Field local({-3,-depth-2,-3},{7,7,7},[&](int x,int y,int z){return shaft(x,y,z,depth);});
+        const auto ask=shaft_edit.patch(local.read(rev),3,dirty_min,dirty_max,nullptr,shaft_stock,true);
+        if(std::string_view(ask.reason)!="LOWER_ENVELOPE_SLAB_REQUIRED")std::cerr<<"shaft "<<rev<<" request "<<ask.reason<<"\n";
+        CHECK(std::string_view(ask.reason)=="LOWER_ENVELOPE_SLAB_REQUIRED"&&shaft_edit.revision()==rev-1&&shaft_edit.profile().ml==shaft_prior.ml);
+        Field shaft_slab(ask.slab_origin,ask.slab_size,[&](int x,int y,int z){return shaft(x,y,z,depth);});
+        const auto slab_view=shaft_slab.read(rev);
+        const auto rr=shaft_edit.patch(local.read(rev),3,dirty_min,dirty_max,&slab_view,shaft_stock,true);
+        CHECK(std::string_view(rr.status)=="PATCHED"&&shaft_edit.revision()==rev&&rr.lower_added_m==2&&rr.anchor_changed&&rr.new_head<rr.old_head-1.99&&!shaft_edit.partition());
+        const auto& current=shaft_edit.profile();
+        CHECK(current.floor_ticks==shaft_prior.floor_ticks-32&&current.ml.size()==shaft_prior.ml.size()+32&&current.ceiling_ticks==16&&std::equal(shaft_prior.ml.begin(),shaft_prior.ml.end(),current.ml.begin()));
+        if(edit_index==1)shaft_added=rr.new_ml-rr.old_ml;
+        CHECK(rr.new_ml-rr.old_ml==shaft_added&&shaft_edit.section(rr.new_head)&&!shaft_edit.section(rr.new_head)->empty());
+        if(edit_index==16||edit_index==36){
+            Field full_field(shaft_edit.origin(),shaft_edit.size(),[&](int x,int y,int z){return shaft(x,y,z,depth);});
+            B shaft_oracle(full_field.read(rev),3,shaft_edit.anchor(),16);
+            CHECK(run(shaft_oracle,rev)&&current.ml.size()>512);
+            for(std::size_t j=0;j<current.ml.size();++j){
+                const auto tick=current.floor_ticks+std::int64_t(j);
+                long double vol=0;
+                for(const auto& id:shaft_oracle.settled()){
+                    const auto* piece=shaft_oracle.piece(id.first,id.second);
+                    CHECK(piece);
+                    if(piece->activation<double(tick)/16)vol+=piece->below_tick(tick);
+                }
+                CHECK(std::llround(vol*1000000.0L)==current.ml[j]);
+            }
+        }
+        shaft_prior=current;
+    }
+    CHECK(shaft_edit.profile().ml.size()>1024&&shaft_edit.profile().floor_ticks< -64*16);
+    std::cout<<"HYD STORAGE DEEP PROFILE CORE PASS revisions=36 samples="<<shaft_edit.profile().ml.size()<<" depth_m="<<double(shaft_edit.profile().ceiling_ticks-shaft_edit.profile().floor_ticks)/16<<" quantum_m=0.0625 exact_oracle=true stock_ml="<<shaft_stock<<" continued=true\n";
     // Two depressions both wet above a saddle; deepening one makes the
     // proposed common head fall below that saddle. Do not move water
     // trapped in the other depression into the deeper one.

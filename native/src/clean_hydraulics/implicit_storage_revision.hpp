@@ -83,22 +83,37 @@ class ImplicitStorageRevision {
             d[h]+=sign*(v-prior);prior=v;
         }
     }
-    static std::optional<B::Profile> curve(const Delta& d,std::int64_t floor,std::int64_t ceiling){
-        if(floor>=ceiling||ceiling-floor>=512)return {};
+    // The editable profile is sized by the *observed* envelope, not by
+    // the initial discovery's 512 height samples. Every row adds at most
+    // 16 curve samples; the existing capture sample budget bounds memory.
+    static std::optional<B::Profile> curve(const Delta& d,std::int64_t floor,std::int64_t ceiling,
+                                           const Root& origin,const Root& size,const char** reason=nullptr){
+        auto fail=[reason](const char* code)->std::optional<B::Profile>{if(reason)*reason=code;return {};};
+        std::size_t sample_count=1;
+        for(int a=0;a<3;++a){
+            if(size[a]<2||sample_count>implicit_root_limit/std::size_t(size[a]))return fail("PROFILE_ENVELOPE_BUDGET");
+            sample_count*=std::size_t(size[a]);
+        }
+        const auto min_tick=std::int64_t(origin[1])*16;
+        const auto max_tick=(std::int64_t(origin[1])+size[1]-1)*16;
+        if(floor>=ceiling||floor<min_tick||ceiling>max_tick)return fail("PROFILE_HEIGHT_OUTSIDE_ENVELOPE");
         B::Profile p;p.floor_ticks=floor;p.ceiling_ticks=ceiling;
+        p.ml.reserve(std::size_t(ceiling-floor+1));
         long double total=0;
-        for(const auto& [h,v]:d)if(h<=floor)total+=v;
-        if(std::abs(total)>1e-7L)return {};
+        auto it=d.begin();
+        for(;it!=d.end()&&it->first<=floor;++it)total+=it->second;
+        if(std::abs(total)>1e-7L)return fail("PROFILE_NONZERO_BELOW_FLOOR");
         // Sub-mL floating cancellation is not water; round once after sum.
+        // Walk sorted deltas just once, including constant-volume gaps.
         total=0;
         for(auto h=floor;h<=ceiling;++h){
-            if(h>floor){const auto it=d.find(h);if(it!=d.end())total+=it->second;}
-            if(!std::isfinite(total)||total< -1e-9L||total>static_cast<long double>(implicit_root_limit))return {};
+            if(it!=d.end()&&it->first==h){total+=it->second;++it;}
+            if(!std::isfinite(total)||total< -1e-9L||total>static_cast<long double>(implicit_root_limit))return fail("PROFILE_VOLUME_INVALID");
             const auto ml=std::llround(std::max(total,0.0L)*1000000);
-            if(!p.ml.empty()&&ml<p.ml.back())return {};
+            if(!p.ml.empty()&&ml<p.ml.back())return fail("PROFILE_NOT_MONOTONE");
             p.ml.push_back(ml);
         }
-        if(p.ml.back()<=0)return {};
+        if(p.ml.back()<=0)return fail("PROFILE_ZERO_VOLUME");
         return p;
     }
     Graph graph(const Sdf16Capture& capture,const Root& o,const Root& s,bool allow_blocked=false)const{
@@ -348,7 +363,7 @@ public:
             const auto* part=b.piece(id.first,id.second);if(!part)throw std::invalid_argument("missing settled piece");
             pieces_[id.first].push_back(*part);contribution(delta_,*part,ceiling_,1);++parts_;
         }
-        const auto c=curve(delta_,p->floor_ticks,ceiling_);
+        const auto c=curve(delta_,p->floor_ticks,ceiling_,origin_,size_);
         if(!c||c->ml!=p->ml)throw std::invalid_argument("retained capacity mismatch");
         profile_=*p;
     }
@@ -534,9 +549,10 @@ public:
         r.exterior_relabelled=relabel.size();
         const auto floor=stock_ml>=0?std::int64_t(std::floor(anchor_level*16)):
             after.seed?std::int64_t(std::floor(after.seed_level*16)):profile_.floor_ticks;
-        auto next=curve(next_delta,floor,ceiling_);
-        if(!next||parts_-r.removed+r.inserted==0){r.reason="UPDATED_CURVE_INVALID";return r;}
         r.new_floor_ticks=floor;
+        const char* curve_failure="PROFILE_EMPTY_ADMITTED_REGION";
+        auto next=curve(next_delta,floor,ceiling_,envelope_o,envelope_s,&curve_failure);
+        if(!next||parts_-r.removed+r.inserted==0){r.reason=curve_failure;return r;}
         std::optional<implicit_wet_partition::State> next_partition;
         if(stock_ml>=0){
             r.old_head=partition_?partition_->primary_level:level_for(profile_,stock_ml);r.new_head=level_for(*next,stock_ml);

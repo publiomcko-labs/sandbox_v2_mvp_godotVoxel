@@ -18,7 +18,7 @@ func profile(revision: int,area_m2: float) -> Dictionary:
     var samples:=PackedInt64Array()
     for t in range(33):
         samples.append(roundi(float(t)/16.0*area_m2*1000000.0))
-    return {"status":"OBSERVED_STORAGE","authorized":false,"certified":false,"revision":revision,"generation":3,"floor_ticks":0,"ceiling_ticks":32,"capacity_samples_ml":samples,"capacity_ml":samples[-1]}
+    return {"status":"OBSERVED_STORAGE","authorized":false,"certified":false,"revision":revision,"generation":3,"floor_ticks":0,"ceiling_ticks":32,"capacity_samples_ml":samples,"capacity_ml":samples[-1],"origin":Vector3i(0,-1,0),"size":Vector3i(3,5,3)}
 func section() -> Dictionary:
     return {"status":"OBSERVED_ADAPTIVE_SECTION","level_m":2.0,"left":PackedFloat64Array([1.0,1.5,2.5]),"right":PackedFloat64Array([1.0,1.5,2.5]),"step_m":0.5}
 func equilibrate(c: RefCounted,source: float,cut: Dictionary) -> bool:
@@ -265,6 +265,53 @@ func twin_sample(x: int,y: int,z: int,depth: int) -> int:
     var extra:=float(depth)*maxf(0.0,1.0-float(absi(x+2))/2.0)*maxf(0.0,1.0-float(absi(z))/3.0) if y>=-4 and y<=2 else 0.0
     return roundi(64.0*(float(y)-h+extra))
 
+func shaft_sample(x: int,y: int,z: int,depth: int) -> int:
+    return 64 if absi(x)<=1 and absi(z)<=1 and y>=-depth else -64
+
+func deep_profile_native() -> bool:
+    var src:=discover_field(Vector3i(-3,-2,-3),Vector3i(7,6,7),Vector3(0,-0.25,0),0,shaft_sample.bind(0))
+    if not check(is_instance_valid(src),"deep shaft producer"):
+        return false
+    var model: RefCounted=src.implicit_editable_model(0,3)
+    if not check(is_instance_valid(model),"deep shaft editable"):
+        return false
+    var c:=CONTROL.new()
+    var stock:=1000000
+    if not check(c.open(model.storage_profile(0,3),stock),"deep shaft stock"):
+        return false
+    var added:=0
+    for rev in range(1,37):
+        var depth:=2*rev
+        var a:=Vector3i(-3,-depth-2,-3)
+        var size:=Vector3i(7,7,7)
+        var lo:=Vector3i(-1,-depth,-1)
+        var hi:=Vector3i(1,-depth+1,1)
+        var edited:=field_bytes(a,size,shaft_sample.bind(depth))
+        var ask: Dictionary=model.storage_patch(edited,a,size,rev,3,lo,hi,stock,true)
+        if not check(ask.reason=="LOWER_ENVELOPE_SLAB_REQUIRED" and model.storage_profile(rev-1,3).capacity_samples_ml==c.profile.capacity_samples_ml,"deep valid pending"):
+            return false
+        var slab_o: Vector3i=ask.slab_origin
+        var slab_s: Vector3i=ask.slab_size
+        var slab:=field_bytes(slab_o,slab_s,shaft_sample.bind(depth))
+        var r: Dictionary=model.storage_patch_extended(edited,a,size,rev,3,lo,hi,slab,slab_o,slab_s,stock,true)
+        var updated: Dictionary=model.storage_profile(rev,3)
+        if not check(r.status=="PATCHED" and r.lower_added_m==2 and r.anchor_changed and not updated.get("partitioned_water",true),"deep valid commit"):
+            return false
+        var last_samples: PackedInt64Array=c.profile.capacity_samples_ml
+        var samples: PackedInt64Array=updated.capacity_samples_ml
+        if rev==1:
+            added=int(r.new_ml-r.old_ml)
+        var old_head:=c.level()
+        if not check(int(r.new_ml-r.old_ml)==added and samples.size()==last_samples.size()+32 and samples.slice(0,last_samples.size())==last_samples and c.rebind(updated) and c.level()<old_head-1.99 and c.stock_ml==stock and c.conserved(),"deep exact shifted profile"):
+            return false
+        var section_result: Dictionary=model.storage_section(rev,3,c.level())
+        if not check(section_result.status=="OBSERVED_STORAGE_SECTION" and section_result.vertices.size()>0,"deep surface"):
+            return false
+    if not check(c.profile.capacity_samples_ml.size()>1024 and c.profile.floor_ticks< -64*16,"deep former height cap crossed"):
+        return false
+    print("HYD STORAGE DEEP PROFILE NATIVE PASS revisions=36 samples=",c.profile.capacity_samples_ml.size()," depth_m=",float(c.profile.ceiling_ticks-c.profile.floor_ticks)/16.0," quantum_m=0.0625 stock_ml=",stock," continued=true conserved=true")
+    return true
+
 func anchor_native() -> bool:
     var o:=Vector3i(-8,-5,-8)
     var s:=Vector3i(17,10,17)
@@ -447,8 +494,38 @@ func _run() -> void:
     if not check(pc.rebind(later) and pc.level()==0.1 and pc.conserved(),"partition controller subsequent revision"):
         return
     print("HYD STORAGE PARTITION CONTROL FOCAL PASS bad_sum_rejected=true frozen_balance=true subsequent=true")
+    # Native-shaped tall curve, tested even with stock Godot (no DLL).
+    var long_curve:=profile(0,1.0)
+    long_curve.origin=Vector3i(0,-80,0)
+    long_curve.size=Vector3i(3,83,3)
+    long_curve.floor_ticks=-16*72
+    var deep_samples:=PackedInt64Array()
+    for i in range(int(long_curve.ceiling_ticks-long_curve.floor_ticks+1)):
+        deep_samples.append(62500*i)
+    long_curve.capacity_samples_ml=deep_samples
+    long_curve.capacity_ml=deep_samples[-1]
+    var deep_control:=CONTROL.new()
+    if not check(deep_control.open(long_curve,1000000) and deep_control.level()==-71.0 and deep_control.conserved(),"long controller exact quantum"):
+        return
+    var invalid_height:=long_curve.duplicate(true)
+    invalid_height.size=Vector3i(3,32,3)
+    var invalid_budget:=long_curve.duplicate(true)
+    invalid_budget.size=Vector3i(64,83,64)
+    if not check(not CONTROL.valid(invalid_height) and not CONTROL.valid(invalid_budget),"height and resource envelope guard"):
+        return
+    var deep_next:=long_curve.duplicate(true)
+    deep_next.revision=1
+    deep_next.floor_ticks-=32
+    var deeper_samples:=deep_samples.duplicate()
+    for i in range(1,33):
+        deeper_samples.append(deep_samples[-1]+62500*i)
+    deep_next.capacity_samples_ml=deeper_samples
+    deep_next.capacity_ml=deeper_samples[-1]
+    if not check(deep_control.rebind(deep_next) and deep_control.level()==-73.0 and deep_control.stock_ml==1000000 and deep_control.conserved(),"continued long controller"):
+        return
+    print("HYD STORAGE DEEP PROFILE CONTROL FOCAL PASS samples=",deeper_samples.size()," envelope_guard=true quantum_m=0.0625 conserved=true")
     if not expansion_focal() or not lower_driver_focal():
         return
-    if "--native" in OS.get_cmdline_user_args() and (not native_focal() or not reconcile_native() or not lower_native() or not anchor_native()):
+    if "--native" in OS.get_cmdline_user_args() and (not native_focal() or not reconcile_native() or not lower_native() or not anchor_native() or not deep_profile_native()):
         return
     quit(0)

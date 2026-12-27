@@ -3,6 +3,7 @@ extends RefCounted
 # connected geometry. No water is created/deleted by a geometry revision.
 const RATING:=preload("res://scripts/hydraulics/hydraulic_mouth_rating.gd")
 const LIMIT_ML:=1000000000000
+const ENVELOPE_SAMPLE_BUDGET:=262144 # same native implicit_root_limit
 var profile: Dictionary={}
 var stock_ml:=0
 var input_ml:=0
@@ -15,7 +16,19 @@ static func valid(p: Dictionary) -> bool:
     if p.get("status")!="OBSERVED_STORAGE" or p.get("authorized",true) or p.get("certified",true):
         return false
     var samples: PackedInt64Array=p.get("capacity_samples_ml",PackedInt64Array())
-    if samples.size()<2 or samples.size()>512 or p.get("ceiling_ticks",0)-p.get("floor_ticks",0)+1!=samples.size() or samples[0]!=0 or samples[-1]!=p.get("capacity_ml",-1) or samples[-1]<=0 or samples[-1]>LIMIT_ML:
+    # Match the native envelope/height contract, including newly observed
+    # lower slabs. No fixed 32 m height cap in the editable storage model.
+    var origin: Vector3i=p.get("origin",Vector3i.ZERO)
+    var size: Vector3i=p.get("size",Vector3i.ZERO)
+    if mini(size.x,mini(size.y,size.z))<2 or maxi(size.x,maxi(size.y,size.z))>ENVELOPE_SAMPLE_BUDGET:
+        return false
+    if int(size.x)*int(size.y)*int(size.z)>ENVELOPE_SAMPLE_BUDGET:
+        return false
+    var floor_tick:=int(p.get("floor_ticks",0))
+    var ceiling_tick:=int(p.get("ceiling_ticks",0))
+    if floor_tick<int(origin.y)*16 or ceiling_tick>(int(origin.y)+int(size.y)-1)*16:
+        return false
+    if samples.size()<2 or ceiling_tick-floor_tick+1!=samples.size() or samples[0]!=0 or samples[-1]!=p.get("capacity_ml",-1) or samples[-1]<=0 or samples[-1]>LIMIT_ML:
         return false
     for i in range(1,samples.size()):
         if samples[i]<samples[i-1]:
