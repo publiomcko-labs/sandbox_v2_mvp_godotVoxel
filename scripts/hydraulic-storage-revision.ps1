@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory=$true)][string]$GodotExe,
-    [string]$ReuseEvidence = ".\worlds\scout_certifications\hydraulic_local_mouth_20261226_203821_847",
+    [string]$ReuseEvidence = ".\worlds\scout_certifications\hydraulic_storage_revision_20261226_205810_316",
     [int]$Seed = 20261119
 )
 $ErrorActionPreference='Stop'
@@ -8,32 +8,30 @@ Set-Location (Join-Path $PSScriptRoot '..')
 $root=$PWD.Path
 $godot=(Resolve-Path -LiteralPath $GodotExe).Path
 $prior=(Resolve-Path -LiteralPath $ReuseEvidence).Path
-$base='8d8b8464312a6ee25e8fd0b3aa7d500cbce7a45d'
+$base='8c964aabc1c8a72061a64e7e8af469534e4727c1'
 if (@(git status --porcelain --untracked-files=no).Count -ne 0 -or $LASTEXITCODE -ne 0) { throw 'Tracked source is not clean' }
 $head=(git rev-parse HEAD).Trim()
-if ((Get-Content -LiteralPath "$prior/source.txt" -First 1).Trim() -ne $base) { throw 'Wrong local-mouth receipt source' }
+if ((Get-Content -LiteralPath "$prior/source.txt" -First 1).Trim() -ne $base) { throw 'Wrong prior storage receipt source' }
 git merge-base --is-ancestor $base HEAD
-if ($LASTEXITCODE -ne 0) { throw 'Local-mouth receipt not ancestral' }
+if ($LASTEXITCODE -ne 0) { throw 'Prior storage receipt not ancestral' }
 $allowed=@(
     'docs/CLEAN_HYDRAULICS_HANDOFF.md',
-    'native/src/clean_hydraulics/implicit_basin.hpp',
     'native/src/clean_hydraulics/implicit_storage_revision.hpp',
-    'native/src/domain_snapshot_probe.hpp',
     'native/src/domain_snapshot_probe.cpp',
     'tests/clean_hydraulics/test_hydraulic_storage_revision.cpp',
-    'godot/scripts/hydraulics/hydraulic_preview_pipeline.gd',
     'godot/scripts/hydraulics/hydraulic_storage_control.gd',
     'godot/scripts/hydraulics/hydraulic_scout_lab.gd',
     'godot/tests/test_hydraulic_storage_revision.gd',
     'scripts/hydraulic-storage-revision.ps1'
 )
 $diff=@(git diff --name-only $base HEAD)
-if ($LASTEXITCODE -ne 0 -or @($diff | Where-Object { $_ -notin $allowed }).Count -ne 0) { throw 'Unexpected changes since local-mouth receipt' }
+if ($LASTEXITCODE -ne 0 -or @($diff | Where-Object { $_ -notin $allowed }).Count -ne 0) { throw 'Unexpected changes since prior storage receipt' }
 foreach ($entry in @(
-    @{File='local.focal.log';Pattern='^HYD LOCAL CALIBRATION FOCAL PASS '},
-    @{File='verdict.txt';Pattern='^HYD LOCAL MOUTH REAL VISUAL PASS'},
-    @{File='runtime.log';Pattern='^HYD_LAB LOCAL_EDIT_SECTION PASS .*same_level=true same_anchor=true scout_relaunches=0'},
-    @{File='runtime.log';Pattern='^HYD_LAB LOCAL_SESSION PASS .*no_authority=true'},
+    @{File='core_verdict.txt';Pattern='^HYD STORAGE CORE PASS'},
+    @{File='native_verdict.txt';Pattern='^HYD STORAGE NATIVE INCREMENTAL BUILD PASS'},
+    @{File='storage.focal.log';Pattern='^HYD STORAGE NATIVE PASS .*exact_oracle=true conserved=true'},
+    @{File='storage.focal.log';Pattern='^HYD STORAGE BALANCE FOCAL PASS .*conserved=true'},
+    @{File='runtime.log';Pattern='^HYD_LAB STORAGE_SESSION INCONCLUSIVE .*conserved=true .*reason=CHANGED_HALO_OR_EDIT_BOUNDS'},
     @{File='runtime.log';Pattern='^V3_RUNTIME_CLEAN_CLOSE_PASS'}
 )) {
     if (-not (Select-String -LiteralPath (Join-Path $prior $entry.File) -Pattern $entry.Pattern -Quiet)) { throw "Missing prior marker $($entry.File)" }
@@ -56,7 +54,7 @@ Write-Host "EVIDENCE=$out"
 $head | Set-Content "$out/source.txt"
 $prior | Set-Content "$out/reuse_fixture.txt"
 Get-FileHash -LiteralPath $godot -Algorithm SHA256 | Out-File "$out/engine.txt"
-'HYD STORAGE PRIOR LOCAL MOUTH AND ENGINE REUSED PASS (no engine build)' | Tee-Object -FilePath "$out/reuse_verdict.txt"
+'HYD STORAGE PRIOR CORE NATIVE AND ENGINE REUSED PASS (no engine build)' | Tee-Object -FilePath "$out/reuse_verdict.txt"
 Push-Location $out
 try {
     $ErrorActionPreference='Continue'
@@ -65,7 +63,7 @@ try {
     & .\storage_revision.exe *> core.log
     $coreRun=$LASTEXITCODE
     Get-Content core.log
-    if ($coreRun -ne 0 -or -not (Select-String -LiteralPath core.log -Pattern '^HYD STORAGE REVISION CORE PASS .*exact_oracle=true surface=true topology_rejected=true stale=true disjoint=true' -Quiet)) { throw 'HYD STORAGE CORE FAIL' }
+    if ($coreRun -ne 0 -or -not (Select-String -LiteralPath core.log -Pattern '^HYD STORAGE CLIPPED BOUNDARY CORE PASS .*exact_oracle=true surface=true open_rejected=true' -Quiet) -or -not (Select-String -LiteralPath core.log -Pattern '^HYD STORAGE REVISION CORE PASS .*exact_oracle=true surface=true topology_rejected=true stale=true disjoint=true' -Quiet)) { throw 'HYD STORAGE CORE FAIL' }
 } finally {
     Pop-Location
     $ErrorActionPreference='Stop'
@@ -83,7 +81,7 @@ $focalErr="$out/storage.focal.stderr.log"
 $f=Start-Process -FilePath $godot -ArgumentList @('--headless','--path','godot','--script','res://tests/test_hydraulic_storage_revision.gd','--','--native') -WorkingDirectory $root -RedirectStandardOutput $focalLog -RedirectStandardError $focalErr -PassThru
 if (-not $f.WaitForExit(180000)) { $f.Kill(); $f.WaitForExit(); throw 'Storage focal timeout' }
 Get-Content -LiteralPath $focalLog
-if ($f.ExitCode -ne 0 -or -not (Select-String -LiteralPath $focalLog -Pattern '^HYD STORAGE BALANCE FOCAL PASS .*conserved=true' -Quiet) -or -not (Select-String -LiteralPath $focalLog -Pattern '^HYD STORAGE NATIVE PASS .*exact_oracle=true conserved=true' -Quiet) -or (Select-String -LiteralPath $focalErr -Pattern 'SCRIPT ERROR|Parse Error' -Quiet)) {
+if ($f.ExitCode -ne 0 -or -not (Select-String -LiteralPath $focalLog -Pattern '^HYD STORAGE VISUAL REFERENCE FOCAL PASS retained=true restored=true dry_guard=true' -Quiet) -or -not (Select-String -LiteralPath $focalLog -Pattern '^HYD STORAGE CLIPPED BOUNDARY NATIVE PASS .*exact_oracle=true' -Quiet) -or -not (Select-String -LiteralPath $focalLog -Pattern '^HYD STORAGE BALANCE FOCAL PASS .*conserved=true' -Quiet) -or -not (Select-String -LiteralPath $focalLog -Pattern '^HYD STORAGE NATIVE PASS .*exact_oracle=true conserved=true' -Quiet) -or (Select-String -LiteralPath $focalErr -Pattern 'SCRIPT ERROR|Parse Error' -Quiet)) {
     Get-Content -LiteralPath $focalErr -Tail 40
     throw 'Storage focal failed'
 }
@@ -123,7 +121,7 @@ try {
     while (-not $p.HasExited -and (Get-Date) -lt $deadline -and -not (Select-String -LiteralPath $log -Pattern '^HYD_LAB READY\s*$' -Quiet)) { Start-Sleep -Milliseconds 500 }
     if (-not $p.HasExited -and -not (Select-String -LiteralPath $log -Pattern '^HYD_LAB READY\s*$' -Quiet)) { $p.Kill(); $p.WaitForExit(); throw 'Adaptive mouth lab startup timeout' }
     if (-not $p.HasExited) {
-        Write-Host 'HYD STORAGE REAL: F9 em bacia natural; estoque inicial 85%. Aguarde boca medida. P injeta por 1-2s, P desliga; +/- 100 L/s. Mire no INTERIOR da bacia e LMB escava ou RMB eleva; longe da boca. Compare capacidade e nivel com estoque constante no instante da edicao. Topologia/halo inconclusivo suspende sem reiniciar Scout. Feche apos registrar mudanca.'
+        Write-Host 'HYD STORAGE REAL: F9 em bacia natural; estoque inicial 85%. Aguarde boca medida. P injeta por 1-2s, P desliga; +/- 100 L/s. Mire no INTERIOR da bacia e LMB escava ou RMB eleva; longe da boca. Compare capacidade e nivel com estoque constante no instante da edicao. Azul claro conserva a ultima referencia durante a revisao; azul escuro = superficie atual. Topologia/halo inconclusivo suspende sem reiniciar Scout. Feche apos registrar mudanca.'
         $p.WaitForExit()
     }
     $run=$p.ExitCode
@@ -139,21 +137,29 @@ $ok=$run -eq 0 -and (Select-String -LiteralPath $log -Pattern '^V3_RUNTIME_CLEAN
 $normal=(Select-String -LiteralPath $log -Pattern '^HYD_LAB WORLD_NORMAL PASS .*fixture=0' -Quiet) -and (-not (Select-String -LiteralPath $log -Pattern '^HYD_LAB WORLD_SYNTHETIC' -Quiet))
 $scenario=$null
 $ready=$false
-$patch=$false
+$patches=@{}
+$pending=@{}
+$restored=@{}
 $pass=$false
 if ($ok -and $normal) {
     foreach ($line in (Get-Content -LiteralPath $log)) {
-        if ($line -match '^HYD_LAB LAUNCH PASS scenario=(\d+) ') { $scenario=$Matches[1]; $ready=$false; $patch=$false; $pass=$false }
+        if ($line -match '^HYD_LAB LAUNCH PASS scenario=(\d+) ') { $scenario=$Matches[1]; $ready=$false; $patches=@{}; $pending=@{}; $restored=@{}; $pass=$false }
         elseif ($line -match '^HYD_LAB STORAGE_READY PASS scenario=(\d+) ') { if ($Matches[1] -eq $scenario) { $ready=$true } }
-        elseif ($line -match '^HYD_LAB STORAGE_PATCH PASS scenario=(\d+) revision=\d+ reason=LOCAL_EQUIVALENT_BOUNDARY roots=(\d+) reused=(\d+) old_capacity_ml=(\d+) capacity_ml=(\d+) stock_before_ml=(\d+) stock_after_ml=(\d+) .*conserved=true scout_relaunches=0') {
-            if ($ready -and $Matches[1] -eq $scenario -and [long]$Matches[2] -gt 0 -and [long]$Matches[3] -gt 0 -and $Matches[4] -ne $Matches[5] -and $Matches[6] -eq $Matches[7]) { $patch=$true }
+        elseif ($line -match '^HYD_LAB STORAGE_SURFACE_PENDING scenario=(\d+) revision=(\d+) reference_visible=true ') {
+            if ($ready -and $Matches[1] -eq $scenario) { $pending[$Matches[2]]=$true }
+        }
+        elseif ($line -match '^HYD_LAB STORAGE_SURFACE_RESTORED PASS scenario=(\d+) revision=(\d+) vertices=(\d+) ') {
+            if ($pending.ContainsKey($Matches[2]) -and $Matches[1] -eq $scenario -and [long]$Matches[3] -gt 0) { $restored[$Matches[2]]=$true }
+        }
+        elseif ($line -match '^HYD_LAB STORAGE_PATCH PASS scenario=(\d+) revision=(\d+) reason=LOCAL_EQUIVALENT_BOUNDARY roots=(\d+) reused=(\d+) old_capacity_ml=(\d+) capacity_ml=(\d+) stock_before_ml=(\d+) stock_after_ml=(\d+) .*conserved=true scout_relaunches=0') {
+            if ($ready -and $Matches[1] -eq $scenario -and $pending.ContainsKey($Matches[2]) -and [long]$Matches[3] -gt 0 -and [long]$Matches[4] -gt 0 -and $Matches[5] -ne $Matches[6] -and $Matches[7] -eq $Matches[8]) { $patches[$Matches[2]]=$true }
         }
         elseif ($line -match '^HYD_LAB STORAGE_SESSION PASS scenario=(\d+) changed=true initial_ml=(\d+) stock_ml=(\d+) input_ml=(\d+) export_ml=(\d+) excess_ml=0 conserved=true no_authority=true') {
-            if ($patch -and $Matches[1] -eq $scenario -and [long]$Matches[4] -gt [long]$Matches[2] -and ([long]$Matches[3]+[long]$Matches[5]) -eq [long]$Matches[4]) { $pass=$true }
+            if (@($patches.Keys | Where-Object { $restored.ContainsKey($_) }).Count -gt 0 -and $Matches[1] -eq $scenario -and [long]$Matches[4] -gt [long]$Matches[2] -and ([long]$Matches[3]+[long]$Matches[5]) -eq [long]$Matches[4]) { $pass=$true }
         }
     }
 }
-$verdict=if (-not $ok) { "HYD STORAGE RUNTIME FAIL exit=$run" } elseif ($pass) { 'HYD STORAGE REAL VISUAL PASS (bounded local capacity revision, finite conserved stock; selected free outlet only)' } else { 'HYD STORAGE REAL INCONCLUSIVE (inspect patch and storage markers)' }
+$verdict=if (-not $ok) { "HYD STORAGE RUNTIME FAIL exit=$run" } elseif ($pass) { 'HYD STORAGE REAL VISUAL PASS (bounded local capacity revision, retained/restored surface, finite conserved stock; selected free outlet only)' } else { 'HYD STORAGE REAL INCONCLUSIVE (inspect patch and storage markers)' }
 $verdict | Tee-Object -FilePath "$out/verdict.txt"
 'HYD GENERAL PHYSICAL NETWORK NOT QUALIFIED (local boundary-preserving edits only; expanded natural control volumes, topology and actual downstream coupling pending)' | Tee-Object -FilePath "$out/flow_verdict.txt"
 if (-not $ok) { Get-Content -LiteralPath $err -Tail 40; exit 1 }

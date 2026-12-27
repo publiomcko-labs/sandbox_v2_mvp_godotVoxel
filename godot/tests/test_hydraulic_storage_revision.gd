@@ -29,7 +29,7 @@ func equilibrate(c: RefCounted,source: float,cut: Dictionary) -> bool:
         if absf(float(q.free_lps)-source)<0.05:
             return true
     return false
-func data(o: Vector3i,s: Vector3i,dose: int) -> PackedByteArray:
+func data(o: Vector3i,s: Vector3i,dose: int,hi: Vector3i=HI) -> PackedByteArray:
     var bytes:=PackedByteArray()
     bytes.resize(s.x*s.y*s.z*2)
     var i:=0
@@ -37,14 +37,14 @@ func data(o: Vector3i,s: Vector3i,dose: int) -> PackedByteArray:
         for x in range(o.x,o.x+s.x):
             for y in range(o.y,o.y+s.y):
                 var raw:=roundi(64.0*(float(y)+2.0-float(x*x+z*z)/32.0))
-                if x>=LO.x and x<=HI.x and y>=LO.y and y<=HI.y and z>=LO.z and z<=HI.z:
+                if x>=LO.x and x<=hi.x and y>=LO.y and y<=hi.y and z>=LO.z and z<=hi.z:
                     raw+=dose
                 bytes.encode_s16(i,raw)
                 i+=2
     return bytes
-func discover(dose: int,revision: int) -> RefCounted:
+func discover(dose: int,revision: int,hi: Vector3i=HI) -> RefCounted:
     var b: RefCounted=ClassDB.instantiate("DomainSnapshotProbe")
-    var r: Dictionary=b.begin_implicit(data(ORIGIN,SIZE,dose),ORIGIN,SIZE,revision,3,SEED,24)
+    var r: Dictionary=b.begin_implicit(data(ORIGIN,SIZE,dose,hi),ORIGIN,SIZE,revision,3,SEED,24)
     for i in range(10000):
         if r.status!="PENDING":
             break
@@ -83,9 +83,41 @@ func native_focal() -> bool:
         return false
     if not check(p2.capacity_samples_ml==fresh2.implicit_profile(2,3).capacity_samples_ml and c.rebind(p2) and c.stock_ml==v and c.level()>initial_level and c.conserved(),"native deposition oracle and stock"):
         return false
+    # Fresh initial fixture for an edit whose upper bound exceeds the
+    # retained capture. Full native rediscovery is the test oracle only.
+    var clipped:=discover(0,0)
+    if not check(is_instance_valid(clipped),"clipped producer"):
+        return false
+    var cm: RefCounted=clipped.implicit_editable_model(0,3)
+    if not check(is_instance_valid(cm),"clipped model"):
+        return false
+    var clip_hi:=Vector3i(5,6,1)
+    var clip_size:=Vector3i(5,8,5)
+    var cp: Dictionary=cm.storage_patch(data(PATCH_ORIGIN,clip_size,32,clip_hi),PATCH_ORIGIN,clip_size,1,3,LO,clip_hi)
+    var fresh_clip:=discover(32,1,clip_hi)
+    if not check(cp.status=="PATCHED" and cp.retained_boundary_samples>0 and cp.reused>0 and is_instance_valid(fresh_clip),"clipped native patch"):
+        return false
+    var current: Dictionary=cm.storage_profile(1,3)
+    if not check(current.capacity_samples_ml==fresh_clip.implicit_profile(1,3).capacity_samples_ml and cm.storage_section(1,3,1.25).vertices.size()>0,"clipped profile and section"):
+        return false
+    print("HYD STORAGE CLIPPED BOUNDARY NATIVE PASS boundary=",cp.retained_boundary_samples," reused=",cp.reused," exact_oracle=true")
     print("HYD STORAGE NATIVE PASS base_ml=",old.capacity_ml," carved_ml=",p.capacity_ml," deposited_ml=",p2.capacity_ml," stock_ml=",v," initial_level=",initial_level," final_level=",c.level()," dirty_roots=",r.roots," reused=",r.reused," exact_oracle=true conserved=true")
     return true
 func _run() -> void:
+    # Test actual MeshInstance3D state, not a simulated HUD boolean.
+    var surface:=MeshInstance3D.new()
+    surface.mesh=PlaneMesh.new()
+    surface.material_override=StandardMaterial3D.new()
+    var original:=surface.mesh
+    var material:=surface.material_override as StandardMaterial3D
+    var ref_ok:=CONTROL.surface_reference(surface,true) and surface.visible and surface.mesh==original and material.albedo_color==CONTROL.REFERENCE_COLOR and not material.no_depth_test
+    var restored:=CONTROL.surface_reference(surface,false) and surface.mesh==original and material.albedo_color==CONTROL.CURRENT_COLOR
+    surface.visible=false
+    var dry_ok:=not CONTROL.surface_reference(surface,true) and not surface.visible
+    surface.free()
+    if not check(ref_ok and restored and dry_ok,"reference retained/restored/dry guard"):
+        return
+    print("HYD STORAGE VISUAL REFERENCE FOCAL PASS retained=true restored=true dry_guard=true")
     var c:=CONTROL.new()
     if not check(c.open(profile(0,10.0),9000000),"open"):
         return

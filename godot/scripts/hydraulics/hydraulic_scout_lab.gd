@@ -108,6 +108,7 @@ var _storage_mode:=false
 var _storage_control: RefCounted
 var _storage_section: Dictionary={}
 var _storage_fault: String=""
+var _storage_visual_pending:=false
 var _storage_source:=false
 var _storage_qin:=1000.0
 var _storage_next:=0
@@ -576,6 +577,7 @@ func _clear_visuals() -> void:
     _storage_control=null
     _storage_section={}
     _storage_fault=""
+    _storage_visual_pending=false
     _storage_source=false
     _storage_qin=1000.0
     _storage_next=0
@@ -1521,6 +1523,13 @@ func _local_request() -> void:
 func _storage_measure_level() -> float:
     return float(_storage_control.profile.ceiling_ticks)/16.0 if _storage_mode and is_instance_valid(_storage_control) else _local_level
 
+func _storage_mark_pending() -> void:
+    var retained:=STORAGE_CONTROL.surface_reference(_local_water,true)
+    _local_water_kind="ULTIMA SUPERFICIE VALIDADA (referencia)"
+    if not _storage_visual_pending:
+        print("HYD_LAB STORAGE_SURFACE_PENDING scenario=",_scenario," revision=",runtime.geometry_query.revision," reference_visible=",retained," stock_ml=",_storage_control.stock_ml if is_instance_valid(_storage_control) else 0)
+    _storage_visual_pending=true
+
 func _local_draw_water() -> void:
     if _local_reference.is_empty():
         return
@@ -1538,13 +1547,21 @@ func _local_draw_water() -> void:
         _local_water_kind="SECAO NATIVA ATUALIZADA"
         if is_instance_valid(_storage_control) and _storage_fault.is_empty():
             var current: Dictionary=_implicit_current_model.storage_section(runtime.geometry_query.revision,runtime.geo7_observation_generation(),_local_level)
-            if current.get("status")=="OBSERVED_STORAGE_SECTION":
+            if current.get("status")=="OBSERVED_STORAGE_SECTION" and current.get("revision")==runtime.geometry_query.revision and current.get("generation")==runtime.geo7_observation_generation():
                 vertices=current.vertices
+            else:
+                _storage_mark_pending()
+                return
+        else:
+            _storage_mark_pending()
+            return
     else:
         vertices=LOCAL_MOUTH.flat_preview(vertices,_local_level)
     if vertices.is_empty():
         if is_instance_valid(_local_water):
             _local_water.visible=false
+        if _storage_mode:
+            _storage_visual_pending=false
         return
     var arrays: Array=[]
     arrays.resize(Mesh.ARRAY_MAX)
@@ -1560,6 +1577,11 @@ func _local_draw_water() -> void:
         runtime.terrain.add_child(_local_water)
     _local_water.mesh=mesh
     _local_water.visible=true
+    if _storage_mode:
+        STORAGE_CONTROL.surface_reference(_local_water,false)
+        if _storage_visual_pending:
+            print("HYD_LAB STORAGE_SURFACE_RESTORED PASS scenario=",_scenario," revision=",runtime.geometry_query.revision," vertices=",vertices.size()," level_m=",_local_level)
+        _storage_visual_pending=false
 
 func _local_on_edit(bounds: AABB,revision: int,command: int) -> void:
     if not is_instance_valid(_adaptive_job) or _local_reference.is_empty():
@@ -1572,8 +1594,7 @@ func _local_on_edit(bounds: AABB,revision: int,command: int) -> void:
         _storage_section={}
         _storage_next=0
         _storage_patch_started=Time.get_ticks_msec()
-        if is_instance_valid(_local_water):
-            _local_water.visible=false
+        _storage_mark_pending()
     if _local_bounds.grow(1.0).intersects(bounds.grow(1.0)):
         _local_changed_reference=true
     _local_last_tick=0
@@ -1591,14 +1612,14 @@ func _local_frame(now: int) -> void:
     var generation: int=runtime.geo7_observation_generation()
     if generation<=0:
         _local_last_tick=0
-        if _storage_mode and is_instance_valid(_local_water):
-            _local_water.visible=false
+        if _storage_mode:
+            _storage_mark_pending()
         _adaptive_clear_mesh()
         _local_anchor_visual("PENDENTE")
         _mode="IMPLICIT_ADAPTIVE_SCAN"
         if _local_water_kind=="SECAO NATIVA":
             _local_draw_water()
-        _show("Boca %d/%d | streaming pendente; descarga suspensa, bacia mantida."%[_adaptive_index+1,_adaptive_mouths.size()])
+        _show(("Boca %d/%d | streaming pendente; descarga suspensa, bacia mantida."%[_adaptive_index+1,_adaptive_mouths.size()])+("\nAzul claro = ultima superficie validada, referencia." if _storage_mode else ""))
         return
     if _storage_mode and not _storage_update(now,revision,generation):
         return
@@ -1704,10 +1725,11 @@ func _storage_update(now: int,revision: int,generation: int) -> bool:
             var stock: int=_storage_control.stock_ml
             var receipt: Dictionary=STORAGE_CONTROL.patch_model(_implicit_current_model,runtime.geometry_query,_storage_control.profile,_local_events[0],generation)
             if receipt.status=="PENDING" and now-_storage_patch_started<5000:
-                _show("Capturando somente a regiao editada; estoque mantido %.1f L."%(float(stock)/1000.0))
+                _show("Capturando somente a regiao editada; estoque mantido %.1f L.\nAzul claro = ultima superficie validada, referencia."%(float(stock)/1000.0))
                 return false
             if receipt.status!="PATCHED":
                 _storage_fault=str(receipt.get("reason",receipt.status))
+                print("HYD_LAB STORAGE_PATCH_INCONCLUSIVE scenario=",_scenario," revision=",revision," bounds=",_local_events[0].bounds," receipt=",receipt)
             else:
                 var updated: Dictionary=_implicit_current_model.storage_profile(revision,generation)
                 if not _storage_control.rebind(updated) or not _storage_control.conserved() or _storage_control.stock_ml!=stock:
@@ -1720,16 +1742,20 @@ func _storage_update(now: int,revision: int,generation: int) -> bool:
                         _storage_edited_bounds.append(_local_events[0].bounds)
                     _storage_section={}
                     _storage_next=0
-                    print("HYD_LAB STORAGE_PATCH PASS scenario=",_scenario," revision=",revision," reason=",receipt.reason," roots=",receipt.roots," reused=",receipt.reused," old_capacity_ml=",receipt.old_ml," capacity_ml=",receipt.new_ml," stock_before_ml=",stock," stock_after_ml=",_storage_control.stock_ml," old_level_m=",old_level," level_m=",_local_level," excess_ml=",_storage_control.excess_ml()," conserved=true scout_relaunches=0")
+                    print("HYD_LAB STORAGE_PATCH PASS scenario=",_scenario," revision=",revision," reason=",receipt.reason," roots=",receipt.roots," reused=",receipt.reused," old_capacity_ml=",receipt.old_ml," capacity_ml=",receipt.new_ml," stock_before_ml=",stock," stock_after_ml=",_storage_control.stock_ml," old_level_m=",old_level," level_m=",_local_level," excess_ml=",_storage_control.excess_ml()," conserved=true scout_relaunches=0 changed_samples=",receipt.get("changed_samples",0)," retained_boundary_samples=",receipt.get("retained_boundary_samples",0))
     if not _storage_fault.is_empty():
         _storage_source=false
         _storage_section={}
-        if is_instance_valid(_local_water):
-            _local_water.visible=false
+        _storage_mark_pending()
         _adaptive_clear_mesh()
         _local_anchor_visual("PENDENTE")
         _mode="IMPLICIT_ADAPTIVE_UNAVAILABLE"
-        _show("Geometria pendente: "+_storage_fault+"\nEstoque contabilizado %.1f L; sem nova descarga ou Scout."%(float(_storage_control.stock_ml)/1000.0))
+        _show("Geometria pendente: "+_storage_fault+"\nEstoque contabilizado %.1f L; sem nova descarga ou Scout.\nAzul claro = ultima superficie validada, referencia."%(float(_storage_control.stock_ml)/1000.0))
+        return false
+    if _storage_visual_pending:
+        _local_draw_water()
+    if _storage_visual_pending:
+        _show("Superficie atual indisponivel; estoque mantido.\nAzul claro = ultima superficie validada, referencia.")
         return false
     return true
 
@@ -2984,7 +3010,7 @@ func _report() -> void:
 func _session_summary() -> void:
     if _storage_mode:
         if is_instance_valid(_storage_control):
-            print("HYD_LAB STORAGE_SESSION ","PASS" if _storage_changed and _storage_control.conserved() and _storage_fault.is_empty() and _local_events.is_empty() and _storage_control.input_ml>_storage_initial and _storage_control.excess_ml()==0 and _no_authority() else "INCONCLUSIVE"," scenario=",_scenario," changed=",_storage_changed," initial_ml=",_storage_initial," stock_ml=",_storage_control.stock_ml," input_ml=",_storage_control.input_ml," export_ml=",_storage_control.export_ml," excess_ml=",_storage_control.excess_ml()," conserved=",_storage_control.conserved()," no_authority=",_no_authority()," reason=",_storage_fault)
+            print("HYD_LAB STORAGE_SESSION ","PASS" if _storage_changed and _storage_control.conserved() and _storage_fault.is_empty() and not _storage_visual_pending and _local_events.is_empty() and _storage_control.input_ml>_storage_initial and _storage_control.excess_ml()==0 and _no_authority() else "INCONCLUSIVE"," scenario=",_scenario," changed=",_storage_changed," initial_ml=",_storage_initial," stock_ml=",_storage_control.stock_ml," input_ml=",_storage_control.input_ml," export_ml=",_storage_control.export_ml," excess_ml=",_storage_control.excess_ml()," conserved=",_storage_control.conserved()," no_authority=",_no_authority()," reason=",_storage_fault)
     elif _local_mode:
         print("HYD_LAB LOCAL_SESSION ", "PASS" if _local_receipt and _local_rate_step and _local_export_ml>0 and _no_authority() else "INCONCLUSIVE"," scenario=",_scenario," edited=",_local_receipt," level_response=",_local_rate_step," export_ml=",_local_export_ml," supplied_ml=",_local_export_ml," no_authority=",_no_authority())
     elif _adaptive_mode:

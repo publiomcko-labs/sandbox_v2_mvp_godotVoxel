@@ -164,6 +164,12 @@ public:
         const char* reason="UNKNOWN";
         std::size_t roots=0,terminals=0,removed=0,inserted=0,reused=0;
         std::int64_t old_ml=0,new_ml=0;
+        std::size_t changed_samples=0,retained_boundary_samples=0;
+        bool sample_known=false;
+        Root sample{};
+        int raw_before=0,raw_after=0;
+        int axis=-1;
+        Root capture_origin{},capture_size{};
     };
     explicit ImplicitStorageRevision(const B& b):seed_(b.seed_position()),generation_(b.generation()),ceiling_(b.ceiling_ticks()){
         const auto f=b.retained_capture();const auto p=b.profile();
@@ -200,6 +206,7 @@ public:
         Receipt r;r.old_ml=r.new_ml=profile_.ml.back();
         if(gen!=generation_||f.revision!=revision_+1){r.reason="EPOCH_GAP";return r;}
         if(!f.available){r.reason="UNKNOWN_CAPTURE";return r;}
+        r.capture_origin=f.origin;r.capture_size=f.size;
         std::size_t count=1,roots=1;
         for(int a=0;a<3;++a){
             if(f.size[a]<3||f.size[a]>64||f.origin[a]<origin_[a]||std::int64_t(f.origin[a])+f.size[a]>std::int64_t(origin_[a])+size_[a]||
@@ -209,19 +216,48 @@ public:
             count*=std::size_t(f.size[a]);roots*=std::size_t(f.size[a]-1);
         }
         if(roots>max_patch_roots||f.bytes.size()!=2*count){r.reason="PATCH_BUDGET";return r;}
-        // Changed samples must be strictly inside the halo and actual edit
-        // bounds. A seam mismatch is never converted into an artificial wall.
-        std::size_t changed=0;
+        // The patch's internal halo must remain byte-identical. A face
+        // clipped to the original observed envelope is different: it has
+        // no retained neighbour to reuse. Allow changed samples there
+        // only within the committed edit bounds, and only after proving
+        // that the affected exterior face has no portal below the cap.
+        // In particular, an above-cap top face is not an artificial wall.
+        std::array<bool,6> touched{};
         for(int z=f.origin[2];z<f.origin[2]+f.size[2];++z)for(int x=f.origin[0];x<f.origin[0]+f.size[0];++x)for(int y=f.origin[1];y<f.origin[1]+f.size[1];++y){
             const Root k{x,y,z};const auto i=offset(k,f.origin,f.size),j=offset(k,origin_,size_);
             if(f.bytes[i]==bytes_[j]&&f.bytes[i+1]==bytes_[j+1])continue;
-            for(int a=0;a<3;++a)if(k[a]<dirty_lo[a]||k[a]>dirty_hi[a]||k[a]==f.origin[a]||k[a]==f.origin[a]+f.size[a]-1){r.reason="CHANGED_HALO_OR_EDIT_BOUNDS";return r;}
-            ++changed;
+            ++r.changed_samples;
+            auto witness=[&](int axis){
+                r.sample_known=true;r.sample=k;r.axis=axis;
+                auto raw=[](std::uint8_t l,std::uint8_t h){const int v=int(l)+256*int(h);return v>=32768?v-65536:v;};
+                r.raw_before=raw(bytes_[j],bytes_[j+1]);r.raw_after=raw(f.bytes[i],f.bytes[i+1]);
+            };
+            bool outer=false;
+            for(int a=0;a<3;++a){
+                if(k[a]==f.origin[a]){
+                    if(k[a]!=origin_[a]){witness(a);r.reason="INTERNAL_HALO_CHANGED";return r;}
+                    touched[2*a]=true;outer=true;
+                }
+                if(k[a]==f.origin[a]+f.size[a]-1){
+                    if(k[a]!=origin_[a]+size_[a]-1){witness(a);r.reason="INTERNAL_HALO_CHANGED";return r;}
+                    touched[2*a+1]=true;outer=true;
+                }
+            }
+            for(int a=0;a<3;++a)if(k[a]<dirty_lo[a]||k[a]>dirty_hi[a]){
+                witness(a);r.reason="OUTSIDE_DECLARED_EDIT_BOUNDS";return r;
+            }
+            if(outer){++r.retained_boundary_samples;witness(-1);}
         }
-        if(!changed){revision_=f.revision;r.status="PATCHED";r.reason="SAMPLES_UNCHANGED";r.reused=parts_;return r;}
+        if(!r.changed_samples){revision_=f.revision;r.status="PATCHED";r.reason="SAMPLES_UNCHANGED";r.reused=parts_;return r;}
         const auto before=graph(field(),f.origin,f.size),after=graph(f,f.origin,f.size);
         r.roots=roots;r.terminals=before.terminals.size();
         if(!before.valid||!after.valid){r.reason="LOCAL_GRAPH_UNAVAILABLE";return r;}
+        for(const auto* g:{&before,&after})for(const auto& t:g->terminals)for(int a=0;a<3;++a){
+            if((touched[2*a]&&t.outside[a]<origin_[a])||
+               (touched[2*a+1]&&t.outside[a]>=origin_[a]+size_[a]-1)){
+                r.reason="RETAINED_BOUNDARY_OPEN_BELOW_CAP";r.axis=a;return r;
+            }
+        }
         if(!equivalent(before,after)){r.reason="TOPOLOGY_RECONCILE";return r;}
         const auto od=local_activation(before),nd=local_activation(after);
         Delta next_delta=delta_;

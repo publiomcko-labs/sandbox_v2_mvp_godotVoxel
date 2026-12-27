@@ -140,3 +140,20 @@ static func patch_model(model: RefCounted,geo: RefCounted,previous: Dictionary,e
     if not f.get("available",false) or f.get("revision")!=event.revision or f.get("generation")!=generation or f.get("origin")!=a or f.get("size")!=size:
         return {"status":"PENDING","reason":"PATCH_CAPTURE_UNAVAILABLE"}
     return model.storage_patch(f.bytes,a,size,event.revision,generation,lo,hi)
+
+
+# Presentation only. An unqualified revision must not replace the last
+# validated surface by a fictitious current surface or erase its reference.
+const CURRENT_COLOR:=Color(0.015,0.21,0.74,1.0)
+const REFERENCE_COLOR:=Color(0.10,0.70,0.88,1.0)
+static func surface_reference(node: MeshInstance3D,pending: bool) -> bool:
+    if not is_instance_valid(node) or node.mesh==null:
+        return false
+    var mat:=node.material_override as StandardMaterial3D
+    if mat==null:
+        return false
+    mat.albedo_color=REFERENCE_COLOR if pending else CURRENT_COLOR
+    mat.no_depth_test=false
+    # Preserve visibility of the last non-empty section. Do not show a
+    # formerly dry basin merely because its revision is pending.
+    return node.visible

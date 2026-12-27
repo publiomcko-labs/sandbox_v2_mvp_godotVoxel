@@ -185,7 +185,12 @@ namespace {
 Dictionary storage_receipt(Dictionary out,const sandbox::clean_hydraulics::ImplicitStorageRevision::Receipt& r){
     out["status"]=r.status;out["reason"]=r.reason;out["roots"]=int64_t(r.roots);out["terminals"]=int64_t(r.terminals);
     out["removed"]=int64_t(r.removed);out["inserted"]=int64_t(r.inserted);out["reused"]=int64_t(r.reused);
-    out["old_ml"]=r.old_ml;out["new_ml"]=r.new_ml;return out;
+    out["old_ml"]=r.old_ml;out["new_ml"]=r.new_ml;
+    out["changed_samples"]=int64_t(r.changed_samples);out["retained_boundary_samples"]=int64_t(r.retained_boundary_samples);
+    out["sample_known"]=r.sample_known;out["sample"]=Vector3i(r.sample[0],r.sample[1],r.sample[2]);out["axis"]=r.axis;
+    out["raw_before"]=r.raw_before;out["raw_after"]=r.raw_after;
+    out["capture_origin"]=Vector3i(r.capture_origin[0],r.capture_origin[1],r.capture_origin[2]);
+    out["capture_size"]=Vector3i(r.capture_size[0],r.capture_size[1],r.capture_size[2]);return out;
 }
 }
 Dictionary DomainSnapshotProbe::storage_patch(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3i dirty_lo,Vector3i dirty_hi){
