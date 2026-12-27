@@ -229,8 +229,8 @@ int main(){
         if(!run(oracle,rev)||oracle.profile()->floor_ticks!=lower.profile().floor_ticks||oracle.profile()->ml!=lower.profile().ml)return false;
         implicit_view::WaterModel model(oracle,*oracle.profile());
         for(double h:{-0.25,0.0,0.5,1.0}){
-            const auto a=lower.section(h),c=model.water(h);
-            if(!a||!c||std::abs(area(*a)-area(*c))>1e-8)return false;
+            const auto actual_section=lower.section(h),c=model.water(h);
+            if(!actual_section||!c||std::abs(area(*actual_section)-area(*c))>1e-8)return false;
         }
         return true;
     };
@@ -265,8 +265,8 @@ int main(){
     const B::Point aseed{0,-0.125,0};
     const auto abowl=[](int x,int y,int z,int depth){
         const double h=-0.25+double(x*x+z*z)/8;
-        const double lower=(y>=-4&&y<=2)?double(depth)*std::max(0.0,1.0-double(std::max(std::abs(x),std::abs(z)))/3):0;
-        return int(std::lround(64*(y-h+lower)));
+        const double deepening=(y>=-4&&y<=2)?double(depth)*std::max(0.0,1.0-double(std::max(std::abs(x),std::abs(z)))/3):0;
+        return int(std::lround(64*(y-h+deepening)));
     };
     Field af(ao,as,[&](int x,int y,int z){return abowl(x,y,z,0);});
     B ab(af.read(),3,aseed,24);CHECK(run(ab,0));
@@ -293,8 +293,8 @@ int main(){
     // trapped in the other depression into the deeper one.
     const auto twins=[](int x,int y,int z,int depth){
         const double h=-0.5+double(std::min((x+2)*(x+2),(x-2)*(x-2))+z*z)/4;
-        const double lower=(y>=-4&&y<=2)?double(depth)*std::max(0.0,1.0-double(std::abs(x+2))/2)*std::max(0.0,1.0-double(std::abs(z))/3):0;
-        return int(std::lround(64*(y-h+lower)));
+        const double deepening=(y>=-4&&y<=2)?double(depth)*std::max(0.0,1.0-double(std::abs(x+2))/2)*std::max(0.0,1.0-double(std::abs(z))/3):0;
+        return int(std::lround(64*(y-h+deepening)));
     };
     Field twin(ao,as,[&](int x,int y,int z){return twins(x,y,z,0);});
     B tb(twin.read(),3,{-2,-0.25,0},24);CHECK(run(tb,0));

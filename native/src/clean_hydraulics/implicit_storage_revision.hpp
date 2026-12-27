@@ -559,9 +559,9 @@ public:
             if(split||partition_){
                 namespace W=implicit_wet_partition;
                 std::vector<W::Input> input;
-                const auto count=partition_?partition_->pools.size():std::size_t(1);
-                std::vector<std::map<std::size_t,long double>> weights(count);
-                std::vector<long double> totals(count,0);
+                const auto pool_count=partition_?partition_->pools.size():std::size_t(1);
+                std::vector<std::map<std::size_t,long double>> weights(pool_count);
+                std::vector<long double> totals(pool_count,0);
                 auto weigh=[&](std::size_t i,const Piece& old,const Piece& p,double activation){
                     const auto h=prior_head(old,activation,r.old_head);
                     if(!std::isfinite(h))return;
@@ -584,7 +584,7 @@ public:
                 // Excavation does not seed unrelated dry depressions.
                 // Deposition displaces its stock proportionally to surviving
                 // wet overlap; no loss or fabricated extra input.
-                for(std::size_t pool=0;pool<count;++pool){
+                for(std::size_t pool=0;pool<pool_count;++pool){
                     const auto stock=partition_?partition_->pools[pool].stock_ml:stock_ml;
                     if(!stock)continue;
                     if(totals[pool]<=0){r.reason="WET_PARTITION_NO_SURVIVING_WITNESS";return r;}
