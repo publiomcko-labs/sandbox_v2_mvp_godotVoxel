@@ -675,6 +675,23 @@ inline void detect_rpl_absorb(Twin& tw) {
         return it->second = find(it->second);
     };
     bool any = false;
+    // Same cavity: a scout body and an RPL basin whose landing/anchor coincide are one vessel drawn twice
+    // ("two layers of water"). The RPL basin is absorbed into the scout body.
+    for (const auto& [sid, sp] : tw.scout_points) {
+        if (is_rpl(sid) || !tw.graph->has_basin(sid)) continue;
+        for (const std::string& rid : tw.basin_ids) {
+            if (!tw.graph->has_basin(rid)) continue;
+            const auto pit = tw.pits.find(rid);
+            if (pit == tw.pits.end()) continue;
+            const Vec3& ra = pit->second.anchor;
+            const double dx = ra.x - sp.x, dz = ra.z - sp.z;
+            if (dx * dx + dz * dz > 6.0 * 6.0 || std::abs(ra.y - sp.y) > 2.5) continue;
+            parent.emplace(sid, sid);
+            parent.emplace(rid, rid);
+            parent[find(sid)] = find(rid);
+            any = true;
+        }
+    }
     for (const auto& [lid, l] : tw.graph->links()) {
         if (l.sink || l.state != LinkState::Active) continue;
         const auto m = tw.graph->mouths().find(l.mouth);
