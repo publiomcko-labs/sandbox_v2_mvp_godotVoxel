@@ -277,6 +277,29 @@ inline std::optional<Certified> make_scout_basin(Twin& tw, Vec3 pit, const std::
             if (!ext.knots.empty()) ref_y += 0.5 * k;
         }
     }
+    if (ext.knots.empty() && ext.reason == "no_free_seed") {  // rest point in solid: nearest free cell within 4 m
+        const TerrainView tv = tw.terrain->view();
+        std::vector<Vec3> found;
+        for (const Vec3& q : landings) {
+            bool hit = false;
+            for (double r = 0.5; r <= 4.0 && !hit; r += 0.5)
+                for (int a = 0; a < 8 && !hit; ++a) {
+                    const double ang = a * 0.7853981633974483;
+                    const double px = q.x + r * std::cos(ang), pz = q.z + r * std::sin(ang);
+                    for (double y = q.y - 1.5; y <= q.y + 3.0; y += 0.5) {
+                        const auto sd = tv.sdf({px, y, pz});
+                        if (sd && *sd > 0.0) { found.push_back({px, y, pz}); hit = true; break; }
+                    }
+                }
+        }
+        if (!found.empty()) {
+            double ry = 1e30;
+            for (const Vec3& q : found) ry = std::min(ry, q.y + pp.cell_m);
+            ext = certify_basin(tw.terrain->view(), found, ry, pp);
+            ++tw.pit_runs;
+            if (!ext.knots.empty()) ref_y = ry;
+        }
+    }
     bool provisional = false;
     if ((ext.knots.size() < 2 || ext.layer_cells.empty()) && ext.reason != "max_rise" && ext.reason != "open_terrain") {
         // The scout rested somewhere the certifier cannot bound (huge or unloaded terrain). The water must not
@@ -313,6 +336,16 @@ inline std::optional<Certified> make_scout_basin(Twin& tw, Vec3 pit, const std::
         ext.origin_y = ext.floor_y;
         ext.knots = {{ext.floor_y, 0}, {ext.floor_y + 20.0, 4.0e6}};
         ext.cells = 0;
+        // The water must stay visible: a 3 m disc around the landing on every layer (the renderer clips it by the SDF).
+        {
+            std::vector<std::pair<double, double>> disc;
+            for (double dx = -3.0; dx <= 3.0; dx += pp.cell_m)
+                for (double dz = -3.0; dz <= 3.0; dz += pp.cell_m)
+                    if (dx * dx + dz * dz <= 9.0) disc.emplace_back(std::floor((pit.x + dx) / pp.cell_m) * pp.cell_m + 0.5 * pp.cell_m,
+                                                                   std::floor((pit.z + dz) / pp.cell_m) * pp.cell_m + 0.5 * pp.cell_m);
+            ext.layer_cells.assign(40, disc);
+            ext.layer_min = 0;
+        }
         }
     }
     if (!provisional && !ext.knots.empty() && !ext.layer_cells.empty()) {
