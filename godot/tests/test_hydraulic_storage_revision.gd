@@ -50,6 +50,131 @@ func discover(dose: int,revision: int,hi: Vector3i=HI) -> RefCounted:
             break
         r=b.step_implicit(revision,3,512,2000)
     return b if r.status=="READY" else null
+# Test the real incremental driver, including keeping the initial dirty
+# bounds and preserving the expansion across frames.
+class CaptureFixture extends RefCounted:
+    var reader: Callable
+    var reads:=0
+    func capture_field(o: Vector3i,s: Vector3i) -> Dictionary:
+        reads+=1
+        return {"available":true,"revision":1,"generation":3,"origin":o,"size":s,"bytes":reader.call(o,s)}
+
+class ExpandFixture extends RefCounted:
+    var calls:=0
+    var same_dirty:=true
+    func storage_patch(_bytes: PackedByteArray,_o: Vector3i,_s: Vector3i,_rev: int,_gen: int,lo: Vector3i,hi: Vector3i) -> Dictionary:
+        calls+=1
+        same_dirty=same_dirty and lo==Vector3i.ZERO and hi==Vector3i.ZERO
+        if calls==1:
+            return {"status":"INCONCLUSIVE","reason":"RECONCILE_EXPAND","frontier_known":true,"frontier":Vector3i(1,0,0)}
+        return {"status":"PATCHED","reason":"LOCAL_ROOTED_RECONCILE"}
+
+func expansion_focal() -> bool:
+    var geo:=CaptureFixture.new()
+    geo.reader=func(_o: Vector3i,_s: Vector3i): return PackedByteArray()
+    var model:=ExpandFixture.new()
+    var previous:={"revision":0,"generation":3,"origin":Vector3i(-8,-3,-3),"size":Vector3i(17,7,7)}
+    var event:={"revision":1,"bounds":AABB(Vector3.ZERO,Vector3.ZERO)}
+    var a:=CONTROL.patch_model(model,geo,previous,event,3)
+    if not check(a.status=="PENDING" and a.reason=="RECONCILE_EXPAND" and a.next_size.x==6 and geo.reads==1 and model.calls==1,"one expansion per frame"):
+        return false
+    var b:=CONTROL.patch_model(model,geo,previous,event,3)
+    if not check(b.status=="PATCHED" and b.expansions==1 and geo.reads==2 and model.same_dirty,"expansion retains exact dirty bounds"):
+        return false
+    print("HYD STORAGE EXPANSION DRIVER FOCAL PASS captures=",geo.reads," unchanged_dirty_bounds=true frame_bounded=true")
+    return true
+
+func field_bytes(o: Vector3i,s: Vector3i,sample: Callable) -> PackedByteArray:
+    var bytes:=PackedByteArray()
+    bytes.resize(s.x*s.y*s.z*2)
+    var i:=0
+    for z in range(o.z,o.z+s.z):
+        for x in range(o.x,o.x+s.x):
+            for y in range(o.y,o.y+s.y):
+                bytes.encode_s16(i,int(sample.call(x,y,z)))
+                i+=2
+    return bytes
+
+func discover_field(o: Vector3i,s: Vector3i,seed: Vector3,revision: int,sample: Callable) -> RefCounted:
+    var b: RefCounted=ClassDB.instantiate("DomainSnapshotProbe")
+    var r: Dictionary=b.begin_implicit(field_bytes(o,s,sample),o,s,revision,3,seed,16)
+    for i in range(10000):
+        if r.status!="PENDING":
+            break
+        r=b.step_implicit(revision,3,512,2000)
+    return b if r.status=="READY" else null
+
+func ring_sample(x: int,y: int,z: int,closed: bool) -> int:
+    if y!=0 or absi(x)>5:
+        return -64
+    if z==0:
+        return -64 if closed and x==0 else 64
+    return 16 if z==3 or (absi(x)==4 and z>0 and z<3) else -64
+
+func tunnel_sample(x: int,y: int,z: int,blocked: bool) -> int:
+    return 64 if absi(x)<=5 and y==0 and z==0 and (not blocked or x!=0) else -64
+
+func reconcile_native() -> bool:
+    var o:=Vector3i(-8,-3,-4)
+    var s:=Vector3i(17,7,11)
+    var seed:=Vector3(-4.0,-0.125,0.0)
+    var src:=discover_field(o,s,seed,0,ring_sample.bind(false))
+    if not check(is_instance_valid(src),"ring producer"):
+        return false
+    var model: RefCounted=src.implicit_editable_model(0,3)
+    if not check(is_instance_valid(model),"ring editable"):
+        return false
+    var c:=CONTROL.new()
+    var initial: Dictionary=model.storage_profile(0,3)
+    var stock:=roundi(float(initial.capacity_ml)*0.3)
+    if not check(c.open(initial,stock),"ring stock"):
+        return false
+    var rp:=Vector3i(-2,-2,-2)
+    var rs:=Vector3i(5,5,5)
+    var relabelled:=0
+    for rev in range(1,5):
+        var sample:=ring_sample.bind(rev%2==1)
+        var r: Dictionary=model.storage_patch(field_bytes(rp,rs,sample),rp,rs,rev,3,Vector3i.ZERO,Vector3i.ZERO)
+        var oracle:=discover_field(o,s,seed,rev,sample)
+        if not check(r.get("reason")=="LOCAL_ROOTED_RECONCILE" and r.exterior_checked>0 and r.reused>0 and is_instance_valid(oracle),"rooted reconcile"):
+            return false
+        var updated: Dictionary=model.storage_profile(rev,3)
+        if not check(updated.capacity_samples_ml==oracle.implicit_profile(rev,3).capacity_samples_ml and c.rebind(updated) and c.stock_ml==stock and c.conserved(),"exact curve and stock per revision"):
+            return false
+        if not check(model.storage_section(rev,3,c.level()).get("status")=="OBSERVED_STORAGE_SECTION","current render"):
+            return false
+        relabelled+=int(r.exterior_relabelled)
+    if not check(relabelled>0 and c.profile.capacity_samples_ml==initial.capacity_samples_ml,"four revisions and restored profile"):
+        return false
+    var to:=Vector3i(-8,-3,-3)
+    var ts:=Vector3i(17,7,7)
+    var tseed:=Vector3(-4.0,0.0,0.0)
+    var divided:=discover_field(to,ts,tseed,0,tunnel_sample.bind(true))
+    var joined:=discover_field(to,ts,tseed,1,tunnel_sample.bind(false))
+    if not check(is_instance_valid(divided) and is_instance_valid(joined),"frontier producers"):
+        return false
+    var dm: RefCounted=divided.implicit_editable_model(0,3)
+    if not check(is_instance_valid(dm),"frontier editable"):
+        return false
+    var prior: Dictionary=dm.storage_profile(0,3)
+    var event:={"bounds":AABB(Vector3.ZERO,Vector3.ZERO),"revision":1}
+    var geo:=CaptureFixture.new()
+    geo.reader=func(a: Vector3i,b: Vector3i): return field_bytes(a,b,tunnel_sample.bind(false))
+    var result: Dictionary={}
+    for attempt in range(5):
+        result=CONTROL.patch_model(dm,geo,prior,event,3)
+        if result.status!="PENDING":
+            break
+        if not check(dm.storage_profile(0,3).capacity_samples_ml==prior.capacity_samples_ml,"pending transaction is atomic"):
+            return false
+    if not check(result.status=="PATCHED" and result.expansions>0 and result.newly_connected>0 and dm.storage_profile(1,3).capacity_samples_ml==joined.implicit_profile(1,3).capacity_samples_ml,"real expanded native frontier exact oracle"):
+        return false
+    var split: Dictionary=dm.storage_patch(field_bytes(rp,rs,tunnel_sample.bind(true)),rp,rs,2,3,Vector3i.ZERO,Vector3i.ZERO)
+    if not check(split.get("reason")=="SPLIT_REQUIRES_STOCK_PARTITION" and dm.storage_profile(1,3).capacity_samples_ml==joined.implicit_profile(1,3).capacity_samples_ml,"split guard atomic"):
+        return false
+    print("HYD STORAGE RECONCILE NATIVE PASS revisions=4 exterior_relabelled=",relabelled," expansions=",result.expansions," new_connected=",result.newly_connected," exact_oracle=true conserved=true split_guard=true")
+    return true
+
 func native_focal() -> bool:
     var producer:=discover(0,0)
     if not check(is_instance_valid(producer),"native initial"):
@@ -140,6 +265,8 @@ func _run() -> void:
     if not check(CONTROL.rate(cut,2.1).status=="INCONCLUSIVE" and not c.rebind(profile(4,12.0)),"no extrapolation or revision gap"):
         return
     print("HYD STORAGE BALANCE FOCAL PASS head_100_m=",h1," head_300_m=",h2," after_edit_m=",h3," restored_m=",final_h," excess_ml=",c.excess_ml()," conserved=true")
-    if "--native" in OS.get_cmdline_user_args() and not native_focal():
+    if not expansion_focal():
+        return
+    if "--native" in OS.get_cmdline_user_args() and (not native_focal() or not reconcile_native()):
         return
     quit(0)

@@ -187,6 +187,9 @@ Dictionary storage_receipt(Dictionary out,const sandbox::clean_hydraulics::Impli
     out["removed"]=int64_t(r.removed);out["inserted"]=int64_t(r.inserted);out["reused"]=int64_t(r.reused);
     out["old_ml"]=r.old_ml;out["new_ml"]=r.new_ml;
     out["changed_samples"]=int64_t(r.changed_samples);out["retained_boundary_samples"]=int64_t(r.retained_boundary_samples);
+    out["exterior_checked"]=int64_t(r.exterior_checked);out["exterior_relabelled"]=int64_t(r.exterior_relabelled);
+    out["newly_connected"]=int64_t(r.newly_connected);out["frontier_known"]=r.frontier_known;
+    out["frontier"]=Vector3i(r.frontier[0],r.frontier[1],r.frontier[2]);
     out["sample_known"]=r.sample_known;out["sample"]=Vector3i(r.sample[0],r.sample[1],r.sample[2]);out["axis"]=r.axis;
     out["raw_before"]=r.raw_before;out["raw_after"]=r.raw_after;
     out["capture_origin"]=Vector3i(r.capture_origin[0],r.capture_origin[1],r.capture_origin[2]);

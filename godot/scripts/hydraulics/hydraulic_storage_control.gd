@@ -131,15 +131,50 @@ static func patch_model(model: RefCounted,geo: RefCounted,previous: Dictionary,e
     var last: Vector3i=origin+Vector3i(previous.size)-Vector3i.ONE
     if hi.x<origin.x or hi.y<origin.y or hi.z<origin.z or lo.x>last.x or lo.y>last.y or lo.z>last.z:
         return model.storage_disjoint(lo,hi,event.revision,generation)
-    var a: Vector3i=(lo-Vector3i.ONE).max(origin)
-    var b: Vector3i=(hi+Vector3i.ONE).min(last)
+    # Keep the original committed dirty bounds. An expansion only changes
+    # the observation halo, never authorizes additional changed samples.
+    var initial_a: Vector3i=(lo-Vector3i.ONE).max(origin)
+    var initial_b: Vector3i=(hi+Vector3i.ONE).min(last)
+    var a: Vector3i=event.get("patch_a",initial_a)
+    var b: Vector3i=event.get("patch_b",initial_b)
     var size:=b-a+Vector3i.ONE
-    if mini(size.x,mini(size.y,size.z))<3 or (size.x-1)*(size.y-1)*(size.z-1)>1024:
-        return {"status":"INCONCLUSIVE","reason":"PATCH_BUDGET_OR_ENVELOPE"}
+    var expansions:=int(event.get("patch_expansions",0))
+    var budget:=1024 if expansions==0 else 3072
+    if mini(size.x,mini(size.y,size.z))<3 or maxi(size.x,maxi(size.y,size.z))>64 or (size.x-1)*(size.y-1)*(size.z-1)>budget:
+        return {"status":"INCONCLUSIVE","reason":"PATCH_BUDGET_OR_ENVELOPE","expansions":expansions}
     var f: Dictionary=geo.capture_field(a,size)
     if not f.get("available",false) or f.get("revision")!=event.revision or f.get("generation")!=generation or f.get("origin")!=a or f.get("size")!=size:
-        return {"status":"PENDING","reason":"PATCH_CAPTURE_UNAVAILABLE"}
-    return model.storage_patch(f.bytes,a,size,event.revision,generation,lo,hi)
+        return {"status":"PENDING","reason":"PATCH_CAPTURE_UNAVAILABLE","expansions":expansions}
+    var receipt: Dictionary=model.storage_patch(f.bytes,a,size,event.revision,generation,lo,hi)
+    receipt["expansions"]=expansions
+    if receipt.get("reason")!="RECONCILE_EXPAND" or not receipt.get("frontier_known",false):
+        return receipt
+    var frontier: Vector3i=receipt.frontier
+    if expansions>=4 or frontier.x<origin.x or frontier.y<origin.y or frontier.z<origin.z or frontier.x>=last.x or frontier.y>=last.y or frontier.z>=last.z:
+        receipt["reason"]="RECONCILE_EXPANSION_LIMIT"
+        return receipt
+    # Expand toward the actual reached frontier, at most three metres on
+    # its axis, with one new capture per frame. No synthetic boundary wall.
+    var next_a:=a
+    var next_b:=b
+    for axis in range(3):
+        if frontier[axis]<a[axis]:
+            next_a[axis]=maxi(origin[axis],frontier[axis]-2)
+        elif frontier[axis]>=b[axis]:
+            next_b[axis]=mini(last[axis],frontier[axis]+3)
+    var next_size:=next_b-next_a+Vector3i.ONE
+    if (next_a==a and next_b==b) or maxi(next_size.x,maxi(next_size.y,next_size.z))>64 or (next_size.x-1)*(next_size.y-1)*(next_size.z-1)>3072:
+        receipt["reason"]="RECONCILE_EXPANSION_BUDGET"
+        return receipt
+    event["patch_a"]=next_a
+    event["patch_b"]=next_b
+    event["patch_expansions"]=expansions+1
+    receipt["status"]="PENDING"
+    receipt["expansions"]=expansions+1
+    receipt["next_origin"]=next_a
+    receipt["next_size"]=next_size
+    return receipt
+
 
 
 # Presentation only. An unqualified revision must not replace the last

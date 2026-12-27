@@ -65,7 +65,7 @@ int main(){
     ImplicitStorageRevision narrow(channel);
     Field plug({-2,-2,-2},{5,5,5},[&](int x,int y,int z){return x==0&&y==0&&z==0?-64:tunnel(x,y,z);});
     const auto refused=narrow.patch(plug.read(1),3,{0,0,0},{0,0,0});
-    CHECK(std::string_view(refused.reason)=="TOPOLOGY_RECONCILE"&&narrow.revision()==0&&narrow.profile().ml==channel.profile()->ml);
+    CHECK(std::string_view(refused.reason)=="SPLIT_REQUIRES_STOCK_PARTITION"&&narrow.revision()==0&&narrow.profile().ml==channel.profile()->ml);
     // A real brush's padded bounds can extend above the original cap
     // capture. Changed top-face samples do not create a hydraulic exit.
     ImplicitStorageRevision clipped(b);
@@ -89,6 +89,109 @@ int main(){
     const auto br=open_edge.patch(breach.read(1),3,{5,-1,-1},{9,1,1});
     std::cerr<<"breach: "<<br.reason<<" samples="<<br.retained_boundary_samples<<"\n";
     CHECK(std::string_view(br.reason)=="RETAINED_BOUNDARY_OPEN_BELOW_CAP"&&open_edge.revision()==0&&open_edge.profile().ml==channel.profile()->ml);
+    // A lower interior route is cut but an unchanged exterior detour
+    // keeps both sides connected. Local boundary equivalence fails; exact
+    // rooted reconciliation updates affected activation labels rather
+    // than rebuilding the rest of the reservoir.
+    const Root ro{-8,-3,-4},rs{17,7,11},rp{-2,-2,-2},rz{5,5,5};
+    const B::Point rseed{-4.0,-0.125,0.0};
+    const auto ring=[](int x,int y,int z){
+        if(y!=0||x<-5||x>5)return -64;
+        if(z==0)return 64;
+        if(z==3||(std::abs(x)==4&&z>0&&z<3))return 16;
+        return -64;
+    };
+    const auto ring_edit=[&](int x,int y,int z,bool closed){return closed&&x==0&&y==0&&z==0?-64:ring(x,y,z);};
+    Field rf(ro,rs,ring);B rb(rf.read(),3,rseed,16);CHECK(run(rb,0));
+    ImplicitStorageRevision reconcile(rb);
+    const auto exact_ring=[&](bool closed,std::uint64_t rev){
+        Field full(ro,rs,[&](int x,int y,int z){return ring_edit(x,y,z,closed);});B oracle(full.read(rev),3,rseed,16);
+        if(!run(oracle,rev)){std::cerr<<"oracle status "<<int(oracle.state())<<"\n";return false;}
+        if(oracle.profile()->floor_ticks!=reconcile.profile().floor_ticks||oracle.profile()->ml!=reconcile.profile().ml){
+            std::cerr<<"oracle curve floor "<<oracle.profile()->floor_ticks<<" "<<reconcile.profile().floor_ticks<<" last "<<oracle.profile()->ml.back()<<" "<<reconcile.profile().ml.back()<<"\n";
+            for(std::size_t i=0;i<std::min(oracle.profile()->ml.size(),reconcile.profile().ml.size());++i)if(oracle.profile()->ml[i]!=reconcile.profile().ml[i])std::cerr<<"tick "<<i<<" "<<oracle.profile()->ml[i]<<" "<<reconcile.profile().ml[i]<<"\n";
+            return false;
+        }
+        implicit_view::WaterModel model(oracle,*oracle.profile());
+        for(double h:{-0.25,0.0,0.25,0.75,1.0}){
+            const auto a=reconcile.section(h),c=model.water(h);
+            if(!a||!c||std::abs(area(*a)-area(*c))>1e-8){std::cerr<<"area at "<<h<<" "<<bool(a)<<" "<<bool(c)<<" "<<(a?area(*a):0)<<" "<<(c?area(*c):0)<<"\n";return false;}
+        }
+        return true;
+    };
+    std::size_t relabelled=0;
+    for(std::uint64_t rev=1;rev<=4;++rev){
+        Field local(rp,rz,[&](int x,int y,int z){return ring_edit(x,y,z,rev%2==1);});
+        const auto rr=reconcile.patch(local.read(rev),3,{0,0,0},{0,0,0});
+        std::cerr<<"ring "<<rev<<": "<<rr.reason<<" checked="<<rr.exterior_checked<<" relabelled="<<rr.exterior_relabelled<<" reused="<<rr.reused<<"\n";
+        CHECK(std::string_view(rr.reason)=="LOCAL_ROOTED_RECONCILE"&&rr.reused>0&&rr.exterior_checked>0&&exact_ring(rev%2==1,rev));
+        relabelled+=rr.exterior_relabelled;
+    }
+    CHECK(relabelled>0&&reconcile.profile().ml==rb.profile()->ml);
+    // Also cover the owner-like case where the original Scout seed is
+    // inside the second brush's analysis box. It stays anchored and must
+    // be the only source of the exact connectivity solve.
+    const B::Point inside_seed{0.0,-0.125,0.0};
+    B inside_basin(rf.read(),3,inside_seed,16);CHECK(run(inside_basin,0));
+    ImplicitStorageRevision inside_edit(inside_basin);
+    const auto offset_cut=[&](int x,int y,int z){return x==2&&y==0&&z==0?-64:ring(x,y,z);};
+    Field inner_patch({-1,-2,-2},{5,5,5},offset_cut),inner_full(ro,rs,offset_cut);
+    B inner_oracle(inner_full.read(1),3,inside_seed,16);
+    const auto ir=inside_edit.patch(inner_patch.read(1),3,{2,0,0},{2,0,0});
+    std::cerr<<"seed inside: "<<ir.reason<<" exterior="<<ir.exterior_checked<<"\n";
+    CHECK(std::string_view(ir.reason)=="LOCAL_ROOTED_RECONCILE"&&run(inner_oracle,1)&&inside_edit.profile().ml==inner_oracle.profile()->ml);
+    ImplicitStorageRevision seed_guard(inside_basin);
+    Field blocked_seed(rp,rz,[&](int x,int y,int z){return ring_edit(x,y,z,true);});
+    CHECK(std::string_view(seed_guard.patch(blocked_seed.read(1),3,{0,0,0},{0,0,0}).reason)=="SEED_BLOCKED_REQUIRES_RELOCATION"&&seed_guard.revision()==0);
+    // Newly connected previously dry space beyond the local frontier must
+    // request a bounded extension, not silently truncate the new volume.
+    const auto divided=[&](int x,int y,int z){return x==0&&y==0&&z==0?-64:tunnel(x,y,z);};
+    Field df({-8,-3,-3},{17,7,7},divided);B db(df.read(),3,{-4.0,0.0,0.0},16);CHECK(run(db,0));
+    ImplicitStorageRevision growing(db);
+    Field join(rp,rz,tunnel);
+    const auto need=growing.patch(join.read(1),3,{0,0,0},{0,0,0});
+    std::cerr<<"new frontier: "<<need.reason<<" known="<<need.frontier_known<<"\n";
+    CHECK(std::string_view(need.reason)=="RECONCILE_EXPAND"&&need.frontier_known&&growing.revision()==0);
+    Field expanded({-2,-2,-2},{10,5,5},tunnel);
+    const auto enlarged=growing.patch(expanded.read(1),3,{0,0,0},{0,0,0});
+    std::cerr<<"expanded: "<<enlarged.reason<<" newly_connected="<<enlarged.newly_connected<<"\n";
+    CHECK(std::string_view(enlarged.status)=="PATCHED"&&enlarged.newly_connected>0&&enlarged.reused>0&&growing.profile().ml==channel.profile()->ml);
+    // Reproduce the driver's point edit and directional one-round
+    // expansion schedule used by the native Godot focal.
+    ImplicitStorageRevision driven(db);
+    Root a{-1,-1,-1},last{1,1,1};
+    std::size_t expansions=0;
+    for(int retry=0;retry<5;++retry){
+        Root sz{};for(int axis=0;axis<3;++axis)sz[axis]=last[axis]-a[axis]+1;
+        Field capture(a,sz,tunnel);
+        const auto rr=driven.patch(capture.read(1),3,{0,0,0},{0,0,0});
+        if(std::string_view(rr.status)=="PATCHED")break;
+        CHECK(std::string_view(rr.reason)=="RECONCILE_EXPAND"&&rr.frontier_known&&driven.revision()==0);
+        const Root envelope_lo{-8,-3,-3},envelope_hi{8,3,3};
+        for(int axis=0;axis<3;++axis){
+            if(rr.frontier[axis]<a[axis])a[axis]=std::max(envelope_lo[axis],rr.frontier[axis]-2);
+            else if(rr.frontier[axis]>=last[axis])last[axis]=std::min(envelope_hi[axis],rr.frontier[axis]+3);
+        }
+        ++expansions;
+    }
+    CHECK(expansions>0&&expansions<=4&&driven.revision()==1&&driven.profile().ml==channel.profile()->ml);
+    // A split whose detached side lies entirely inside the local patch
+    // also must not be collapsed into the remaining stock account.
+    ImplicitStorageRevision local_split(channel);
+    Field local_plug({-2,-2,-2},{10,5,5},[&](int x,int y,int z){return x==0&&y==0&&z==0?-64:tunnel(x,y,z);});
+    const auto local_refused=local_split.patch(local_plug.read(1),3,{0,0,0},{0,0,0});
+    CHECK(std::string_view(local_refused.reason)=="SPLIT_REQUIRES_STOCK_PARTITION"&&local_split.revision()==0);
+    // An unchanged exterior face which becomes reachable after a new
+    // interior connection is a potential outlet, not implicit storage.
+    const auto outlet=[](int x,int y,int z){return x>=-5&&y==0&&z==0?64:-64;};
+    const auto blocked_outlet=[&](int x,int y,int z){return x==0&&y==0&&z==0?-64:outlet(x,y,z);};
+    Field out_initial({-8,-3,-3},{17,7,7},blocked_outlet);B out_basin(out_initial.read(),3,{-4.0,0.0,0.0},16);CHECK(run(out_basin,0));
+    ImplicitStorageRevision outlet_guard(out_basin);
+    Field out_patch({-2,-2,-2},{11,5,5},outlet);
+    const auto out_refused=outlet_guard.patch(out_patch.read(1),3,{0,0,0},{0,0,0});
+    std::cerr<<"outlet: "<<out_refused.reason<<"\n";
+    CHECK(std::string_view(out_refused.reason)=="NEW_OUTLET_OR_UNOBSERVED_ENVELOPE"&&out_refused.frontier_known&&outlet_guard.revision()==0);
+    std::cout<<"HYD STORAGE RECONCILE CORE PASS revisions=4 relabelled="<<relabelled<<" expanded_parts="<<enlarged.newly_connected<<" expansions="<<expansions<<" exact_oracle=true exterior_reused=true splits_guarded=true frontier_guarded=true outlet_guarded=true seed_guarded=true\n";
     std::cout<<"HYD STORAGE CLIPPED BOUNDARY CORE PASS changed="<<cr.changed_samples<<" boundary="<<cr.retained_boundary_samples<<" exact_oracle=true surface=true open_rejected=true\n";
     std::cout<<"HYD STORAGE REVISION CORE PASS base_ml="<<prior.ml.back()<<" excavated_ml="<<excavate.new_ml<<" deposited_ml="<<deposit.new_ml<<" dirty_roots="<<excavate.roots<<" reused_parts="<<excavate.reused<<" original_parts="<<old_parts<<" exact_oracle=true surface=true topology_rejected=true stale=true disjoint=true\n";
 }

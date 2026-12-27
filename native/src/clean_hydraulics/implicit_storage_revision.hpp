@@ -1,10 +1,12 @@
 #pragma once
 #include "implicit_basin_view.hpp"
 #include <set>
+#include <string_view>
 
 // Opt-in experimental retained storage. The patch is not a new basin
-// discovery: it proves equivalent boundary connectivity, then replaces only
-// the interior roots and their unrounded capacity contributions.
+// discovery: preserve the fast equivalent-boundary proof. Otherwise solve
+// the edited graph against retained exterior pieces, rooted in the actual
+// seed. Rebuild only local geometry and update affected scalar contributions.
 namespace sandbox::clean_hydraulics {
 class ImplicitStorageRevision {
     using B=ImplicitBasin;
@@ -15,7 +17,7 @@ class ImplicitStorageRevision {
     using Pieces=std::map<Root,std::vector<Piece>>;
     using Delta=std::map<std::int64_t,long double>;
     static constexpr double inf=std::numeric_limits<double>::infinity();
-    static constexpr std::size_t max_patch_roots=1024,max_terminals=512;
+    static constexpr std::size_t max_patch_roots=3072,max_terminals=1024,max_exterior_parts=32768;
     struct Edge {std::size_t target;double level;};
     struct Terminal {Face face;Root outside;std::size_t node;double level;};
     struct Graph {
@@ -24,7 +26,7 @@ class ImplicitStorageRevision {
         std::vector<Terminal> terminals;
         std::optional<std::size_t> seed;
         double seed_level=inf;
-        bool valid=false;
+        bool valid=false,seed_blocked=false;
         std::vector<double> distances(const std::vector<std::pair<std::size_t,double>>& sources,double cap)const{
             using Q=std::pair<double,std::size_t>;
             std::priority_queue<Q,std::vector<Q>,std::greater<Q>> q;
@@ -128,7 +130,7 @@ class ImplicitStorageRevision {
                 const auto& p=g.pieces[i];if(p.root!=sr||(!p.full&&(!contains_tetra(local,p.part)||p.sdf(local)<=0)))continue;
                 g.seed=g.edges.size();g.edges.emplace_back();g.seed_level=double(sr[1])+p.min_y;g.connect(i,*g.seed,g.seed_level);break;
             }
-            if(!g.seed||g.seed_level>=cap())return g;
+            if(!g.seed||g.seed_level>=cap()){g.seed_blocked=true;return g;}
         }
         g.valid=true;return g;
     }
@@ -158,6 +160,77 @@ class ImplicitStorageRevision {
         }
         return g.distances(sources,cap());
     }
+    // Exact fallback on the retained geometry, NOT a fresh SDF basin
+    // discovery. Only the local graph contains regenerated pieces. Outside
+    // we walk the existing admitted portals, with no external water seeds.
+    struct Exact {
+        const char* reason="EXTERIOR_GRAPH_INCONSISTENT";
+        std::vector<double> labels;
+        std::vector<std::pair<const Piece*,std::size_t>> exterior;
+        std::optional<Root> frontier;
+        bool valid=false;
+    };
+    Exact exact(Graph& g,const Root& o,const Root& s)const{
+        Exact out;
+        struct Port {const Piece* piece;const B::Portal* portal;std::size_t node;};
+        std::map<Face,std::vector<Port>> ports;
+        std::map<Face,const Terminal*> terminals;
+        std::set<Face> matched;
+        const Piece* exterior_seed=nullptr;
+        std::size_t seed_node=0;
+        Root sr{};Point point{};
+        for(int a=0;a<3;++a){sr[a]=int(std::floor(seed_[a]));point[a]=seed_[a]-sr[a];}
+        for(const auto& t:g.terminals)terminals.emplace(t.face,&t);
+        for(const auto& [root,parts]:pieces_){
+            if(inside(root,o,s))continue;
+            for(const auto& p:parts){
+                if(out.exterior.size()>=max_exterior_parts){out.reason="RECONCILE_EXTERIOR_BUDGET";return out;}
+                const auto node=g.edges.size();g.edges.emplace_back();out.exterior.emplace_back(&p,node);
+                if(root==sr&&(p.full||(implicit_geometry::contains_tetra(point,p.part)&&p.sdf(point)>0))&&
+                    (!exterior_seed||p.part<exterior_seed->part)){exterior_seed=&p;seed_node=node;}
+                for(const auto& port:p.portals)if(port.level<cap()){
+                    if(inside(port.target,o,s)){
+                        const auto it=terminals.find(port.key);
+                        if(it==terminals.end())return out;
+                        const auto& t=*it->second;
+                        if(t.outside!=root||!same_level(t.level,port.level)||g.edges[t.node].size()!=1||
+                           g.pieces[g.edges[t.node][0].target].root!=port.target||!matched.insert(t.face).second)return out;
+                        g.connect(node,t.node,port.level);
+                    }else ports[port.key].push_back({&p,&port,node});
+                }
+            }
+        }
+        for(const auto& [face,links]:ports){
+            (void)face;
+            if(links.size()!=2)return out;
+            const auto& a=links[0];const auto& b=links[1];
+            if(a.node==b.node||a.piece->root!=b.portal->target||b.piece->root!=a.portal->target||
+               !same_level(a.portal->level,b.portal->level))return out;
+            g.connect(a.node,b.node,std::max(a.portal->level,b.portal->level));
+        }
+        if(g.seed)out.labels=g.distances({{*g.seed,g.seed_level}},cap());
+        else if(exterior_seed)out.labels=g.distances({{seed_node,double(sr[1])+exterior_seed->min_y}},cap());
+        else {out.reason="RECONCILE_SEED_UNAVAILABLE";return out;}
+        for(const auto& t:g.terminals){
+            if(!matched.contains(t.face)&&std::isfinite(out.labels[t.node])){
+                out.frontier=t.outside;
+                out.reason=inside(t.outside,origin_,size_)?"RECONCILE_EXPAND":"NEW_OUTLET_OR_UNOBSERVED_ENVELOPE";
+                return out;
+            }
+        }
+        out.valid=true;out.reason="OK";return out;
+    }
+    // Check surviving free volume, not merely a changing tetrahedron ID.
+    // This catches a disconnected wet pocket entirely within the patch;
+    // deposition which replaces water space by solid is not a split.
+    bool overlap(const Piece& a,const Piece& b)const{
+        using namespace implicit_geometry;
+        if(a.root!=b.root||(!a.full&&!b.full&&a.part!=b.part)||a.below(cap())<=epsilon||b.below(cap())<=epsilon)return false;
+        if(a.full||b.full)return true;
+        const auto h=cap()-a.root[1];
+        return volume(clip_polyhedron(clip_polyhedron(b.solid_cut,a.sdf),[h](const Point& p){return h-p[1];}))>epsilon;
+    }
+
 public:
     struct Receipt {
         const char* status="INCONCLUSIVE";
@@ -165,6 +238,9 @@ public:
         std::size_t roots=0,terminals=0,removed=0,inserted=0,reused=0;
         std::int64_t old_ml=0,new_ml=0;
         std::size_t changed_samples=0,retained_boundary_samples=0;
+        std::size_t exterior_checked=0,exterior_relabelled=0,newly_connected=0;
+        bool frontier_known=false;
+        Root frontier{};
         bool sample_known=false;
         Root sample{};
         int raw_before=0,raw_after=0;
@@ -249,17 +325,62 @@ public:
             if(outer){++r.retained_boundary_samples;witness(-1);}
         }
         if(!r.changed_samples){revision_=f.revision;r.status="PATCHED";r.reason="SAMPLES_UNCHANGED";r.reused=parts_;return r;}
-        const auto before=graph(field(),f.origin,f.size),after=graph(f,f.origin,f.size);
+        auto before=graph(field(),f.origin,f.size),after=graph(f,f.origin,f.size);
         r.roots=roots;r.terminals=before.terminals.size();
-        if(!before.valid||!after.valid){r.reason="LOCAL_GRAPH_UNAVAILABLE";return r;}
+        if(!before.valid||!after.valid){r.reason=after.seed_blocked?"SEED_BLOCKED_REQUIRES_RELOCATION":"LOCAL_GRAPH_UNAVAILABLE";return r;}
         for(const auto* g:{&before,&after})for(const auto& t:g->terminals)for(int a=0;a<3;++a){
             if((touched[2*a]&&t.outside[a]<origin_[a])||
                (touched[2*a+1]&&t.outside[a]>=origin_[a]+size_[a]-1)){
                 r.reason="RETAINED_BOUNDARY_OPEN_BELOW_CAP";r.axis=a;return r;
             }
         }
-        if(!equivalent(before,after)){r.reason="TOPOLOGY_RECONCILE";return r;}
-        const auto od=local_activation(before),nd=local_activation(after);
+        // A local all-pairs change is a reason to reconcile, not to
+        // automatically reject. Use the exact rooted solution on cached
+        // exterior pieces; their geometry and precomputed curves are reused.
+        const bool same=before.terminals.size()<=256&&equivalent(before,after);
+        auto od=local_activation(before),nd=local_activation(after);
+        std::vector<std::pair<const Piece*,double>> relabel;
+        if(!same){
+            // Exact mutates the temporary adjacency, never the retained
+            // state. Reproduce the old global labels as well as the new.
+            auto original=exact(before,f.origin,f.size);
+            if(!original.valid){
+                r.exterior_checked=original.exterior.size();
+                r.reason=std::string_view(original.reason)=="RECONCILE_EXTERIOR_BUDGET"?original.reason:"OLD_EXTERIOR_PROOF_FAILED";
+                return r;
+            }
+            for(const auto& [p,node]:original.exterior)
+                if(!same_level(p->activation,original.labels[node])){r.reason="OLD_EXTERIOR_ACTIVATION_MISMATCH";return r;}
+            od=std::move(original.labels);
+            auto current=exact(after,f.origin,f.size);
+            r.exterior_checked=current.exterior.size();
+            if(!current.valid){
+                r.reason=current.reason;
+                if(current.frontier){r.frontier_known=true;r.frontier=*current.frontier;}
+                return r;
+            }
+            nd=std::move(current.labels);
+            for(const auto& [p,node]:current.exterior){
+                if(!std::isfinite(nd[node])){r.reason="SPLIT_REQUIRES_STOCK_PARTITION";return r;}
+                if(!same_level(p->activation,nd[node]))relabel.emplace_back(p,nd[node]);
+            }
+        }
+        // Detect disconnected surviving formerly admitted local space even
+        // when every boundary pair was unchanged. Also record newly
+        // connected formerly free space (this lab owns only one stock).
+        std::map<Root,std::vector<std::size_t>> old_indices;
+        for(std::size_t i=0;i<before.pieces.size();++i)old_indices[before.pieces[i].root].push_back(i);
+        for(std::size_t i=0;i<after.pieces.size();++i){
+            const auto& p=after.pieces[i];const auto found=old_indices.find(p.root);
+            if(found==old_indices.end())continue;
+            bool added=false;
+            for(const auto j:found->second){
+                if(!overlap(before.pieces[j],p))continue;
+                if(std::isfinite(od[j])&&!std::isfinite(nd[i])){r.reason="SPLIT_REQUIRES_STOCK_PARTITION";return r;}
+                added|=!std::isfinite(od[j])&&std::isfinite(nd[i]);
+            }
+            if(added)++r.newly_connected;
+        }
         Delta next_delta=delta_;
         Pieces replacement;
         // Confirm the original local graph reproduces every admitted piece,
@@ -281,6 +402,12 @@ public:
             auto p=after.pieces[i];p.activation=nd[i];p.prepare_curve();contribution(next_delta,p,ceiling_,1);
             replacement[p.root].push_back(std::move(p));++r.inserted;
         }
+        for(const auto& [old,level]:relabel){
+            contribution(next_delta,*old,ceiling_,-1);
+            auto revised=*old;revised.activation=level;
+            contribution(next_delta,revised,ceiling_,1);
+        }
+        r.exterior_relabelled=relabel.size();
         const auto floor=after.seed?std::int64_t(std::floor(after.seed_level*16)):profile_.floor_ticks;
         auto next=curve(next_delta,floor,ceiling_);
         if(!next||parts_-r.removed+r.inserted==0){r.reason="UPDATED_CURVE_INVALID";return r;}
@@ -288,12 +415,18 @@ public:
         // All allocation/validation completed; commit atomic under owner
         // thread. std::map node transfer does not allocate replacement nodes.
         for(int z=f.origin[2];z<f.origin[2]+f.size[2]-1;++z)for(int x=f.origin[0];x<f.origin[0]+f.size[0]-1;++x)for(int y=f.origin[1];y<f.origin[1]+f.size[1]-1;++y)pieces_.erase({x,y,z});
-        pieces_.merge(replacement);delta_.swap(next_delta);profile_=std::move(*next);parts_=r.reused+r.inserted;
+        pieces_.merge(replacement);
+        for(const auto& [old,level]:relabel){
+            // Outside map nodes were never erased; no allocation here.
+            auto& parts=pieces_.find(old->root)->second;
+            for(auto& p:parts)if(&p==old){p.activation=level;break;}
+        }
+        delta_.swap(next_delta);profile_=std::move(*next);parts_=r.reused+r.inserted;
         for(int z=f.origin[2];z<f.origin[2]+f.size[2];++z)for(int x=f.origin[0];x<f.origin[0]+f.size[0];++x){
             const Root k{x,f.origin[1],z};const auto i=offset(k,f.origin,f.size),j=offset(k,origin_,size_);
             std::copy_n(f.bytes.begin()+std::ptrdiff_t(i),2*std::size_t(f.size[1]),bytes_.begin()+std::ptrdiff_t(j));
         }
-        revision_=f.revision;r.status="PATCHED";r.reason="LOCAL_EQUIVALENT_BOUNDARY";return r;
+        revision_=f.revision;r.status="PATCHED";r.reason=same?"LOCAL_EQUIVALENT_BOUNDARY":"LOCAL_ROOTED_RECONCILE";return r;
     }
     std::optional<std::vector<Point>> section(double h)const{
         if(!std::isfinite(h)||h<double(profile_.floor_ticks)/16||h>cap())return {};
