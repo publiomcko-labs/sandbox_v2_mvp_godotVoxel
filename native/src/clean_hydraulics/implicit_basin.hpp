@@ -100,6 +100,9 @@ private:
     std::optional<OutletCuts> cuts_;
     std::vector<SectionCut> section_cuts_;
     std::vector<double> cut_areas_;
+    // Flat records per cut: three (transverse coordinate, world Y) pairs
+    // and the source-connected activation elevation of the owning piece.
+    std::vector<std::vector<double>> cut_faces_;
     Root origin_{},size_{};
     Point seed_{};
     std::vector<std::uint8_t> bytes_;
@@ -227,7 +230,7 @@ private:
         }
         return out;
     }
-    bool observe_section_cuts(const Piece& p){
+    bool observe_section_cuts(const Piece& p,double activation){
         using namespace implicit_geometry;
         const Point offset{double(p.root[0]),double(p.root[1]),double(p.root[2])};
         const double ceiling=double(ceiling_ticks_)/16;
@@ -243,6 +246,16 @@ private:
                     if(u< -cut.left-0.125||u>cut.right+0.125||w[1]<cut.bottom-0.125)return false;
                 }
                 cut_areas_[i]+=area(wet);
+                for(std::size_t j=2;j<wet.size();++j){
+                    if(norm2(cross(sub(wet[j-1],wet[0]),sub(wet[j],wet[0])))<=epsilon*epsilon)continue;
+                    auto& record=cut_faces_[i];
+                    if(record.size()>=7*65536)return false;
+                    for(const auto& v:{wet[0],wet[j-1],wet[j]}){
+                        const auto w=add(v,offset);
+                        record.push_back(cut.across(w));record.push_back(w[1]);
+                    }
+                    record.push_back(activation);
+                }
             }
         }
         return true;
@@ -305,7 +318,14 @@ public:
             if(!std::isfinite(cut.x)||!std::isfinite(cut.z)||!std::isfinite(cut.nx)||!std::isfinite(cut.nz)||!std::isfinite(cut.left)||!std::isfinite(cut.right)||!std::isfinite(cut.bottom)||
                std::abs(cut.nx*cut.nx+cut.nz*cut.nz-1)>1e-5||cut.left<=0||cut.right<=0||cut.left>32||cut.right>32||cut.eval(seed)<=epsilon)return;
         }
+        // Coincident outward planes would count the same facet twice.
+        for(std::size_t i=0;i<section_cuts_.size();++i)for(std::size_t j=0;j<i;++j){
+            const auto& a=section_cuts_[i];const auto& b=section_cuts_[j];
+            if(std::abs(a.nx-b.nx)<epsilon&&std::abs(a.nz-b.nz)<epsilon&&
+               std::abs(a.eval({b.x,0,b.z}))<epsilon)return;
+        }
         cut_areas_.resize(section_cuts_.size(),0.0);
+        cut_faces_.resize(section_cuts_.size());
         Root root{};Point local{};
         for(int i=0;i<3;++i){
             if(!std::isfinite(seed[i])||seed[i]<double(origin_[i])||seed[i]>=double(origin_[i])+size_[i]-1)return;
@@ -326,6 +346,7 @@ public:
     const Point& seed_position()const{return seed_;}
     bool partitioned()const{return cuts_.has_value()||!section_cuts_.empty();}
     const std::vector<double>& section_cut_areas()const{return cut_areas_;}
+    const std::vector<std::vector<double>>& section_cut_faces()const{return cut_faces_;}
     std::uint64_t generation()const{return generation_;}
     const Metrics& metrics()const{return metrics_;}
     std::int64_t ceiling_ticks()const{return ceiling_ticks_;}
@@ -366,7 +387,7 @@ public:
                 }
             }
             if(hit){
-                if(!section_cuts_.empty()&&!observe_section_cuts(*hit)){state_=State::Invalid;break;}
+                if(!section_cuts_.empty()&&!observe_section_cuts(*hit,e.activation)){state_=State::Invalid;break;}
                 hit->prepare_curve();
                 hit->activation=e.activation;settled_level_=e.activation;
                 settled_.emplace_back(hit->root,hit->part);++metrics_.settled_parts;

@@ -127,6 +127,17 @@ Dictionary DomainSnapshotProbe::step_implicit(int64_t revision,int64_t generatio
         out["ceiling_ticks"]=implicit_->ceiling_ticks();
         out["cut_left"]=int64_t(m.cut_left);out["cut_right"]=int64_t(m.cut_right);
         PackedFloat64Array areas;for(const auto area:implicit_->section_cut_areas())areas.push_back(area);out["section_cut_areas"]=areas;
+        if(implicit_->state()==Implicit::State::Ready&&!implicit_->section_cut_faces().empty()){
+            Array faces;
+            for(const auto& records:implicit_->section_cut_faces()){
+                PackedFloat64Array packed;
+                if(packed.resize(int64_t(records.size()))!=0){out["status"]="RESOURCE_LIMIT";return out;}
+                auto* ptr=packed.ptrw();
+                for(std::size_t i=0;i<records.size();++i)ptr[i]=records[i];
+                faces.push_back(packed);
+            }
+            out["section_cut_faces"]=faces;
+        }
         const auto edge=implicit_->boundary();
         if(edge)out["target"]=Vector3i(edge->target[0],edge->target[1],edge->target[2]);
     }catch(const std::exception&){out["status"]="RESOURCE_LIMIT";}

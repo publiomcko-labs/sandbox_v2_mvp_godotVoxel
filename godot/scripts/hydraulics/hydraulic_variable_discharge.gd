@@ -4,6 +4,8 @@ extends RefCounted
 const STORAGE=preload("res://scripts/hydraulics/hydraulic_storage_control.gd")
 const ROUTE=preload("res://scripts/hydraulics/hydraulic_variable_route.gd")
 const MOUTH=preload("res://scripts/hydraulics/hydraulic_local_mouth.gd")
+const PARTITION=preload("res://scripts/hydraulics/hydraulic_variable_partition.gd")
+const NATIVE_RATING=preload("res://scripts/hydraulics/hydraulic_variable_native_rating.gd")
 const SAMPLE_BUDGET:=262144
 const TICK_SECONDS:=0.1
 const MAX_PORTS:=16
@@ -17,6 +19,10 @@ var _paths: Array[PackedVector3Array]=[]
 var model: RefCounted
 var base_model: RefCounted
 var _mouths: Array[Dictionary]=[]
+var _groups: Array=[]
+var _group_choice: Array[int]=[]
+var _active: Array[int]=[]
+var _attempts:=0
 var _route_job: RefCounted
 var _route_section: Dictionary={}
 var _probe: RefCounted
@@ -136,6 +142,10 @@ func _request(wanted: int) -> bool:
     _hi.y=maxi(_hi.y,ceili(float(wanted)/16.0)+1)
     _candidate.clear()
     _paths.clear()
+    _groups.clear()
+    _group_choice.clear()
+    _active.clear()
+    _attempts=0
     _route_job=null
     _route_section={}
     _scan=0
@@ -195,6 +205,10 @@ func retry_base() -> bool:
 # gate. Evaluate the transverse curve at reduced head, never pretend a
 # slightly higher measured sill is lower. Not a global channel rating.
 static func port_rate(s: Dictionary,h: float) -> Dictionary:
+    if s.has("alias_of"):
+        return {"status":"OBSERVED_LOCAL_ESTIMATE","width_m":0.0,"area_m2":0.0,"free_lps":0.0,"authorized":false}
+    if s.has("native_rating"):
+        return NATIVE_RATING.rate(s.native_rating,h,float(s.control_m),float(s.level_m))
     var sill:=float(s.sill_m)
     var control:=float(s.get("control_m",sill))
     if not is_finite(control) or control<sill-0.000001:
@@ -204,6 +218,37 @@ static func port_rate(s: Dictionary,h: float) -> Dictionary:
         q.free_lps=0.0
     return q
 
+func _choose_cuts() -> void:
+    _active.clear()
+    for i in _groups.size():
+        _active.append(_groups[i][_group_choice[i]])
+    print("HYD_LAB VARIABLE_CUT_CANDIDATES groups=",_groups," active=",_active," attempt=",_attempts+1)
+
+func _retry_cuts(why: String) -> bool:
+    print("HYD_LAB VARIABLE_CUT_REJECT reason=",why," active=",_active)
+    # At most eight bounded hypotheses. Only swap proven aliases, never
+    # drop a separate outlet to make a trial pass.
+    if _attempts<7:
+        for k in _groups.size():
+            _group_choice[k]+=1
+            if _group_choice[k]<_groups[k].size():
+                _attempts+=1
+                _expansions=0
+                _choose_cuts()
+                return _capture()
+            _group_choice[k]=0
+    return _fail(why)
+
+func canonical_index(index: int) -> int:
+    return int(sections[index].get("alias_of",index)) if index>=0 and index<sections.size() else index
+
+func distinct_cuts() -> int:
+    var count:=0
+    for section in sections:
+        if not section.has("alias_of"):
+            count+=1
+    return count
+
 func _capture() -> bool:
     var size:=_hi-_lo+Vector3i.ONE
     if mini(size.x,mini(size.y,size.z))<2 or int(size.x)*int(size.y)*int(size.z)>SAMPLE_BUDGET:
@@ -212,7 +257,8 @@ func _capture() -> bool:
     if not current() or not data.get("available",false) or data.get("revision")!=revision or data.get("generation")!=generation or data.get("origin")!=_lo or data.get("size")!=size or data.get("bytes",PackedByteArray()).size()!=2*size.x*size.y*size.z:
         return _fail("SOURCE_CAPTURE_UNAVAILABLE")
     var cuts:=PackedFloat64Array()
-    for s in _candidate:
+    for index in _active:
+        var s: Dictionary=_candidate[index]
         var a: Vector3=s.anchor
         var f: Vector2=s.forward
         cuts.append_array(PackedFloat64Array([a.x,a.z,f.x,f.y,float(s.left_span_m),float(s.right_span_m),float(s.sill_m)]))
@@ -221,7 +267,7 @@ func _capture() -> bool:
         return _fail("SOURCE_NATIVE_CUT_UNAVAILABLE")
     var begin: Dictionary=_probe.begin_implicit_sections(data.bytes,_lo,size,revision,generation,_seed,_requested,cuts)
     if begin.get("status")!="PENDING":
-        return _fail("SOURCE_CUT_START_"+str(begin.get("status")))
+        return _retry_cuts("SOURCE_CUT_START_"+str(begin.get("status")))
     status="GEOMETRY"
     return true
 
@@ -272,6 +318,10 @@ func work() -> bool:
                 _lo.z=mini(_lo.z,floori(v.z)-1)
                 _hi.x=maxi(_hi.x,ceili(v.x)+1)
                 _hi.z=maxi(_hi.z,ceili(v.z)+1)
+        _groups=PARTITION.groups(_candidate,_paths)
+        _group_choice.resize(_groups.size())
+        _group_choice.fill(0)
+        _choose_cuts()
         _capture()
         return false
     if status!="GEOMETRY":
@@ -281,7 +331,7 @@ func work() -> bool:
         return false
     if w.has("target") and w.status!="READY":
         if _expansions>=MAX_RECAPTURES:
-            return _fail("UNLISTED_OUTLET_OR_CAPTURE_LIMIT")
+            return _retry_cuts("UNLISTED_OUTLET_OR_CAPTURE_LIMIT")
         var t: Vector3i=w.target
         if t.y<_lo.y:
             return _fail("UNOBSERVED_LOWER_SOURCE")
@@ -291,18 +341,63 @@ func work() -> bool:
         _capture()
         return false
     if w.status!="READY":
-        return _fail("SOURCE_BOUNDARY_"+str(w.status))
+        return _retry_cuts("SOURCE_BOUNDARY_"+str(w.status))
     var expanded: Dictionary=_probe.implicit_profile(revision,generation)
     var candidate_model: RefCounted=_probe.implicit_water_model(revision,generation)
     var areas: PackedFloat64Array=w.get("section_cut_areas",PackedFloat64Array())
-    if expanded.get("status")!="OBSERVED_PROFILE" or not expanded.get("partitioned_control",false) or expanded.get("authorized",true) or not is_instance_valid(candidate_model) or areas.size()!=jobs.size():
-        return _fail("SOURCE_PROFILE")
-    for i in areas.size():
-        var q:=STORAGE.rate(_candidate[i],float(_requested)/16.0)
-        # SDF transverse survey uses bilinear XZ; native uses affine tetra.
-        # A mismatch beyond tolerance cannot authorize this boundary.
-        if absf(areas[i]-float(q.area_m2))>maxf(0.025,float(q.area_m2)*0.12):
-            return _fail("PORT_CUT_AREA_MISMATCH_"+str(i+1)+" native="+str(areas[i])+" measured="+str(q.area_m2))
+    var faces: Array=w.get("section_cut_faces",[])
+    if expanded.get("status")!="OBSERVED_PROFILE" or not expanded.get("partitioned_control",false) or expanded.get("authorized",true) or not is_instance_valid(candidate_model) or areas.size()!=_active.size() or faces.size()!=_active.size():
+        return _retry_cuts("SOURCE_PROFILE_OR_NATIVE_CUT_RECEIPT")
+    var accepted: Array[Dictionary]=_candidate.duplicate(true)
+    var occluded: Array[int]=[]
+    for i in _active.size():
+        var index:=_active[i]
+        var s: Dictionary=accepted[index]
+        var q:=STORAGE.rate(s,float(_requested)/16.0)
+        var rating:=NATIVE_RATING.prepare(faces[i],areas[i])
+        if rating.is_empty():
+            return _retry_cuts("PORT_NATIVE_CUT_INCONSISTENT_"+str(index+1))
+        var cap:=float(_requested)/16.0
+        if areas[i]<=0.000001:
+            if float(s.sill_m)<cap:
+                occluded.append(i)
+        else:
+            var witness:=PARTITION.crossing(s,_paths[index])
+            if witness.is_empty() or not NATIVE_RATING.supports(faces[i],witness.u,witness.bed,cap):
+                return _retry_cuts("PORT_NATIVE_CUT_WITNESS_"+str(index+1))
+            s.control_m=maxf(float(s.control_m),float(rating.floor_m))
+        s.native_rating=rating
+        print("HYD_LAB VARIABLE_CUT_RECONCILED mouth=",index+1," native_area_m2=",areas[i]," survey_area_m2=",q.area_m2," control_m=",s.control_m," native_floor_m=",rating.floor_m)
+        for alias in _groups[i]:
+            if alias!=index:
+                accepted[alias].alias_of=index
+    # A completely occluded nomination contributes no native boundary.
+    # It is allowed only if its own observed runoff traverses a real
+    # retained cut at the same local control. Never hide a blocked but
+    # independent candidate, or assign positive discharge to zero area.
+    for i in occluded:
+        var index:=_active[i]
+        var owner: int=-1
+        var s: Dictionary=accepted[index]
+        for j in _active.size():
+            if j==i or areas[j]<=0.000001:
+                continue
+            var other:=_active[j]
+            var target: Dictionary=accepted[other]
+            var a: Vector3=s.anchor
+            var b: Vector3=target.anchor
+            var f: Vector2=s.forward
+            if Vector2(a.x-b.x,a.z-b.z).length()>PARTITION.MAX_ANCHOR_DISTANCE or f.dot(target.forward)<0.7071 or absf(float(s.control_m)-float(target.control_m))>PARTITION.MAX_CONTROL_DELTA:
+                continue
+            var witness:=PARTITION.crossing(target,_paths[index])
+            if not witness.is_empty() and NATIVE_RATING.supports(faces[j],witness.u,witness.bed,float(_requested)/16.0):
+                owner=other
+                break
+        if owner<0:
+            return _retry_cuts("PORT_NATIVE_CUT_OCCLUDED_"+str(index+1))
+        for alias in _groups[i]:
+            accepted[alias].alias_of=owner
+        print("HYD_LAB VARIABLE_CUT_OCCLUDED_ALIAS mouth=",index+1," owner=",owner+1," native_area_m2=",areas[i])
     var next:=expanded.duplicate(true)
     next.status="OBSERVED_STORAGE"
     next.origin=_lo
@@ -314,7 +409,7 @@ func work() -> bool:
         var old_curve: PackedInt64Array=prior.capacity_samples_ml
         var new_curve: PackedInt64Array=next.capacity_samples_ml
         if next.floor_ticks!=prior.floor_ticks or new_curve.size()<old_curve.size() or new_curve.slice(0,old_curve.size())!=old_curve:
-            return _fail("SOURCE_PREFIX_MISMATCH")
+            return _retry_cuts("SOURCE_PREFIX_MISMATCH")
     elif not candidate_model.water_retains_wet_connection(model,level(),height_at(next,stock_ml)):
         return _fail("WET_TOPOLOGY_RECONCILE_REQUIRED")
     var surface: Dictionary=candidate_model.water_section(revision,generation,height_at(next,stock_ml))
@@ -326,7 +421,7 @@ func work() -> bool:
     limit_ticks=_requested
     origin=_lo
     upper=_hi
-    sections=_candidate.duplicate(true)
+    sections=accepted
     routes=_paths.duplicate(true)
     _probe=null
     _same_epoch_extension=false

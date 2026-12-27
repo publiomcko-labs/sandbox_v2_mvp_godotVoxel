@@ -1,5 +1,7 @@
 extends SceneTree
 const DRIVER=preload("res://scripts/hydraulics/hydraulic_variable_discharge.gd")
+const PARTITION=preload("res://scripts/hydraulics/hydraulic_variable_partition.gd")
+const NATIVE_RATING=preload("res://scripts/hydraulics/hydraulic_variable_native_rating.gd")
 const ROUTE=preload("res://scripts/hydraulics/hydraulic_variable_route.gd")
 
 class FakeGeo extends RefCounted:
@@ -108,4 +110,43 @@ func _run() -> void:
     v._fail("SOURCE_EPOCH")
     base_ok=check(v.status=="INCONCLUSIVE" and not v.source_on and v.stock_ml==30000,"stale stock preserved") and base_ok
     print("HYD VARIABLE BASE RECOVERY FOCAL ","PASS" if base_ok else "FAIL"," stock_ml=",v.stock_ml," input_ml=",v.input_ml," export_ml=",v.export_ml," rejected_ml=",v.blocked_input_ml," stale_guard=true conserved=",v.conserved())
-    quit(0 if ok and base_ok else 1)
+    var partition_ok:=_partition_and_rating()
+    quit(0 if ok and base_ok and partition_ok else 1)
+
+func _make_section(x: float,z: float) -> Dictionary:
+    return {"status":"OBSERVED_ADAPTIVE_SECTION","level_m":0.5,"sill_m":0.0,"control_m":0.0,"anchor":Vector3(x,0,z),"forward":Vector2(1,0),"normal":Vector2(0,1),"step_m":0.5,"left":PackedFloat64Array([0,0.25,0.5]),"right":PackedFloat64Array([0,0.25,0.5])}
+
+func _partition_and_rating() -> bool:
+    # Two longitudinal nominations of the same shallow opening, plus a
+    # separate parallel channel. Pure proximity would lose the third.
+    var a:=_make_section(0,0)
+    var b:=_make_section(0.5,0)
+    var c:=_make_section(0,1.5)
+    var sections: Array[Dictionary]=[a,b,c]
+    var p:=PackedVector3Array([Vector3(-1,0,0),Vector3(0,0,0),Vector3(0.5,0,0),Vector3(2,0,0)])
+    var other:=PackedVector3Array([Vector3(-1,0,1.5),Vector3(0,0,1.5),Vector3(2,0,1.5)])
+    var paths: Array[PackedVector3Array]=[p,p,other]
+    var groups:=PARTITION.groups(sections,paths)
+    var ok:=check(groups==[[0,1],[2]],"mutual route aliases, parallel channel retained "+str(groups))
+    b.control_m=0.3
+    ok=check(PARTITION.groups(sections,paths).size()==3,"different control not merged") and ok
+    # True rectangular native wetted face (width 1m, height 0.5m).
+    # Its independent transverse survey can have any area; it cannot
+    # inflate the source-connected native rating.
+    var faces:=PackedFloat64Array([-0.5,0,0.5,0,0.5,0.5,0,-0.5,0,0.5,0.5,-0.5,0.5,0])
+    var r:=NATIVE_RATING.prepare(faces,0.5)
+    var low:=NATIVE_RATING.rate(r,0.25,0.0,0.5)
+    var high:=NATIVE_RATING.rate(r,0.5,0.0,0.5)
+    var expected:=1000.0*sqrt(9.81)*pow(2.0/3.0,1.5)*pow(0.5,1.5)
+    ok=check(absf(high.free_lps-expected)<0.00001 and absf(high.area_m2-0.5)<0.00001 and high.free_lps>low.free_lps and NATIVE_RATING.rate(r,0.0,0.0,0.5).free_lps==0.0,"native critical integral "+str(high)) and ok
+    ok=check(NATIVE_RATING.supports(faces,0.0,0.0,0.5) and not NATIVE_RATING.supports(faces,2.0,0.0,0.5) and NATIVE_RATING.prepare(faces,5.175).is_empty(),"native witness and receipt guards") and ok
+    var gated:=faces.duplicate()
+    gated[6]=0.4
+    gated[13]=0.4
+    var g:=NATIVE_RATING.prepare(gated,0.5)
+    ok=check(NATIVE_RATING.rate(g,0.3,0.4,0.5).free_lps==0.0 and NATIVE_RATING.rate(g,0.45,0.4,0.5).free_lps>0.0,"connected activation gate") and ok
+    var alias:=a.duplicate(true)
+    alias.alias_of=0
+    ok=check(DRIVER.port_rate(alias,0.5).free_lps==0.0,"alias cannot debit stock") and ok
+    print("HYD VARIABLE CUT RECONCILIATION FOCAL ","PASS" if ok else "FAIL"," groups=",groups," area_m2=",high.area_m2," low_lps=",low.free_lps," high_lps=",high.free_lps," no_double_count=true")
+    return ok

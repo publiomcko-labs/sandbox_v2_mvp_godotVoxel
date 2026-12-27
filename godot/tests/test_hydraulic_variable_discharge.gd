@@ -1,5 +1,6 @@
 extends SceneTree
 const DRIVER=preload("res://scripts/hydraulics/hydraulic_variable_discharge.gd")
+const NATIVE_RATING=preload("res://scripts/hydraulics/hydraulic_variable_native_rating.gd")
 const STORAGE=preload("res://scripts/hydraulics/hydraulic_storage_control.gd")
 const BACKEND=preload("res://scripts/scout_native_backend.gd")
 
@@ -100,6 +101,28 @@ func _native() -> bool:
     var ok:=check(profile.partitioned_control and profile.capacity_ml==71666667 and not profile.authorized and w.section_cut_areas.size()==2 and absf(w.section_cut_areas[0]-0.5)<0.000001 and is_instance_valid(m),"native volume and cuts")
     if not ok:
         return false
+    var faces: Array=w.get("section_cut_faces",[])
+    if not check(faces.size()==2,"native cut face receipt"):
+        return false
+    var native:=NATIVE_RATING.prepare(faces[0],w.section_cut_areas[0])
+    if not check(not native.is_empty(),"native cut area reconstructed"):
+        return false
+    var rated:=NATIVE_RATING.rate(native,14.95,14.5,15.0)
+    var survey:=STORAGE.rate(_section(14.5,1.0),14.95)
+    ok=check(absf(rated.free_lps-survey.free_lps)<0.001 and NATIVE_RATING.supports(faces[0],0.0,14.5,15.0),"native critical rate equals analytic V outlet "+str(rated)) and ok
+    var overlap:=cuts.duplicate()
+    overlap.append_array(PackedFloat64Array([4.9,-8,1,0,2,2,14.4]))
+    var clipped: RefCounted=ClassDB.instantiate("DomainSnapshotProbe")
+    begin=clipped.begin_implicit_sections(_field(),o,s,7,3,seed,240,overlap)
+    if not check(begin.status=="PENDING","occluded cut begin"):
+        return false
+    var cw: Dictionary={}
+    for i in 10000:
+        cw=clipped.step_implicit(7,3,256,2000)
+        if cw.status!="PENDING":
+            break
+    ok=check(cw.status=="READY" and cw.section_cut_areas[1]<0.000001 and cw.section_cut_faces[1].is_empty() and cw.section_cut_areas[2]>0.5,"occluded cut native binding") and ok
+    print("HYD VARIABLE NATIVE CUT RATING ","PASS" if ok else "FAIL"," area_m2=",native.area_m2," q_lps=",rated.free_lps," occluded_rejected=true")
     var water: Dictionary=m.water_section(7,3,14.75)
     ok=check(water.status=="OBSERVED_WATER_SECTION" and water.vertices.size()>0 and not m.water_contains(7,3,Vector3(5.25,14.6,-8)),"native render") and ok
     var q: RefCounted=ClassDB.instantiate("DomainSnapshotProbe")

@@ -30,6 +30,27 @@ int main(){
     CHECK(run(model));const auto profile=model.profile();CHECK(profile&&profile->floor_ticks==prior->floor_ticks&&profile->ml.size()>prior->ml.size());
     CHECK(std::equal(prior->ml.begin(),prior->ml.end(),profile->ml.begin()));
     CHECK(model.section_cut_areas().size()==2&&std::abs(model.section_cut_areas()[0]-.5)<1e-8&&std::abs(model.section_cut_areas()[1]-.5)<1e-8);
+    // The actual cut facets are a disjoint native receipt; their
+    // transverse triangle sum reconstructs the native clipped area.
+    const auto& faces=model.section_cut_faces();CHECK(faces.size()==2);
+    for(std::size_t port=0;port<faces.size();++port){
+        const auto& f=faces[port];double sum=0;CHECK(!f.empty()&&f.size()%7==0);
+        for(std::size_t j=0;j<f.size();j+=7){
+            sum+=.5*std::abs((f[j+2]-f[j])*(f[j+5]-f[j+1])-(f[j+4]-f[j])*(f[j+3]-f[j+1]));
+            CHECK(f[j+6]<15);
+        }
+        CHECK(std::abs(sum-model.section_cut_areas()[port])<1e-8);
+    }
+    auto duplicate=cuts;duplicate.push_back(cuts[0]);
+    Basin repeated(field,3,seed,240,Basin::Limits{},std::nullopt,duplicate);
+    CHECK(repeated.state()==Basin::State::Invalid);
+    // A second parallel cut on the same route occludes the original
+    // downstream plane. It must not be rated from its independent survey.
+    auto overlap=cuts;overlap.push_back({4.9,-8,1,0,2,2,14.4});
+    Basin clipped(field,3,seed,240,Basin::Limits{},std::nullopt,overlap);
+    CHECK(run(clipped)&&clipped.section_cut_areas()[1]<1e-8&&clipped.section_cut_areas()[2]>.5);
+    CHECK(clipped.section_cut_faces()[1].empty());
+    std::cout<<"HYD VARIABLE NATIVE CUT RECEIPT CORE PASS occluded="<<clipped.section_cut_areas()[1]<<" retained="<<clipped.section_cut_areas()[2]<<" duplicate_rejected=true"<<std::endl;
     implicit_view::WaterModel render(model,*profile);
     const auto section=render.water(14.75);CHECK(section&&!section->empty());for(const auto& v:*section)CHECK(v[0]>=-5&&v[0]<=5);
     CHECK(!render.contains({5.25,14.6,-8}));

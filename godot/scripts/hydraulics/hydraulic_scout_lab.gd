@@ -767,6 +767,10 @@ func _clear_visuals() -> void:
 func _start_inspection(relaunch: bool=false) -> void:
     if not relaunch:
         _launch_transform=original_camera.global_transform
+        if _variable_mode and not _fixture and _scenario==0 and OS.get_environment("HYD_LAB_VARIABLE_REPLAY_LAST")=="1" and OS.get_environment("V3_WORLD_SEED")=="20261119":
+            # Replay the reported natural-world launch, not a synthetic lake.
+            _launch_transform=Transform3D(Basis.looking_at(Vector3(-0.307897,-5.975285,0.448517).normalized(),Vector3.FORWARD),Vector3(-23.99223,22.0,-30.35883))
+            print("HYD_LAB VARIABLE_REPLAY last_reported_launch=true")
         _adaptive_previous={}
         _adaptive_head=0.25
         _adaptive_baseline=false
@@ -901,6 +905,11 @@ func _on_input(event: InputEvent) -> void:
             match event.keycode:
                 KEY_N:
                     _adaptive_index=(_adaptive_index+1)%_variable.jobs.size() if not _variable.jobs.is_empty() else 0
+                    if _variable.status=="READY":
+                        for i in _variable.jobs.size():
+                            if _variable.canonical_index(_adaptive_index)==_adaptive_index:
+                                break
+                            _adaptive_index=(_adaptive_index+1)%_variable.jobs.size()
                     _variable_select()
                 KEY_EQUAL, KEY_PLUS, KEY_KP_ADD, KEY_MINUS, KEY_KP_SUBTRACT:
                     _variable.source_lps=clampf(_variable.source_lps+(100.0 if event.keycode in [KEY_EQUAL,KEY_PLUS,KEY_KP_ADD] else -100.0),0.0,100000.0)
@@ -4755,6 +4764,8 @@ func _variable_toggle_source() -> void:
 func _variable_select() -> void:
     if not is_instance_valid(_variable) or _variable.jobs.is_empty():
         return
+    if _variable.status=="READY":
+        _adaptive_index=_variable.canonical_index(_adaptive_index)
     _adaptive_job=_variable.jobs[_adaptive_index]
     _local_jobs[_adaptive_index]=_adaptive_job
     _local_anchor_visual("MEDIDA" if _variable.status=="READY" else "PENDENTE",_adaptive_job.anchor_position())
@@ -4884,7 +4895,7 @@ func _variable_frame(now: int) -> void:
         _variable_select()
         if not _variable_draw():
             return
-        print("HYD_LAB VARIABLE_READY PASS scenario=",_scenario," revision=",_variable.revision," mouths=",_variable.sections.size()," cap_m=",_variable.limit_ticks/16.0," stock_ml=",_variable.stock_ml," conserved=",_variable.conserved()," atomic_dark_blue=true")
+        print("HYD_LAB VARIABLE_READY PASS scenario=",_scenario," revision=",_variable.revision," mouths=",_variable.sections.size()," distinct_cuts=",_variable.distinct_cuts()," cap_m=",_variable.limit_ticks/16.0," stock_ml=",_variable.stock_ml," conserved=",_variable.conserved()," atomic_dark_blue=true")
         if not _variable_before.is_empty():
             var index: int=_variable_before.index
             var old: Dictionary=_variable_before.section
@@ -4892,7 +4903,7 @@ func _variable_frame(now: int) -> void:
             var comparison: float=minf(float(old.level_m),float(new.level_m))
             var qa:=VARIABLE.port_rate(old,comparison)
             var qb:=VARIABLE.port_rate(new,comparison)
-            if _variable_before.stock==_variable.stock_ml and old.anchor==new.anchor and qa.status=="OBSERVED_LOCAL_ESTIMATE" and qb.status=="OBSERVED_LOCAL_ESTIMATE" and absf(float(qa.free_lps)-float(qb.free_lps))>0.01:
+            if not new.has("alias_of") and _variable_before.stock==_variable.stock_ml and old.anchor==new.anchor and qa.status=="OBSERVED_LOCAL_ESTIMATE" and qb.status=="OBSERVED_LOCAL_ESTIMATE" and absf(float(qa.free_lps)-float(qb.free_lps))>0.01:
                 _variable_edit=true
                 print("HYD_LAB VARIABLE_EDIT PASS scenario=",_scenario," revision=",_variable.revision," stock_ml=",_variable.stock_ml," compare_h_m=",comparison," old_q=",qa.free_lps," new_q=",qb.free_lps," same_anchor=true scout_relaunches=0 conserved=",_variable.conserved())
             _variable_before={}
