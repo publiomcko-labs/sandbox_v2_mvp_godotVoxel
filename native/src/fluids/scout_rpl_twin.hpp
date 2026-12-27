@@ -398,6 +398,7 @@ inline std::optional<Certified> make_scout_basin(Twin& tw, Vec3 pit, const std::
         m.outward = ext.spill_dir;
         m.sill_head_m = ext.spill_y;
         m.weir_width_m = crest_width(tw, ext.spill_at, ext.spill_dir, ext.spill_y);
+        if (ext.reason.rfind("breach", 0) == 0) m.weir_width_m = std::min(m.weir_width_m, 3.5);  // an edit hole, not a crest
         c.mouths.push_back(std::move(m));
     }
     PitState st;
@@ -490,6 +491,7 @@ inline void apply_certified_mouths(Twin& tw) {
         m.outward = st.spill_dir;
         m.sill_head_m = sill_head;
         m.weir_width_m = crest_width(tw, st.spill_at, st.spill_dir, st.spill_y);
+        if (st.reason.rfind("breach", 0) == 0) m.weir_width_m = std::min(m.weir_width_m, 3.5);
         tw.graph->add_mouth(std::move(m));
         st.mouth_added = true;
     }
@@ -641,7 +643,8 @@ inline std::string visual_why(const Twin& tw, const std::string& id) {
     if (pit == tw.pits.end()) return "no_pit";
     const PitState& st = pit->second;
     if (st.layer_cells.empty() || st.knots.size() < 2) return "no_layers";
-    const double level_y = std::min(b.surface_y(), st.knots.back().level_y - 1e-6);
+    double level_y = std::min(b.surface_y(), st.knots.back().level_y - 1e-6);
+    if (level_y <= st.floor_y && b.total() > 100.0) level_y = st.floor_y + 0.05;
     if (level_y <= st.floor_y) return "below_floor";
     const std::int64_t l = static_cast<std::int64_t>(std::floor((level_y - st.start_y) / st.cell_m)) - st.layer_min;
     if (l < 0 || l >= static_cast<std::int64_t>(st.layer_cells.size())) return "no_layer";
@@ -659,7 +662,8 @@ inline std::optional<VisualOverride> visual_override(const Twin& tw, const std::
     const PitState& st = pit->second;
     // Water may only be drawn where the certified footprint is complete: up to the rim, or the last explored level.
     const double valid_top = st.knots.back().level_y;  // a breach keeps capacity above its sill
-    const double level_y = std::min(b.surface_y(), valid_top - 1e-6);
+    double level_y = std::min(b.surface_y(), valid_top - 1e-6);
+    if (level_y <= st.floor_y && b.total() > 100.0) level_y = st.floor_y + 0.05;  // a degenerate pit still shows its water
     if (level_y <= st.floor_y) return std::nullopt;
     const std::int64_t l = static_cast<std::int64_t>(std::floor((level_y - st.start_y) / st.cell_m)) - st.layer_min;
     if (l < 0 || l >= static_cast<std::int64_t>(st.layer_cells.size())) return std::nullopt;
