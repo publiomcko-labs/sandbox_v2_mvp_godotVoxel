@@ -1,4 +1,5 @@
 extends CharacterBody3D
+const BOUNDED_REST=preload("res://scripts/hydraulics/hydraulic_scout_bounded_rest.gd")
 # Experimental massless motion proposal. Call only at physics synchronization.
 var ordered_motion := false
 var raw_ordered_motion := false
@@ -54,6 +55,7 @@ var lab_spatial_drift := -1.0
 var lab_spatial_vertical_drift := -1.0
 var lab_spatial_last_reject := "INITIAL"
 var lab_rest_reason := "NOT_REST"
+var lab_bounded_rest:=BOUNDED_REST.new()
 var proxy_shape: CollisionShape3D
 
 func collision_proxy_radius() -> float:
@@ -358,7 +360,8 @@ func _lab_strict_no_drift() -> bool:
 func lab_rest_diagnostics() -> Dictionary:
     return {"reason":lab_rest_reason,"steps":lab_spatial_positions.size(),"required":LAB_SPATIAL_REST_STEPS,
         "support":lab_spatial_support,"gap":lab_spatial_gap,"radius_m":lab_spatial_radius,"path_m":lab_spatial_path,
-        "drift_m":lab_spatial_drift,"vertical_drift_m":lab_spatial_vertical_drift,"last_reject":lab_spatial_last_reject}
+        "drift_m":lab_spatial_drift,"vertical_drift_m":lab_spatial_vertical_drift,"last_reject":lab_spatial_last_reject,
+        "bounded_oscillation":lab_bounded_rest.diagnostics()}
 
 func finalize_verified_motion(segment: Dictionary, recovery_contact: Dictionary, dt: float, drag: float) -> void:
     var supported: bool = segment.supported
@@ -390,8 +393,9 @@ func finalize_verified_motion(segment: Dictionary, recovery_contact: Dictionary,
     if lab_seed_proxy and recovery_rest_mode:
         var spatial_rest:=_lab_spatial_rest_update(from,to,segment.terrain_hit,supported,dt)
         var strict_rest: bool=segment.rest and _lab_strict_no_drift()
-        lab_rest_reason="STATIONARY_STEPS" if strict_rest else "SPATIAL_DWELL" if spatial_rest else "NOT_REST"
-        segment["rest"]=strict_rest or spatial_rest
+        var bounded_rest:=lab_bounded_rest.observe(from,to,motion_velocity,segment.terrain_hit,supported,dt)
+        lab_rest_reason="STATIONARY_STEPS" if strict_rest else "SPATIAL_DWELL" if spatial_rest else "BOUNDED_OSCILLATION" if bounded_rest else "NOT_REST"
+        segment["rest"]=strict_rest or spatial_rest or bounded_rest
         segment["rest_reason"]=lab_rest_reason
         segment["spatial_rest"]=lab_rest_diagnostics()
     segment["rest_window_steps"] = rest_steps

@@ -1,6 +1,7 @@
 extends SceneTree
 # Isolated visual lab: actual Scout, implicit DOM and serial overflow.
 # No production publication. Synthetic terrain/automation require explicit opt-in.
+const CAMERA_CONTROL:=preload("res://scripts/hydraulics/hydraulic_scout_camera.gd")
 const BACKEND := preload("res://scripts/scout_native_backend.gd")
 const JOB := preload("res://scripts/hydraulics/hybrid_scout_job.gd")
 const RIM := preload("res://scripts/hydraulics/hydraulic_lab_rim.gd")
@@ -128,6 +129,7 @@ var _variable_base_fill:=false
 var _variable_base_cap:=false
 var _variable_last_fault:=""
 var _scout_started:=0
+var _last_scout_dwell: Dictionary={}
 var _storage_mode:=false
 var _storage_control: RefCounted
 var _storage_section: Dictionary={}
@@ -791,7 +793,8 @@ func _start_inspection(relaunch: bool=false) -> void:
     if not relaunch:
         inspection=Camera3D.new()
         root.add_child(inspection)
-        inspection.global_transform=_launch_transform
+        inspection.rotation_order=EULER_ORDER_YXZ
+        inspection.global_transform=CAMERA_CONTROL.view_transform(_launch_transform)
         if _fixture:
             inspection.position=Vector3(0,47,38)
             inspection.look_at(Vector3(0,8,1))
@@ -889,8 +892,7 @@ func _on_input(event: InputEvent) -> void:
     if not is_instance_valid(runtime) or runtime.closing:
         return
     if is_instance_valid(inspection) and event is InputEventMouseMotion and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:
-        inspection.rotate_y(-event.relative.x*0.0025)
-        inspection.rotation.x=clampf(inspection.rotation.x-event.relative.y*0.0025,-1.55,1.55)
+        inspection.rotation=CAMERA_CONTROL.mouse_rotation(inspection.rotation,event.relative)
         root.set_input_as_handled()
         return
     if _adaptive_mode and is_instance_valid(inspection) and event is InputEventMouseButton and event.pressed and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED and event.button_index in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT]:
@@ -1160,6 +1162,7 @@ func _on_frame() -> void:
                 return
             _mode="VOO"
             _scout_started=Time.get_ticks_msec()
+            _last_scout_dwell={}
             print("HYD_LAB LAUNCH PASS scenario=",_scenario," origin=",_launch_transform.origin," velocity=",-_launch_transform.basis.z.normalized()*6.0," generation=",generation)
             _show("Scout em voo; amarelo = caminho observado. Despacho ate 6x." if _implicit_mode else "Scout em voo; amarelo = posicao e caminho realmente observados.")
         "IMPLICIT_OVERFLOW_RETRY":
@@ -1182,7 +1185,9 @@ func _on_frame() -> void:
                     var scout_status: String="Scout: %d passos | %.2f m/s | camera livre"%[job.steps,job.body.motion_velocity.length() if is_instance_valid(job.body) else 0.0]
                     if is_instance_valid(job.body):
                         var dwell: Dictionary=job.body.lab_rest_diagnostics()
-                        scout_status+="\nRepouso espacial: %d/%d | apoio %d | %s"%[dwell.steps,dwell.required,dwell.support,dwell.last_reject]
+                        _last_scout_dwell={"steps":job.steps,"position":_marker.position,"mps":job.body.motion_velocity.length(),"dwell":dwell}
+                        var bounded: Dictionary=dwell.bounded_oscillation
+                        scout_status+="\nRepouso rapido: %d/%d | %s\nOscilacao confinada: %d/%d | raio %.3f m | apoio %d | %s"%[dwell.steps,dwell.required,dwell.last_reject,bounded.steps,bounded.required,bounded.radius_m,bounded.support,bounded.last_reject]
                     _show(scout_status)
             var result: Dictionary=runtime.hybrid_observation_result()
             if result.get("status")=="PENDING":
@@ -3210,6 +3215,8 @@ func _report() -> void:
         print("HYD_LAB SCENARIO ", "PASS" if _stage1_pass else "INCONCLUSIVE"," scenario=",_scenario," camera=",_camera_moved," motion=",_motion_observed," dynamics=",_dynamics_observed," rest=",_rest_observed," live_cells=",_dom_progress," profile=",_dom_final," no_authority=",no_authority)
 
 func _session_summary() -> void:
+    if _mode=="VOO" and not _last_scout_dwell.is_empty():
+        print("HYD_LAB SCOUT_REST_AT_CLOSE scenario=",_scenario," ",_last_scout_dwell)
     if _variable_mode:
         if is_instance_valid(_variable):
             var passed: bool=_variable_flow and _variable_head and _variable_edit and _variable_equilibrium and _variable.conserved() and _variable.status=="READY" and _no_authority()
