@@ -88,7 +88,7 @@ int main(){
     Field breach({4,-2,-2},{5,5,5},[&](int x,int y,int z){return x>=6&&y==0&&z==0?64:tunnel(x,y,z);});
     const auto br=open_edge.patch(breach.read(1),3,{5,-1,-1},{9,1,1});
     std::cerr<<"breach: "<<br.reason<<" samples="<<br.retained_boundary_samples<<"\n";
-    CHECK(std::string_view(br.reason)=="RETAINED_BOUNDARY_OPEN_BELOW_CAP"&&open_edge.revision()==0&&open_edge.profile().ml==channel.profile()->ml);
+    CHECK(std::string_view(br.reason)=="NEW_OUTLET_OR_UNOBSERVED_ENVELOPE"&&br.frontier_known&&open_edge.revision()==0&&open_edge.profile().ml==channel.profile()->ml);
     // A lower interior route is cut but an unchanged exterior detour
     // keeps both sides connected. Local boundary equivalence fails; exact
     // rooted reconciliation updates affected activation labels rather
@@ -191,6 +191,61 @@ int main(){
     const auto out_refused=outlet_guard.patch(out_patch.read(1),3,{0,0,0},{0,0,0});
     std::cerr<<"outlet: "<<out_refused.reason<<"\n";
     CHECK(std::string_view(out_refused.reason)=="NEW_OUTLET_OR_UNOBSERVED_ENVELOPE"&&out_refused.frontier_known&&outlet_guard.revision()==0);
+    // A deepening brush intersects the old lower sample envelope. Prove
+    // rooted closure below it, then publish only with a matching new slab.
+    const Root bo{-9,-1,-9},bs{19,6,19},blo{1,-2,-1},bhi{3,0,1};
+    const B::Point bseed{0,-0.25,0};
+    const auto bowl=[](int x,int y,int z){return int(std::lround(64.0*(y+0.5-(x*x+z*z)/16.0)));};
+    const auto deep=[&](int x,int y,int z,int dose){return x>=1&&x<=3&&z>=-1&&z<=1&&y>=-2&&y<=0?std::max(bowl(x,y,z),dose):bowl(x,y,z);};
+    Field bf(bo,bs,bowl);B bb(bf.read(),3,bseed,16);CHECK(run(bb,0));
+    ImplicitStorageRevision lower(bb);
+    Field bottom({0,-1,-2},{5,3,5},[&](int x,int y,int z){return deep(x,y,z,64);});
+    const auto reach=lower.patch(bottom.read(1),3,blo,bhi);
+    std::cerr<<"lower frontier "<<reach.reason<<" y="<<reach.frontier[1]<<"\n";
+    CHECK(std::string_view(reach.reason)=="NEW_OUTLET_OR_UNOBSERVED_ENVELOPE"&&reach.frontier_known&&reach.frontier[1]==-2&&lower.revision()==0);
+    Field ext({0,-3,-2},{5,5,5},[&](int x,int y,int z){return deep(x,y,z,64);});
+    const auto request=lower.patch(ext.read(1),3,blo,bhi);
+    std::cerr<<"lower request "<<request.reason<<"\n";
+    CHECK(std::string_view(request.reason)=="LOWER_ENVELOPE_SLAB_REQUIRED"&&lower.revision()==0);
+    // If the new lower face itself remains reachable, do not mistake
+    // the observation extent for solid terrain or request a commit slab.
+    Field open_lower({0,-3,-2},{5,5,5},[&](int x,int y,int z){
+        return x==2&&y==-3&&z==0?64:deep(x,y,z,64);
+    });
+    const auto still_open=lower.patch(open_lower.read(1),3,blo,bhi);
+    CHECK(std::string_view(still_open.reason)=="NEW_OUTLET_OR_UNOBSERVED_ENVELOPE"&&still_open.frontier_known&&still_open.frontier[1]==-4&&lower.revision()==0);
+    Field slab(request.slab_origin,request.slab_size,[&](int x,int y,int z){return deep(x,y,z,64);});
+    auto bad_slab=slab;bad_slab.bytes[4]^=1;
+    const auto bad=bad_slab.read(1);
+    CHECK(std::string_view(lower.patch(ext.read(1),3,blo,bhi,&bad).reason)=="LOWER_SLAB_UNCHANGED_SEAM_MISMATCH"&&lower.revision()==0);
+    const auto stale_slab=slab.read(0);
+    CHECK(std::string_view(lower.patch(ext.read(1),3,blo,bhi,&stale_slab).reason)=="LOWER_SLAB_UNAVAILABLE_OR_SHAPE"&&lower.revision()==0);
+    const auto sl=slab.read(1);const auto grown=lower.patch(ext.read(1),3,blo,bhi,&sl);
+    std::cerr<<"lower commit "<<grown.reason<<" added="<<grown.added_samples<<"\n";
+    CHECK(std::string_view(grown.reason)=="LOCAL_LOWER_ENVELOPE_EXTENDED"&&grown.lower_added_m==2&&grown.added_samples>0&&grown.new_ml>grown.old_ml&&grown.reused>0);
+    const auto lower_oracle=[&](int dose,std::uint64_t rev){
+        Field full({-9,-3,-9},{19,8,19},[&](int x,int y,int z){return deep(x,y,z,dose);});
+        B oracle(full.read(rev),3,bseed,16);
+        if(!run(oracle,rev)||oracle.profile()->floor_ticks!=lower.profile().floor_ticks||oracle.profile()->ml!=lower.profile().ml)return false;
+        implicit_view::WaterModel model(oracle,*oracle.profile());
+        for(double h:{-0.25,0.0,0.5,1.0}){
+            const auto a=lower.section(h),c=model.water(h);
+            if(!a||!c||std::abs(area(*a)-area(*c))>1e-8)return false;
+        }
+        return true;
+    };
+    CHECK(lower_oracle(64,1));
+    Field again({0,-3,-2},{5,5,5},[&](int x,int y,int z){return deep(x,y,z,32);});
+    const auto after_grow=lower.patch(again.read(2),3,blo,bhi);
+    CHECK(std::string_view(after_grow.status)=="PATCHED"&&lower_oracle(32,2));
+    const auto isolated=[&](int x,int y,int z,int dose){return x==7&&y==-1&&z==0?dose:bowl(x,y,z);};
+    Field isolated_field(bo,bs,[&](int x,int y,int z){return isolated(x,y,z,64);});
+    B isolated_basin(isolated_field.read(),3,bseed,16);CHECK(run(isolated_basin,0));
+    ImplicitStorageRevision isolated_edit(isolated_basin);
+    Field isolated_patch({6,-1,-1},{3,3,3},[&](int x,int y,int z){return isolated(x,y,z,32);});
+    const auto isolated_result=isolated_edit.patch(isolated_patch.read(1),3,{7,-1,0},{7,-1,0});
+    CHECK(std::string_view(isolated_result.status)=="PATCHED"&&isolated_edit.profile().ml==isolated_basin.profile()->ml);
+    std::cout<<"HYD STORAGE LOWER ENVELOPE CORE PASS depth="<<grown.lower_added_m<<" samples="<<grown.added_samples<<" reused="<<grown.reused<<" exact_oracle=true subsequent_edit=true disconnected_portal=true seam_guard=true\n";
     std::cout<<"HYD STORAGE RECONCILE CORE PASS revisions=4 relabelled="<<relabelled<<" expanded_parts="<<enlarged.newly_connected<<" expansions="<<expansions<<" exact_oracle=true exterior_reused=true splits_guarded=true frontier_guarded=true outlet_guarded=true seed_guarded=true\n";
     std::cout<<"HYD STORAGE CLIPPED BOUNDARY CORE PASS changed="<<cr.changed_samples<<" boundary="<<cr.retained_boundary_samples<<" exact_oracle=true surface=true open_rejected=true\n";
     std::cout<<"HYD STORAGE REVISION CORE PASS base_ml="<<prior.ml.back()<<" excavated_ml="<<excavate.new_ml<<" deposited_ml="<<deposit.new_ml<<" dirty_roots="<<excavate.roots<<" reused_parts="<<excavate.reused<<" original_parts="<<old_parts<<" exact_oracle=true surface=true topology_rejected=true stale=true disjoint=true\n";

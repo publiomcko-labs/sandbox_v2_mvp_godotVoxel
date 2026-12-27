@@ -1726,7 +1726,9 @@ func _storage_update(now: int,revision: int,generation: int) -> bool:
             var receipt: Dictionary=STORAGE_CONTROL.patch_model(_implicit_current_model,runtime.geometry_query,_storage_control.profile,_local_events[0],generation)
             if receipt.status=="PENDING" and now-_storage_patch_started<5000:
                 if receipt.get("reason")=="RECONCILE_EXPAND":
-                    print("HYD_LAB STORAGE_RECONCILE_EXPAND scenario=",_scenario," revision=",revision," frontier=",receipt.frontier," attempt=",receipt.expansions," origin=",receipt.next_origin," size=",receipt.next_size)
+                    print("HYD_LAB STORAGE_RECONCILE_EXPAND scenario=",_scenario," revision=",revision," frontier=",receipt.frontier," attempt=",receipt.expansions," origin=",receipt.next_origin," size=",receipt.next_size," lower_growth=",receipt.get("lower_growth",false))
+                elif receipt.get("reason")=="LOWER_ENVELOPE_SLAB_REQUIRED":
+                    print("HYD_LAB STORAGE_LOWER_SLAB_REQUEST scenario=",_scenario," revision=",revision," origin=",receipt.slab_origin," size=",receipt.slab_size)
                 _show("Reconciliando regiao editada; estoque mantido %.1f L.\nAzul claro = ultima superficie validada, referencia."%(float(stock)/1000.0))
                 return false
             if receipt.status!="PATCHED":
@@ -1740,11 +1742,11 @@ func _storage_update(now: int,revision: int,generation: int) -> bool:
                     _local_level=_storage_control.level()
                     _local_draw_water()
                     _storage_changed=_storage_changed or int(receipt.new_ml)!=int(receipt.old_ml)
-                    if receipt.reason in ["LOCAL_EQUIVALENT_BOUNDARY","LOCAL_ROOTED_RECONCILE"]:
+                    if receipt.reason in ["LOCAL_EQUIVALENT_BOUNDARY","LOCAL_ROOTED_RECONCILE","LOCAL_LOWER_ENVELOPE_EXTENDED"]:
                         _storage_edited_bounds.append(_local_events[0].bounds)
                     _storage_section={}
                     _storage_next=0
-                    print("HYD_LAB STORAGE_PATCH PASS scenario=",_scenario," revision=",revision," reason=",receipt.reason," roots=",receipt.roots," reused=",receipt.reused," old_capacity_ml=",receipt.old_ml," capacity_ml=",receipt.new_ml," stock_before_ml=",stock," stock_after_ml=",_storage_control.stock_ml," old_level_m=",old_level," level_m=",_local_level," excess_ml=",_storage_control.excess_ml()," conserved=true scout_relaunches=0 changed_samples=",receipt.get("changed_samples",0)," retained_boundary_samples=",receipt.get("retained_boundary_samples",0)," exterior_checked=",receipt.get("exterior_checked",0)," exterior_relabelled=",receipt.get("exterior_relabelled",0)," new_connected=",receipt.get("newly_connected",0)," expansions=",receipt.get("expansions",0))
+                    print("HYD_LAB STORAGE_PATCH PASS scenario=",_scenario," revision=",revision," reason=",receipt.reason," roots=",receipt.roots," reused=",receipt.reused," old_capacity_ml=",receipt.old_ml," capacity_ml=",receipt.new_ml," stock_before_ml=",stock," stock_after_ml=",_storage_control.stock_ml," old_level_m=",old_level," level_m=",_local_level," excess_ml=",_storage_control.excess_ml()," conserved=true scout_relaunches=0 changed_samples=",receipt.get("changed_samples",0)," retained_boundary_samples=",receipt.get("retained_boundary_samples",0)," exterior_checked=",receipt.get("exterior_checked",0)," exterior_relabelled=",receipt.get("exterior_relabelled",0)," new_connected=",receipt.get("newly_connected",0)," expansions=",receipt.get("expansions",0)," lower_added_m=",receipt.get("lower_added_m",0)," added_samples=",receipt.get("added_samples",0))
     if not _storage_fault.is_empty():
         _storage_source=false
         _storage_section={}

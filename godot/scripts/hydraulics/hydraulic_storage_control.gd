@@ -142,24 +142,49 @@ static func patch_model(model: RefCounted,geo: RefCounted,previous: Dictionary,e
     var budget:=1024 if expansions==0 else 3072
     if mini(size.x,mini(size.y,size.z))<3 or maxi(size.x,maxi(size.y,size.z))>64 or (size.x-1)*(size.y-1)*(size.z-1)>budget:
         return {"status":"INCONCLUSIVE","reason":"PATCH_BUDGET_OR_ENVELOPE","expansions":expansions}
-    var f: Dictionary=geo.capture_field(a,size)
-    if not f.get("available",false) or f.get("revision")!=event.revision or f.get("generation")!=generation or f.get("origin")!=a or f.get("size")!=size:
-        return {"status":"PENDING","reason":"PATCH_CAPTURE_UNAVAILABLE","expansions":expansions}
-    var receipt: Dictionary=model.storage_patch(f.bytes,a,size,event.revision,generation,lo,hi)
+    var receipt: Dictionary
+    if event.has("lower_slab_origin"):
+        var so: Vector3i=event.lower_slab_origin
+        var ss: Vector3i=event.lower_slab_size
+        var slab: Dictionary=geo.capture_field(so,ss)
+        if not slab.get("available",false) or slab.get("revision")!=event.revision or slab.get("generation")!=generation or slab.get("origin")!=so or slab.get("size")!=ss:
+            return {"status":"PENDING","reason":"LOWER_SLAB_CAPTURE_UNAVAILABLE","expansions":expansions}
+        receipt=model.storage_patch_extended(event.lower_patch_bytes,a,size,event.revision,generation,lo,hi,slab.bytes,so,ss)
+    else:
+        var f: Dictionary=geo.capture_field(a,size)
+        if not f.get("available",false) or f.get("revision")!=event.revision or f.get("generation")!=generation or f.get("origin")!=a or f.get("size")!=size:
+            return {"status":"PENDING","reason":"PATCH_CAPTURE_UNAVAILABLE","expansions":expansions}
+        receipt=model.storage_patch(f.bytes,a,size,event.revision,generation,lo,hi)
+        if receipt.get("reason")=="LOWER_ENVELOPE_SLAB_REQUIRED":
+            event["lower_patch_bytes"]=f.bytes
+            event["lower_slab_origin"]=receipt.slab_origin
+            event["lower_slab_size"]=receipt.slab_size
+            receipt["status"]="PENDING"
+            receipt["expansions"]=expansions
+            return receipt
     receipt["expansions"]=expansions
-    if receipt.get("reason")!="RECONCILE_EXPAND" or not receipt.get("frontier_known",false):
+    if not receipt.get("frontier_known",false):
         return receipt
     var frontier: Vector3i=receipt.frontier
-    if expansions>=4 or frontier.x<origin.x or frontier.y<origin.y or frontier.z<origin.z or frontier.x>=last.x or frontier.y>=last.y or frontier.z>=last.z:
+    var lower: bool=receipt.get("reason")=="NEW_OUTLET_OR_UNOBSERVED_ENVELOPE" and frontier.y<origin.y and frontier.x>=origin.x and frontier.x<last.x and frontier.z>=origin.z and frontier.z<last.z
+    if receipt.get("reason")!="RECONCILE_EXPAND" and not lower:
+        return receipt
+    var envelope_a:=origin
+    if lower or a.y<origin.y:
+        envelope_a.y-=12
+    if expansions>=4 or frontier.x<origin.x or frontier.y<envelope_a.y or frontier.z<origin.z or frontier.x>=last.x or frontier.y>=last.y or frontier.z>=last.z:
         receipt["reason"]="RECONCILE_EXPANSION_LIMIT"
         return receipt
-    # Expand toward the actual reached frontier, at most three metres on
-    # its axis, with one new capture per frame. No synthetic boundary wall.
+    # Expand only toward a rooted frontier. A lower extension is bounded
+    # separately from lateral/unobserved exits, which remain inconclusive.
     var next_a:=a
     var next_b:=b
     for axis in range(3):
         if frontier[axis]<a[axis]:
-            next_a[axis]=maxi(origin[axis],frontier[axis]-2)
+            var target:=frontier[axis]-2
+            if lower and axis==1:
+                target=mini(target,lo.y-1)
+            next_a[axis]=maxi(envelope_a[axis],target)
         elif frontier[axis]>=b[axis]:
             next_b[axis]=mini(last[axis],frontier[axis]+3)
     var next_size:=next_b-next_a+Vector3i.ONE
@@ -170,6 +195,8 @@ static func patch_model(model: RefCounted,geo: RefCounted,previous: Dictionary,e
     event["patch_b"]=next_b
     event["patch_expansions"]=expansions+1
     receipt["status"]="PENDING"
+    receipt["reason"]="RECONCILE_EXPAND"
+    receipt["lower_growth"]=lower
     receipt["expansions"]=expansions+1
     receipt["next_origin"]=next_a
     receipt["next_size"]=next_size

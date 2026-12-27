@@ -84,6 +84,41 @@ func expansion_focal() -> bool:
     print("HYD STORAGE EXPANSION DRIVER FOCAL PASS captures=",geo.reads," unchanged_dirty_bounds=true frame_bounded=true")
     return true
 
+# The driver must not capture a full envelope or change dirty bounds.
+class LowerFixture extends RefCounted:
+    var calls:=0
+    var same_dirty:=true
+    var slab_ok:=false
+    func storage_patch(_bytes: PackedByteArray,_o: Vector3i,_s: Vector3i,_rev: int,_gen: int,lo: Vector3i,hi: Vector3i) -> Dictionary:
+        calls+=1
+        same_dirty=same_dirty and lo==Vector3i(1,-2,-1) and hi==Vector3i(3,0,1)
+        if calls==1:
+            return {"status":"INCONCLUSIVE","reason":"NEW_OUTLET_OR_UNOBSERVED_ENVELOPE","frontier_known":true,"frontier":Vector3i(2,-2,0)}
+        return {"status":"INCONCLUSIVE","reason":"LOWER_ENVELOPE_SLAB_REQUIRED","slab_origin":Vector3i(-9,-4,-9),"slab_size":Vector3i(19,4,19)}
+    func storage_patch_extended(_bytes: PackedByteArray,o: Vector3i,s: Vector3i,_rev: int,_gen: int,lo: Vector3i,hi: Vector3i,_slab: PackedByteArray,so: Vector3i,ss: Vector3i) -> Dictionary:
+        calls+=1
+        same_dirty=same_dirty and lo==Vector3i(1,-2,-1) and hi==Vector3i(3,0,1)
+        slab_ok=o==Vector3i(0,-4,-2) and s==Vector3i(5,6,5) and so==Vector3i(-9,-4,-9) and ss==Vector3i(19,4,19)
+        return {"status":"PATCHED","reason":"LOCAL_LOWER_ENVELOPE_EXTENDED"}
+
+func lower_driver_focal() -> bool:
+    var geo:=CaptureFixture.new()
+    geo.reader=func(_o: Vector3i,_s: Vector3i): return PackedByteArray()
+    var model:=LowerFixture.new()
+    var previous:={"revision":0,"generation":3,"origin":Vector3i(-9,-1,-9),"size":Vector3i(19,6,19)}
+    var event:={"revision":1,"bounds":AABB(Vector3(1,-2,-1),Vector3(2,2,2))}
+    var a:=CONTROL.patch_model(model,geo,previous,event,3)
+    if not check(a.status=="PENDING" and a.lower_growth and a.next_origin.y==-4 and geo.reads==1,"lower frontier bounded"):
+        return false
+    var b:=CONTROL.patch_model(model,geo,previous,event,3)
+    if not check(b.status=="PENDING" and b.reason=="LOWER_ENVELOPE_SLAB_REQUIRED" and geo.reads==2,"slab request deferred"):
+        return false
+    var c:=CONTROL.patch_model(model,geo,previous,event,3)
+    if not check(c.status=="PATCHED" and c.expansions==1 and geo.reads==3 and model.calls==3 and model.same_dirty and model.slab_ok,"lower slab transaction"):
+        return false
+    print("HYD STORAGE LOWER DRIVER FOCAL PASS captures=",geo.reads," unchanged_dirty_bounds=true slab_only=true frame_bounded=true")
+    return true
+
 func field_bytes(o: Vector3i,s: Vector3i,sample: Callable) -> PackedByteArray:
     var bytes:=PackedByteArray()
     bytes.resize(s.x*s.y*s.z*2)
@@ -173,6 +208,48 @@ func reconcile_native() -> bool:
     if not check(split.get("reason")=="SPLIT_REQUIRES_STOCK_PARTITION" and dm.storage_profile(1,3).capacity_samples_ml==joined.implicit_profile(1,3).capacity_samples_ml,"split guard atomic"):
         return false
     print("HYD STORAGE RECONCILE NATIVE PASS revisions=4 exterior_relabelled=",relabelled," expansions=",result.expansions," new_connected=",result.newly_connected," exact_oracle=true conserved=true split_guard=true")
+    return true
+
+func lower_sample(x: int,y: int,z: int,dose: int) -> int:
+    var raw:=roundi(64.0*(float(y)+0.5-float(x*x+z*z)/16.0))
+    if dose>0 and x>=1 and x<=3 and z>=-1 and z<=1 and y>=-2 and y<=0:
+        return maxi(raw,dose)
+    return raw
+
+func lower_native() -> bool:
+    var o:=Vector3i(-9,-1,-9)
+    var s:=Vector3i(19,6,19)
+    var seed:=Vector3(0,-0.25,0)
+    var src:=discover_field(o,s,seed,0,lower_sample.bind(0))
+    if not check(is_instance_valid(src),"lower producer"):
+        return false
+    var model: RefCounted=src.implicit_editable_model(0,3)
+    if not check(is_instance_valid(model),"lower editable"):
+        return false
+    var prior: Dictionary=model.storage_profile(0,3)
+    var c:=CONTROL.new()
+    var stock:=roundi(float(prior.capacity_ml)*0.6)
+    if not check(c.open(prior,stock),"lower stock"):
+        return false
+    var geo:=CaptureFixture.new()
+    geo.reader=func(a: Vector3i,b: Vector3i): return field_bytes(a,b,lower_sample.bind(64))
+    var event:={"revision":1,"bounds":AABB(Vector3(1,-2,-1),Vector3(2,2,2))}
+    var result: Dictionary={}
+    for attempt in range(6):
+        result=CONTROL.patch_model(model,geo,prior,event,3)
+        if result.status!="PENDING":
+            break
+        if not check(model.storage_profile(0,3).capacity_samples_ml==prior.capacity_samples_ml,"lower transaction pending atomic"):
+            return false
+    if not check(result.get("reason")=="LOCAL_LOWER_ENVELOPE_EXTENDED" and result.lower_added_m>0 and result.added_samples>0 and result.reused>0 and geo.reads>=3,"native lower extension"):
+        return false
+    var updated: Dictionary=model.storage_profile(1,3)
+    var oracle:=discover_field(updated.origin,updated.size,seed,1,lower_sample.bind(64))
+    if not check(is_instance_valid(oracle) and updated.capacity_ml>prior.capacity_ml and updated.capacity_samples_ml==oracle.implicit_profile(1,3).capacity_samples_ml and c.rebind(updated) and c.stock_ml==stock and c.conserved(),"native lower exact curve and stock"):
+        return false
+    if not check(model.storage_section(1,3,c.level()).get("status")=="OBSERVED_STORAGE_SECTION","lower surface"):
+        return false
+    print("HYD STORAGE LOWER ENVELOPE NATIVE PASS depth=",result.lower_added_m," samples=",result.added_samples," captures=",geo.reads," exact_oracle=true conserved=true")
     return true
 
 func native_focal() -> bool:
@@ -265,8 +342,8 @@ func _run() -> void:
     if not check(CONTROL.rate(cut,2.1).status=="INCONCLUSIVE" and not c.rebind(profile(4,12.0)),"no extrapolation or revision gap"):
         return
     print("HYD STORAGE BALANCE FOCAL PASS head_100_m=",h1," head_300_m=",h2," after_edit_m=",h3," restored_m=",final_h," excess_ml=",c.excess_ml()," conserved=true")
-    if not expansion_focal():
+    if not expansion_focal() or not lower_driver_focal():
         return
-    if "--native" in OS.get_cmdline_user_args() and (not native_focal() or not reconcile_native()):
+    if "--native" in OS.get_cmdline_user_args() and (not native_focal() or not reconcile_native() or not lower_native()):
         return
     quit(0)

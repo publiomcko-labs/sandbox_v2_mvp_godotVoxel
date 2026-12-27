@@ -18,6 +18,7 @@ class ImplicitStorageRevision {
     using Delta=std::map<std::int64_t,long double>;
     static constexpr double inf=std::numeric_limits<double>::infinity();
     static constexpr std::size_t max_patch_roots=3072,max_terminals=1024,max_exterior_parts=32768;
+    static constexpr int max_lower_growth=12;
     struct Edge {std::size_t target;double level;};
     struct Terminal {Face face;Root outside;std::size_t node;double level;};
     struct Graph {
@@ -245,7 +246,9 @@ public:
         Root sample{};
         int raw_before=0,raw_after=0;
         int axis=-1;
-        Root capture_origin{},capture_size{};
+        Root capture_origin{},capture_size{},slab_origin{},slab_size{};
+        int lower_added_m=0;
+        std::size_t added_samples=0;
     };
     explicit ImplicitStorageRevision(const B& b):seed_(b.seed_position()),generation_(b.generation()),ceiling_(b.ceiling_ticks()){
         const auto f=b.retained_capture();const auto p=b.profile();
@@ -278,29 +281,43 @@ public:
         if(!apart){r.reason="EDIT_INTERSECTS_CAPTURE";return r;}
         revision_=rev;r.status="PATCHED";r.reason="DISJOINT_REUSED";r.reused=parts_;return r;
     }
-    Receipt patch(const Sdf16Capture& f,std::uint64_t gen,const Root& dirty_lo,const Root& dirty_hi){
+    Receipt patch(const Sdf16Capture& f,std::uint64_t gen,const Root& dirty_lo,const Root& dirty_hi,const Sdf16Capture* slab=nullptr){
         Receipt r;r.old_ml=r.new_ml=profile_.ml.back();
         if(gen!=generation_||f.revision!=revision_+1){r.reason="EPOCH_GAP";return r;}
         if(!f.available){r.reason="UNKNOWN_CAPTURE";return r;}
         r.capture_origin=f.origin;r.capture_size=f.size;
+        // Only the lower observation face may grow in this delivery.
+        // A lateral or upper escape remains a potential outlet. A lower
+        // extension must include the old seam, then prove rooted closure.
+        const bool growing=f.origin[1]<origin_[1];
+        Root envelope_o=origin_,envelope_s=size_,old_o=f.origin,old_s=f.size;
+        if(growing){
+            const auto depth=std::int64_t(origin_[1])-f.origin[1];
+            if(depth>max_lower_growth||std::int64_t(f.origin[1])+f.size[1]<=std::int64_t(origin_[1])+1){r.reason="LOWER_ENVELOPE_LIMIT";return r;}
+            envelope_o[1]=f.origin[1];envelope_s[1]+=int(depth);
+            old_o[1]=origin_[1];old_s[1]-=int(depth);
+            r.slab_origin={origin_[0],f.origin[1],origin_[2]};
+            r.slab_size={size_[0],int(depth)+1,size_[2]};
+            r.lower_added_m=int(depth);
+            r.added_samples=std::size_t(size_[0])*std::size_t(size_[2])*std::size_t(depth);
+            if(std::size_t(envelope_s[0])*std::size_t(envelope_s[1])*std::size_t(envelope_s[2])>implicit_root_limit){r.reason="LOWER_ENVELOPE_BUDGET";return r;}
+        }else if(slab){r.reason="UNEXPECTED_EXTENSION_SLAB";return r;}
         std::size_t count=1,roots=1;
         for(int a=0;a<3;++a){
-            if(f.size[a]<3||f.size[a]>64||f.origin[a]<origin_[a]||std::int64_t(f.origin[a])+f.size[a]>std::int64_t(origin_[a])+size_[a]||
+            if(f.size[a]<3||f.size[a]>64||f.origin[a]<envelope_o[a]||std::int64_t(f.origin[a])+f.size[a]>std::int64_t(envelope_o[a])+envelope_s[a]||
                dirty_lo[a]>dirty_hi[a]||
-               (dirty_lo[a]<=f.origin[a]&&f.origin[a]!=origin_[a])||
-               (dirty_hi[a]>=std::int64_t(f.origin[a])+f.size[a]-1&&std::int64_t(f.origin[a])+f.size[a]!=std::int64_t(origin_[a])+size_[a])){r.reason="PATCH_HALO_OR_ENVELOPE";return r;}
+               (dirty_lo[a]<=f.origin[a]&&f.origin[a]!=envelope_o[a])||
+               (dirty_hi[a]>=std::int64_t(f.origin[a])+f.size[a]-1&&std::int64_t(f.origin[a])+f.size[a]!=std::int64_t(envelope_o[a])+envelope_s[a])){r.reason="PATCH_HALO_OR_ENVELOPE";return r;}
             count*=std::size_t(f.size[a]);roots*=std::size_t(f.size[a]-1);
         }
         if(roots>max_patch_roots||f.bytes.size()!=2*count){r.reason="PATCH_BUDGET";return r;}
-        // The patch's internal halo must remain byte-identical. A face
-        // clipped to the original observed envelope is different: it has
-        // no retained neighbour to reuse. Allow changed samples there
-        // only within the committed edit bounds, and only after proving
-        // that the affected exterior face has no portal below the cap.
-        // In particular, an above-cap top face is not an artificial wall.
+        // Compare only genuinely observed old samples. Unobserved new
+        // lower samples are not given fabricated pre-edit field values.
         std::array<bool,6> touched{};
         for(int z=f.origin[2];z<f.origin[2]+f.size[2];++z)for(int x=f.origin[0];x<f.origin[0]+f.size[0];++x)for(int y=f.origin[1];y<f.origin[1]+f.size[1];++y){
-            const Root k{x,y,z};const auto i=offset(k,f.origin,f.size),j=offset(k,origin_,size_);
+            const Root k{x,y,z};
+            if(!inside(k,origin_,size_,true))continue;
+            const auto i=offset(k,f.origin,f.size),j=offset(k,origin_,size_);
             if(f.bytes[i]==bytes_[j]&&f.bytes[i+1]==bytes_[j+1])continue;
             ++r.changed_samples;
             auto witness=[&](int axis){
@@ -322,28 +339,29 @@ public:
             for(int a=0;a<3;++a)if(k[a]<dirty_lo[a]||k[a]>dirty_hi[a]){
                 witness(a);r.reason="OUTSIDE_DECLARED_EDIT_BOUNDS";return r;
             }
+            if(growing&&k[1]==origin_[1]){touched[2]=true;outer=true;}
             if(outer){++r.retained_boundary_samples;witness(-1);}
         }
-        if(!r.changed_samples){revision_=f.revision;r.status="PATCHED";r.reason="SAMPLES_UNCHANGED";r.reused=parts_;return r;}
-        auto before=graph(field(),f.origin,f.size),after=graph(f,f.origin,f.size);
+        if(!r.changed_samples){
+            if(growing){r.reason="EXTENSION_WITHOUT_RETAINED_CHANGE";return r;}
+            revision_=f.revision;r.status="PATCHED";r.reason="SAMPLES_UNCHANGED";r.reused=parts_;return r;}
+        auto before=graph(field(),old_o,old_s),after=graph(f,f.origin,f.size);
         r.roots=roots;r.terminals=before.terminals.size();
         if(!before.valid||!after.valid){r.reason=after.seed_blocked?"SEED_BLOCKED_REQUIRES_RELOCATION":"LOCAL_GRAPH_UNAVAILABLE";return r;}
+        // A touched face with any portal is not necessarily a reachable
+        // escape. Require the exact rooted proof, not an all-portals veto.
+        bool possible_external=false;
         for(const auto* g:{&before,&after})for(const auto& t:g->terminals)for(int a=0;a<3;++a){
             if((touched[2*a]&&t.outside[a]<origin_[a])||
-               (touched[2*a+1]&&t.outside[a]>=origin_[a]+size_[a]-1)){
-                r.reason="RETAINED_BOUNDARY_OPEN_BELOW_CAP";r.axis=a;return r;
-            }
+               (touched[2*a+1]&&t.outside[a]>=origin_[a]+size_[a]-1))possible_external=true;
         }
-        // A local all-pairs change is a reason to reconcile, not to
-        // automatically reject. Use the exact rooted solution on cached
-        // exterior pieces; their geometry and precomputed curves are reused.
-        const bool same=before.terminals.size()<=256&&equivalent(before,after);
+        const bool same=!growing&&!possible_external&&before.terminals.size()<=256&&equivalent(before,after);
         auto od=local_activation(before),nd=local_activation(after);
         std::vector<std::pair<const Piece*,double>> relabel;
         if(!same){
             // Exact mutates the temporary adjacency, never the retained
             // state. Reproduce the old global labels as well as the new.
-            auto original=exact(before,f.origin,f.size);
+            auto original=exact(before,old_o,old_s);
             if(!original.valid){
                 r.exterior_checked=original.exterior.size();
                 r.reason=std::string_view(original.reason)=="RECONCILE_EXTERIOR_BUDGET"?original.reason:"OLD_EXTERIOR_PROOF_FAILED";
@@ -412,6 +430,38 @@ public:
         auto next=curve(next_delta,floor,ceiling_);
         if(!next||parts_-r.removed+r.inserted==0){r.reason="UPDATED_CURVE_INVALID";return r;}
         r.reused=parts_-r.removed;r.new_ml=next->ml.back();
+        std::vector<std::uint8_t> extended;
+        if(growing){
+            // Closure has been proved using only the local enlarged patch.
+            // Request the unobserved lower slab only now, to retain a
+            // rectangular sample envelope for subsequent edits.
+            if(!slab){r.reason="LOWER_ENVELOPE_SLAB_REQUIRED";return r;}
+            const auto slab_count=std::size_t(r.slab_size[0])*std::size_t(r.slab_size[1])*std::size_t(r.slab_size[2]);
+            if(!slab->available||slab->revision!=f.revision||slab->origin!=r.slab_origin||slab->size!=r.slab_size||slab->bytes.size()!=2*slab_count){
+                r.reason="LOWER_SLAB_UNAVAILABLE_OR_SHAPE";return r;
+            }
+            for(int z=r.slab_origin[2];z<r.slab_origin[2]+r.slab_size[2];++z)
+                for(int x=r.slab_origin[0];x<r.slab_origin[0]+r.slab_size[0];++x)
+                    for(int y=r.slab_origin[1];y<r.slab_origin[1]+r.slab_size[1];++y){
+                        const Root k{x,y,z};const auto i=offset(k,slab->origin,slab->size);
+                        if(inside(k,f.origin,f.size,true)){
+                            const auto j=offset(k,f.origin,f.size);
+                            if(slab->bytes[i]!=f.bytes[j]||slab->bytes[i+1]!=f.bytes[j+1]){r.reason="LOWER_SLAB_PATCH_MISMATCH";return r;}
+                        }else if(y==origin_[1]){
+                            const auto j=offset(k,origin_,size_);
+                            if(slab->bytes[i]!=bytes_[j]||slab->bytes[i+1]!=bytes_[j+1]){r.reason="LOWER_SLAB_UNCHANGED_SEAM_MISMATCH";return r;}
+                        }
+                    }
+            extended.resize(2*std::size_t(envelope_s[0])*std::size_t(envelope_s[1])*std::size_t(envelope_s[2]));
+            auto copy_rows=[&](const Sdf16Capture& source){
+                for(int z=source.origin[2];z<source.origin[2]+source.size[2];++z)for(int x=source.origin[0];x<source.origin[0]+source.size[0];++x){
+                    const Root k{x,source.origin[1],z};
+                    const auto i=offset(k,source.origin,source.size),j=offset(k,envelope_o,envelope_s);
+                    std::copy_n(source.bytes.begin()+std::ptrdiff_t(i),2*std::size_t(source.size[1]),extended.begin()+std::ptrdiff_t(j));
+                }
+            };
+            copy_rows(field());copy_rows(*slab);copy_rows(f);
+        }
         // All allocation/validation completed; commit atomic under owner
         // thread. std::map node transfer does not allocate replacement nodes.
         for(int z=f.origin[2];z<f.origin[2]+f.size[2]-1;++z)for(int x=f.origin[0];x<f.origin[0]+f.size[0]-1;++x)for(int y=f.origin[1];y<f.origin[1]+f.size[1]-1;++y)pieces_.erase({x,y,z});
@@ -422,11 +472,12 @@ public:
             for(auto& p:parts)if(&p==old){p.activation=level;break;}
         }
         delta_.swap(next_delta);profile_=std::move(*next);parts_=r.reused+r.inserted;
-        for(int z=f.origin[2];z<f.origin[2]+f.size[2];++z)for(int x=f.origin[0];x<f.origin[0]+f.size[0];++x){
+        if(growing){bytes_.swap(extended);origin_=envelope_o;size_=envelope_s;}
+        else for(int z=f.origin[2];z<f.origin[2]+f.size[2];++z)for(int x=f.origin[0];x<f.origin[0]+f.size[0];++x){
             const Root k{x,f.origin[1],z};const auto i=offset(k,f.origin,f.size),j=offset(k,origin_,size_);
             std::copy_n(f.bytes.begin()+std::ptrdiff_t(i),2*std::size_t(f.size[1]),bytes_.begin()+std::ptrdiff_t(j));
         }
-        revision_=f.revision;r.status="PATCHED";r.reason=same?"LOCAL_EQUIVALENT_BOUNDARY":"LOCAL_ROOTED_RECONCILE";return r;
+        revision_=f.revision;r.status="PATCHED";r.reason=growing?"LOCAL_LOWER_ENVELOPE_EXTENDED":same?"LOCAL_EQUIVALENT_BOUNDARY":"LOCAL_ROOTED_RECONCILE";return r;
     }
     std::optional<std::vector<Point>> section(double h)const{
         if(!std::isfinite(h)||h<double(profile_.floor_ticks)/16||h>cap())return {};
