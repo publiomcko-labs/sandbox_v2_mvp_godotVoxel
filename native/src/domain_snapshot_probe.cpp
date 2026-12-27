@@ -1,5 +1,6 @@
 #include "domain_snapshot_probe.hpp"
 #include <godot_cpp/variant/packed_int32_array.hpp>
+#include <godot_cpp/variant/packed_float64_array.hpp>
 #include "clean_hydraulics/snapshot_probe.hpp"
 #include "clean_hydraulics/implicit_basin_view.hpp"
 #include <godot_cpp/variant/packed_vector3_array.hpp>
@@ -18,8 +19,8 @@ void DomainSnapshotProbe::_bind_methods(){
     ClassDB::bind_method(D_METHOD("implicit_water_model","revision","generation"),&DomainSnapshotProbe::implicit_water_model);
     ClassDB::bind_method(D_METHOD("implicit_editable_model","revision","generation"),&DomainSnapshotProbe::implicit_editable_model);
     ClassDB::bind_method(D_METHOD("storage_profile","revision","generation"),&DomainSnapshotProbe::storage_profile);
-    ClassDB::bind_method(D_METHOD("storage_patch","bytes","origin","size","revision","generation","dirty_lo","dirty_hi","stock_ml"),&DomainSnapshotProbe::storage_patch,DEFVAL(int64_t(-1)));
-    ClassDB::bind_method(D_METHOD("storage_patch_extended","bytes","origin","size","revision","generation","dirty_lo","dirty_hi","slab_bytes","slab_origin","slab_size","stock_ml"),&DomainSnapshotProbe::storage_patch_extended,DEFVAL(int64_t(-1)));
+    ClassDB::bind_method(D_METHOD("storage_patch","bytes","origin","size","revision","generation","dirty_lo","dirty_hi","stock_ml","resolve_partition"),&DomainSnapshotProbe::storage_patch,DEFVAL(int64_t(-1)),DEFVAL(false));
+    ClassDB::bind_method(D_METHOD("storage_patch_extended","bytes","origin","size","revision","generation","dirty_lo","dirty_hi","slab_bytes","slab_origin","slab_size","stock_ml","resolve_partition"),&DomainSnapshotProbe::storage_patch_extended,DEFVAL(int64_t(-1)),DEFVAL(false));
     ClassDB::bind_method(D_METHOD("storage_disjoint","dirty_lo","dirty_hi","revision","generation"),&DomainSnapshotProbe::storage_disjoint);
     ClassDB::bind_method(D_METHOD("storage_section","revision","generation","height"),&DomainSnapshotProbe::storage_section);
     ClassDB::bind_method(D_METHOD("water_profile","revision","generation"),&DomainSnapshotProbe::water_profile);
@@ -181,6 +182,14 @@ Dictionary DomainSnapshotProbe::storage_profile(int64_t revision,int64_t generat
     out["status"]="OBSERVED_STORAGE";out["floor_ticks"]=p.floor_ticks;out["ceiling_ticks"]=p.ceiling_ticks;
     out["capacity_ml"]=p.ml.back();out["capacity_samples_ml"]=curve;out["parts"]=int64_t(editable_storage_->parts());
     out["origin"]=Vector3i(o[0],o[1],o[2]);out["size"]=Vector3i(s[0],s[1],s[2]);
+    const auto& partition=editable_storage_->partition();
+    out["partitioned_water"]=bool(partition);
+    if(partition){
+        PackedFloat64Array levels;PackedInt64Array stocks;
+        for(const auto& pool:partition->pools){levels.push_back(pool.level);stocks.push_back(pool.stock_ml);}
+        out["pool_levels_m"]=levels;out["pool_stock_ml"]=stocks;out["partition_stock_ml"]=partition->stock_ml;
+        out["primary_level_m"]=partition->primary_level;
+    }
     const auto& a=editable_storage_->anchor();out["hydraulic_anchor"]=Vector3(real_t(a[0]),real_t(a[1]),real_t(a[2]));return out;
 }
 namespace {
@@ -203,21 +212,21 @@ Dictionary storage_receipt(Dictionary out,const sandbox::clean_hydraulics::Impli
     out["anchor_before"]=Vector3(real_t(r.anchor_before[0]),real_t(r.anchor_before[1]),real_t(r.anchor_before[2]));
     out["anchor_after"]=Vector3(real_t(r.anchor_after[0]),real_t(r.anchor_after[1]),real_t(r.anchor_after[2]));
     out["old_floor_ticks"]=r.old_floor_ticks;out["new_floor_ticks"]=r.new_floor_ticks;
-    out["old_head"]=r.old_head;out["new_head"]=r.new_head;out["split_sill"]=r.split_sill;return out;
+    out["old_head"]=r.old_head;out["new_head"]=r.new_head;out["split_sill"]=r.split_sill;out["pool_count"]=int64_t(r.pool_count);out["partition_visits"]=int64_t(r.partition_visits);return out;
 }
 }
-Dictionary DomainSnapshotProbe::storage_patch(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3i dirty_lo,Vector3i dirty_hi,int64_t stock_ml){
+Dictionary DomainSnapshotProbe::storage_patch(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3i dirty_lo,Vector3i dirty_hi,int64_t stock_ml,bool resolve_partition){
     auto out=implicit_observation(revision,generation);
     if(!editable_storage_||revision<0||generation<=0)return out;
-    try{return storage_receipt(out,editable_storage_->patch(implicit_capture(bytes,origin,size,revision),uint64_t(generation),{dirty_lo.x,dirty_lo.y,dirty_lo.z},{dirty_hi.x,dirty_hi.y,dirty_hi.z},nullptr,stock_ml));}
+    try{return storage_receipt(out,editable_storage_->patch(implicit_capture(bytes,origin,size,revision),uint64_t(generation),{dirty_lo.x,dirty_lo.y,dirty_lo.z},{dirty_hi.x,dirty_hi.y,dirty_hi.z},nullptr,stock_ml,resolve_partition));}
     catch(const std::exception&){out["status"]="RESOURCE_LIMIT";return out;}
 }
-Dictionary DomainSnapshotProbe::storage_patch_extended(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3i dirty_lo,Vector3i dirty_hi,const PackedByteArray& slab_bytes,Vector3i slab_origin,Vector3i slab_size,int64_t stock_ml){
+Dictionary DomainSnapshotProbe::storage_patch_extended(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3i dirty_lo,Vector3i dirty_hi,const PackedByteArray& slab_bytes,Vector3i slab_origin,Vector3i slab_size,int64_t stock_ml,bool resolve_partition){
     auto out=implicit_observation(revision,generation);
     if(!editable_storage_||revision<0||generation<=0)return out;
     try{
         const auto slab=implicit_capture(slab_bytes,slab_origin,slab_size,revision);
-        return storage_receipt(out,editable_storage_->patch(implicit_capture(bytes,origin,size,revision),uint64_t(generation),{dirty_lo.x,dirty_lo.y,dirty_lo.z},{dirty_hi.x,dirty_hi.y,dirty_hi.z},&slab,stock_ml));
+        return storage_receipt(out,editable_storage_->patch(implicit_capture(bytes,origin,size,revision),uint64_t(generation),{dirty_lo.x,dirty_lo.y,dirty_lo.z},{dirty_hi.x,dirty_hi.y,dirty_hi.z},&slab,stock_ml,resolve_partition));
     }catch(const std::exception&){out["status"]="RESOURCE_LIMIT";return out;}
 }
 Dictionary DomainSnapshotProbe::storage_disjoint(Vector3i dirty_lo,Vector3i dirty_hi,int64_t revision,int64_t generation){

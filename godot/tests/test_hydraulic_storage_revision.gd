@@ -62,7 +62,7 @@ class CaptureFixture extends RefCounted:
 class ExpandFixture extends RefCounted:
     var calls:=0
     var same_dirty:=true
-    func storage_patch(_bytes: PackedByteArray,_o: Vector3i,_s: Vector3i,_rev: int,_gen: int,lo: Vector3i,hi: Vector3i,_stock: int=-1) -> Dictionary:
+    func storage_patch(_bytes: PackedByteArray,_o: Vector3i,_s: Vector3i,_rev: int,_gen: int,lo: Vector3i,hi: Vector3i,_stock: int=-1,_resolve: bool=false) -> Dictionary:
         calls+=1
         same_dirty=same_dirty and lo==Vector3i.ZERO and hi==Vector3i.ZERO
         if calls==1:
@@ -90,14 +90,14 @@ class LowerFixture extends RefCounted:
     var same_dirty:=true
     var slab_ok:=false
     var stock_ok:=true
-    func storage_patch(_bytes: PackedByteArray,_o: Vector3i,_s: Vector3i,_rev: int,_gen: int,lo: Vector3i,hi: Vector3i,_stock: int=-1) -> Dictionary:
+    func storage_patch(_bytes: PackedByteArray,_o: Vector3i,_s: Vector3i,_rev: int,_gen: int,lo: Vector3i,hi: Vector3i,_stock: int=-1,_resolve: bool=false) -> Dictionary:
         calls+=1
         same_dirty=same_dirty and lo==Vector3i(1,-2,-1) and hi==Vector3i(3,0,1)
         stock_ok=stock_ok and _stock==1234567
         if calls==1:
             return {"status":"INCONCLUSIVE","reason":"NEW_OUTLET_OR_UNOBSERVED_ENVELOPE","frontier_known":true,"frontier":Vector3i(2,-2,0)}
         return {"status":"INCONCLUSIVE","reason":"LOWER_ENVELOPE_SLAB_REQUIRED","slab_origin":Vector3i(-9,-4,-9),"slab_size":Vector3i(19,4,19)}
-    func storage_patch_extended(_bytes: PackedByteArray,o: Vector3i,s: Vector3i,_rev: int,_gen: int,lo: Vector3i,hi: Vector3i,_slab: PackedByteArray,so: Vector3i,ss: Vector3i,_stock: int=-1) -> Dictionary:
+    func storage_patch_extended(_bytes: PackedByteArray,o: Vector3i,s: Vector3i,_rev: int,_gen: int,lo: Vector3i,hi: Vector3i,_slab: PackedByteArray,so: Vector3i,ss: Vector3i,_stock: int=-1,_resolve: bool=false) -> Dictionary:
         calls+=1
         same_dirty=same_dirty and lo==Vector3i(1,-2,-1) and hi==Vector3i(3,0,1)
         stock_ok=stock_ok and _stock==1234567
@@ -310,6 +310,29 @@ func anchor_native() -> bool:
     var trap: Dictionary=tm.storage_patch(field_bytes(to,ts,twin_sample.bind(4)),to,ts,1,3,Vector3i(-3,-4,-2),Vector3i(-1,2,2),wet_stock)
     if not check(trap.reason=="WET_SPLIT_REQUIRES_STOCK_PARTITION" and tm.storage_profile(0,3).capacity_samples_ml==before.capacity_samples_ml and tm.storage_profile(1,3).status=="STALE","wet split transaction atomic"):
         return false
+    var wc:=CONTROL.new()
+    if not check(wc.open(before,wet_stock),"partition stock open"):
+        return false
+    var resolved: Dictionary=tm.storage_patch(field_bytes(to,ts,twin_sample.bind(4)),to,ts,1,3,Vector3i(-3,-4,-2),Vector3i(-1,2,2),wet_stock,true)
+    var split_profile: Dictionary=tm.storage_profile(1,3)
+    if not check(resolved.status=="PATCHED" and wc.rebind(split_profile) and wc.partitioned() and wc.conserved() and split_profile.pool_stock_ml.size()>=2 and not wc.step(100.0,0.0),"wet partition and frozen balance"):
+        return false
+    var lower:=wc.level()
+    var upper: float=split_profile.pool_levels_m[0]
+    for h in split_profile.pool_levels_m:
+        upper=maxf(upper,h)
+    var vertices: PackedVector3Array=tm.storage_section(1,3,lower).vertices
+    var has_low:=false
+    var has_high:=false
+    for v in vertices:
+        has_low=has_low or absf(v.y-lower)<0.00001
+        has_high=has_high or absf(v.y-upper)<0.00001
+    if not check(upper>lower+0.1 and has_low and has_high,"independent native surfaces"):
+        return false
+    var deeper: Dictionary=tm.storage_patch(field_bytes(to,ts,twin_sample.bind(5)),to,ts,2,3,Vector3i(-3,-4,-2),Vector3i(-1,2,2),wet_stock,true)
+    if not check(deeper.status=="PATCHED" and wc.rebind(tm.storage_profile(2,3)) and wc.stock_ml==wet_stock and wc.conserved() and wc.level()<lower and tm.storage_section(2,3,wc.level()).vertices.size()>0,"continued edit after division"):
+        return false
+    print("HYD STORAGE WET PARTITION NATIVE PASS pools=",split_profile.pool_stock_ml.size()," stock_ml=",wet_stock," levels=",split_profile.pool_levels_m," after=",wc.level()," continued=true conserved=true")
     print("HYD STORAGE LOWEST ANCHOR NATIVE PASS revisions=3 floor_below_original=true exact_oracle=true wet_split_guard=true conserved=true")
     return true
 
@@ -408,6 +431,22 @@ func _run() -> void:
     if not check(CONTROL.rate(cut,2.1).status=="INCONCLUSIVE" and not c.rebind(profile(4,12.0)),"no extrapolation or revision gap"):
         return
     print("HYD STORAGE BALANCE FOCAL PASS head_100_m=",h1," head_300_m=",h2," after_edit_m=",h3," restored_m=",final_h," excess_ml=",c.excess_ml()," conserved=true")
+    var pc:=CONTROL.new()
+    if not check(pc.open(profile(0,10.0),9000000),"partition controller initial"):
+        return
+    var pp:=profile(1,12.0)
+    pp.merge({"partitioned_water":true,"pool_levels_m":PackedFloat64Array([0.2,0.8]),"pool_stock_ml":PackedInt64Array([3000000,6000000]),"partition_stock_ml":9000000,"primary_level_m":0.2})
+    var invalid:=pp.duplicate(true)
+    invalid.partition_stock_ml=8999999
+    if not check(not pc.rebind(invalid) and pc.rebind(pp) and pc.partitioned() and pc.level()==0.2 and pc.conserved() and not pc.step(300.0,100.0) and pc.stock_ml==9000000,"independent stocks checked, no unowned discharge"):
+        return
+    var later:=pp.duplicate(true)
+    later.revision=2
+    later.pool_levels_m=PackedFloat64Array([0.1,0.8])
+    later.primary_level_m=0.1
+    if not check(pc.rebind(later) and pc.level()==0.1 and pc.conserved(),"partition controller subsequent revision"):
+        return
+    print("HYD STORAGE PARTITION CONTROL FOCAL PASS bad_sum_rejected=true frozen_balance=true subsequent=true")
     if not expansion_focal() or not lower_driver_focal():
         return
     if "--native" in OS.get_cmdline_user_args() and (not native_focal() or not reconcile_native() or not lower_native() or not anchor_native()):

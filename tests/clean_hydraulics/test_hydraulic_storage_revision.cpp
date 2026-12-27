@@ -305,9 +305,28 @@ int main(){
     const auto trap=wet.patch(twin_patch.read(1),3,{-3,-4,-2},{-1,2,2},nullptr,wet_stock);
     std::cerr<<"wet split "<<trap.reason<<" before="<<trap.old_head<<" after="<<trap.new_head<<" sill="<<trap.split_sill<<"\n";
     CHECK(std::string_view(trap.reason)=="WET_SPLIT_REQUIRES_STOCK_PARTITION"&&trap.old_head>trap.new_head&&trap.split_sill>=trap.new_head&&wet.revision()==0&&wet.profile().ml==wet_prior.ml&&wet.anchor()==wet_anchor);
+    const auto split=wet.patch(twin_patch.read(1),3,{-3,-4,-2},{-1,2,2},nullptr,wet_stock,true);
+    std::cerr<<"partition "<<split.reason<<" visits="<<split.partition_visits<<" pools="<<split.pool_count<<" new="<<split.new_head<<"\n";
+    CHECK(std::string_view(split.status)=="PATCHED"&&wet.partition()&&wet.partition()->pools.size()>=2&&wet.partition()->stock_ml==wet_stock);
+    std::int64_t combined=0;double low=1e9,high_head=-1e9;
+    for(const auto& pool:wet.partition()->pools){combined+=pool.stock_ml;low=std::min(low,pool.level);high_head=std::max(high_head,pool.level);}
+    CHECK(combined==wet_stock&&high_head>low+0.1&&std::abs(high_head-0.5)<1e-6);
+    const auto section=wet.section(low);CHECK(section&&!section->empty());
+    bool lower_surface=false,upper_surface=false;
+    for(const auto& v:*section){lower_surface|=std::abs(v[1]-low)<1e-6;upper_surface|=std::abs(v[1]-high_head)<1e-6;}
+    CHECK(lower_surface&&upper_surface);
+    Field deeper({-4,-5,-3},{5,9,7},[&](int x,int y,int z){return twins(x,y,z,5);});
+    const auto further=wet.patch(deeper.read(2),3,{-3,-4,-2},{-1,2,2},nullptr,wet_stock,true);
+    std::cerr<<"post split "<<further.reason<<" visits="<<further.partition_visits<<" pools="<<further.pool_count<<" new="<<further.new_head<<"\n";
+    CHECK(std::string_view(further.status)=="PATCHED"&&wet.revision()==2&&wet.partition()->stock_ml==wet_stock&&further.new_head<low);
+    const auto after_partition=*wet.partition();
+    const auto denied=wet.patch(twin_patch.read(3),3,{-3,-4,-2},{-1,2,2},nullptr,wet_stock-1,true);
+    CHECK(std::string_view(denied.reason)=="PARTITION_STOCK_MISMATCH"&&wet.revision()==2&&wet.partition()->stock_ml==wet_stock);
+    CHECK(std::abs(after_partition.pools.back().level-high_head)<1e-6||std::abs(after_partition.pools.front().level-high_head)<1e-6);
+    std::cout<<"HYD STORAGE WET PARTITION CORE PASS pools="<<split.pool_count<<" subsequent="<<further.pool_count<<" stock_ml="<<wet_stock<<" lower="<<low<<" upper="<<high_head<<" after="<<further.new_head<<"\n";
     ImplicitStorageRevision connected_high(tb);
     const auto high=connected_high.patch(twin_patch.read(1),3,{-3,-4,-2},{-1,2,2},nullptr,wet_prior.ml.back());
-    CHECK(std::string_view(high.status)=="PATCHED"&&high.new_head>trap.split_sill);
+    CHECK(std::string_view(high.status)=="PATCHED"&&high.new_head>trap.split_sill&&!connected_high.partition());
     // Raising terrain may cover the old witness. With real surviving
     // water, relocate within that same proved component, not a new Scout.
     ImplicitStorageRevision buried(ab);

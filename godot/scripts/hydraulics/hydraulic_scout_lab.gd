@@ -870,6 +870,10 @@ func _on_input(event: InputEvent) -> void:
                 KEY_P:
                     _local_initial_auto=false
                     if _storage_mode:
+                        if is_instance_valid(_storage_control) and _storage_control.partitioned():
+                            _show("Divisao: fonte e descarga suspensas; edicoes continuam habilitadas.")
+                            root.set_input_as_handled()
+                            return
                         _storage_source=not _storage_source
                         _storage_next=0
                         root.set_input_as_handled()
@@ -1645,6 +1649,25 @@ func _local_frame(now: int) -> void:
         return
     if _storage_mode and not _storage_update(now,revision,generation):
         return
+    if _storage_mode and _storage_control.partitioned():
+        # Only the finite stock/geometry transaction is qualified here.
+        # Mouth flow needs independent ownership for every wet component.
+        _storage_source=false
+        if not _local_events.is_empty() or not _adaptive_last.is_empty() or _mode!="IMPLICIT_ADAPTIVE_READY":
+            _local_events.clear()
+            _adaptive_last={}
+            _adaptive_clear_mesh()
+            _local_anchor_visual("VAZAO SUSPENSA")
+            _mode="IMPLICIT_ADAPTIVE_READY"
+        if now>=_local_hud_due:
+            _local_hud_due=now+200
+            var levels: PackedFloat64Array=_storage_control.profile.pool_levels_m
+            var stocks: PackedInt64Array=_storage_control.profile.pool_stock_ml
+            var lines: PackedStringArray=[]
+            for i in mini(levels.size(),4):
+                lines.append("%d: %.3f m / %.1f L"%[i+1,levels[i],float(stocks[i])/1000.0])
+            _show("Rev %d | %d componentes | estoque %.1f L\n"%[revision,levels.size(),float(_storage_control.stock_ml)/1000.0]+" | ".join(lines)+"\nFonte/descarga suspensas; edicoes habilitadas.\nAzul escuro: superficies validadas; massa conservada.")
+        return
     if not _adaptive_job.current() or not _local_events.is_empty():
         var had_edit:=not _local_events.is_empty()
         var policy: String=_adaptive_job.apply_epoch(revision,generation,_local_events)
@@ -1769,6 +1792,9 @@ func _storage_update(now: int,revision: int,generation: int) -> bool:
                     _storage_section={}
                     _storage_next=0
                     print("HYD_LAB STORAGE_PATCH PASS scenario=",_scenario," revision=",revision," reason=",receipt.reason," roots=",receipt.roots," reused=",receipt.reused," old_capacity_ml=",receipt.old_ml," capacity_ml=",receipt.new_ml," stock_before_ml=",stock," stock_after_ml=",_storage_control.stock_ml," old_level_m=",old_level," level_m=",_local_level," excess_ml=",_storage_control.excess_ml()," conserved=true scout_relaunches=0 changed_samples=",receipt.get("changed_samples",0)," retained_boundary_samples=",receipt.get("retained_boundary_samples",0)," exterior_checked=",receipt.get("exterior_checked",0)," exterior_relabelled=",receipt.get("exterior_relabelled",0)," new_connected=",receipt.get("newly_connected",0)," expansions=",receipt.get("expansions",0)," lower_added_m=",receipt.get("lower_added_m",0)," added_samples=",receipt.get("added_samples",0)," anchor_changed=",receipt.get("anchor_changed",false)," old_floor_ticks=",receipt.get("old_floor_ticks",_storage_control.profile.floor_ticks)," new_floor_ticks=",receipt.get("new_floor_ticks",_storage_control.profile.floor_ticks))
+                    if _storage_control.partitioned():
+                        _storage_source=false
+                        print("HYD_LAB STORAGE_WET_PARTITION PASS scenario=",_scenario," revision=",revision," pools=",updated.pool_stock_ml.size()," stock_ml=",stock," levels=",updated.pool_levels_m," stocks_ml=",updated.pool_stock_ml," visits=",receipt.get("partition_visits",0)," conserved=true scout_relaunches=0")
                     if receipt.get("anchor_changed",false):
                         print("HYD_LAB STORAGE_LOWEST_ANCHOR PASS scenario=",_scenario," revision=",revision," old_anchor=",receipt.anchor_before," anchor=",receipt.anchor_after," old_floor_ticks=",receipt.old_floor_ticks," floor_ticks=",receipt.new_floor_ticks," stock_ml=",stock," scout_relaunches=0")
     if not _storage_fault.is_empty():
@@ -1991,7 +2017,8 @@ func _adaptive_edit_at(center: Vector3,add: bool) -> void:
         if _storage_mode and (not _storage_fault.is_empty() or not _local_events.is_empty()):
             _show("Aguarde revisao do estoque; topologia pendente nao aceita nova edicao neste teste.")
             return
-        if not is_instance_valid(_adaptive_job) or not _adaptive_job.current():
+        var partition_current: bool=_storage_mode and is_instance_valid(_storage_control) and _storage_control.partitioned() and not _storage_visual_pending and int(_storage_control.profile.revision)==runtime.geometry_query.revision and int(_storage_control.profile.generation)==runtime.geo7_observation_generation()
+        if not partition_current and (not is_instance_valid(_adaptive_job) or not _adaptive_job.current()):
             _show("Aguarde captura valida antes de editar.")
             return
     elif not _epoch_current() or _adaptive_last.is_empty():

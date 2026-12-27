@@ -1,5 +1,6 @@
 #pragma once
 #include "implicit_basin_view.hpp"
+#include "implicit_wet_partition.hpp"
 #include <set>
 #include <string_view>
 
@@ -57,6 +58,7 @@ class ImplicitStorageRevision {
     Pieces pieces_;
     Delta delta_;
     B::Profile profile_;
+    std::optional<implicit_wet_partition::State> partition_;
     std::size_t parts_=0;
     static bool inside(const Root& p,const Root& o,const Root& s,bool samples=false){
         for(int a=0;a<3;++a)if(p[a]<o[a]||std::int64_t(p[a])>=std::int64_t(o[a])+s[a]-(samples?0:1))return false;
@@ -189,6 +191,13 @@ class ImplicitStorageRevision {
         for(int a=0;a<3;++a)q[a]+=double(p.root[a]);
         return q;
     }
+    double prior_head(const Piece& p,double activation,double fallback)const{
+        if(partition_){
+            const auto it=partition_->membership.find(implicit_wet_partition::id(p));
+            return it==partition_->membership.end()?-inf:partition_->pools[it->second].level;
+        }
+        return activation<fallback?fallback:-inf;
+    }
     Exact exact(Graph& g,const Root& o,const Root& s,bool lowest=false,std::int64_t stock_ml=-1)const{
         Exact out;
         struct Port {const Piece* piece;const B::Portal* portal;std::size_t node;};
@@ -247,11 +256,11 @@ class ImplicitStorageRevision {
             for(std::size_t i=0;i<g.pieces.size();++i){
                 const auto& p=g.pieces[i];const auto it=pieces_.find(p.root);
                 if(it==pieces_.end())continue;
-                for(const auto& old:it->second)if(old.activation<old_h&&overlap_volume(old,p,old_h)>implicit_geometry::epsilon){
+                for(const auto& old:it->second)if(const double h=prior_head(old,old.activation,old_h);std::isfinite(h)&&overlap_volume(old,p,h)>implicit_geometry::epsilon){
                     choose(p,i);break;
                 }
             }
-            for(const auto& [p,n]:out.exterior)if(p->activation<old_h&&p->below(old_h)>implicit_geometry::epsilon)choose(*p,n);
+            for(const auto& [p,n]:out.exterior)if(const double h=prior_head(*p,p->activation,old_h);std::isfinite(h)&&p->below(h)>implicit_geometry::epsilon)choose(*p,n);
             if(!witness){out.reason="SEED_BLOCKED_REQUIRES_RELOCATION";return out;}
             out.anchor=piece_witness(*witness);out.anchor_changed=true;
             out.anchor_level=double(witness->root[1])+witness->min_y;
@@ -329,6 +338,7 @@ public:
         Point anchor_before{},anchor_after{};
         std::int64_t old_floor_ticks=0,new_floor_ticks=0;
         double old_head=0,new_head=0,split_sill=0;
+        std::size_t partition_visits=0,pool_count=0;
     };
     explicit ImplicitStorageRevision(const B& b):seed_(b.seed_position()),generation_(b.generation()),ceiling_(b.ceiling_ticks()){
         const auto f=b.retained_capture();const auto p=b.profile();
@@ -343,6 +353,7 @@ public:
         profile_=*p;
     }
     const B::Profile& profile()const{return profile_;}
+    const auto& partition()const{return partition_;}
     const Point& anchor()const{return seed_;}
     const Root& origin()const{return origin_;}
     const Root& size()const{return size_;}
@@ -363,10 +374,11 @@ public:
         if(!apart){r.reason="EDIT_INTERSECTS_CAPTURE";return r;}
         revision_=rev;r.status="PATCHED";r.reason="DISJOINT_REUSED";r.reused=parts_;return r;
     }
-    Receipt patch(const Sdf16Capture& f,std::uint64_t gen,const Root& dirty_lo,const Root& dirty_hi,const Sdf16Capture* slab=nullptr,std::int64_t stock_ml=-1){
+    Receipt patch(const Sdf16Capture& f,std::uint64_t gen,const Root& dirty_lo,const Root& dirty_hi,const Sdf16Capture* slab=nullptr,std::int64_t stock_ml=-1,bool resolve_partition=false){
         Receipt r;r.old_ml=r.new_ml=profile_.ml.back();
         r.old_floor_ticks=r.new_floor_ticks=profile_.floor_ticks;
         r.anchor_before=r.anchor_after=seed_;
+        if(partition_&&(!resolve_partition||stock_ml!=partition_->stock_ml)){r.reason="PARTITION_STOCK_MISMATCH";return r;}
         if(stock_ml< -1){r.reason="INVALID_STOCK";return r;}
         if(gen!=generation_||f.revision!=revision_+1){r.reason="EPOCH_GAP";return r;}
         if(!f.available){r.reason="UNKNOWN_CAPTURE";return r;}
@@ -525,25 +537,69 @@ public:
         auto next=curve(next_delta,floor,ceiling_);
         if(!next||parts_-r.removed+r.inserted==0){r.reason="UPDATED_CURVE_INVALID";return r;}
         r.new_floor_ticks=floor;
+        std::optional<implicit_wet_partition::State> next_partition;
         if(stock_ml>=0){
-            r.old_head=level_for(profile_,stock_ml);r.new_head=level_for(*next,stock_ml);
-            // A falling head can isolate a previously wet pocket without
-            // disconnecting the cap component. Only count genuinely
-            // surviving old water below its new drain saddle. A bank
-            // exposed by ordinary shoreline retreat has no such volume.
+            r.old_head=partition_?partition_->primary_level:level_for(profile_,stock_ml);r.new_head=level_for(*next,stock_ml);
+            bool split=false;
             auto trapped=[&](const Piece& old,const Piece& p,double old_activation,double activation){
-                if(old_activation>=r.old_head||activation<r.new_head-1e-9)return false;
+                if(old_activation>=r.old_head||activation<r.new_head-1e-9)return;
                 const double h=std::min(r.old_head,activation);
-                if(overlap_volume(old,p,h)<=implicit_geometry::epsilon)return false;
-                r.split_sill=activation;r.reason="WET_SPLIT_REQUIRES_STOCK_PARTITION";return true;
+                if(overlap_volume(old,p,h)<=implicit_geometry::epsilon)return;
+                r.split_sill=activation;split=true;
             };
-            for(const auto& [p,node]:next_exterior)
-                if(trapped(*p,*p,p->activation,nd[node]))return r;
-            for(std::size_t i=0;i<after.pieces.size();++i){
-                const auto& p=after.pieces[i];const auto it=old_indices.find(p.root);
-                if(it==old_indices.end())continue;
-                for(const auto j:it->second)
-                    if(trapped(before.pieces[j],p,od[j],nd[i]))return r;
+            if(!partition_){
+                for(const auto& [p,node]:next_exterior)trapped(*p,*p,p->activation,nd[node]);
+                for(std::size_t i=0;i<after.pieces.size();++i){
+                    const auto& p=after.pieces[i];const auto it=old_indices.find(p.root);
+                    if(it==old_indices.end())continue;
+                    for(const auto j:it->second)trapped(before.pieces[j],p,od[j],nd[i]);
+                }
+            }
+            if(split&&!resolve_partition){r.reason="WET_SPLIT_REQUIRES_STOCK_PARTITION";return r;}
+            if(split||partition_){
+                namespace W=implicit_wet_partition;
+                std::vector<W::Input> input;
+                const auto count=partition_?partition_->pools.size():std::size_t(1);
+                std::vector<std::map<std::size_t,long double>> weights(count);
+                std::vector<long double> totals(count,0);
+                auto weigh=[&](std::size_t i,const Piece& old,const Piece& p,double activation){
+                    const auto h=prior_head(old,activation,r.old_head);
+                    if(!std::isfinite(h))return;
+                    std::size_t pool=0;
+                    if(partition_)pool=partition_->membership.at(W::id(old));
+                    const auto w=overlap_volume(old,p,h);
+                    if(w>implicit_geometry::epsilon){weights[pool][i]+=w;totals[pool]+=w;}
+                };
+                for(const auto& [p,node]:next_exterior){
+                    if(!std::isfinite(nd[node]))continue;
+                    const auto i=input.size();input.push_back({p,0});weigh(i,*p,*p,p->activation);
+                }
+                for(std::size_t i=0;i<after.pieces.size();++i){
+                    if(!std::isfinite(nd[i]))continue;
+                    const auto& p=after.pieces[i];const auto target=input.size();input.push_back({&p,0});
+                    const auto it=old_indices.find(p.root);if(it==old_indices.end())continue;
+                    for(auto j:it->second)weigh(target,before.pieces[j],p,od[j]);
+                }
+                // Allocate each pre-edit wet pool to surviving water space.
+                // Excavation does not seed unrelated dry depressions.
+                // Deposition displaces its stock proportionally to surviving
+                // wet overlap; no loss or fabricated extra input.
+                for(std::size_t pool=0;pool<count;++pool){
+                    const auto stock=partition_?partition_->pools[pool].stock_ml:stock_ml;
+                    if(!stock)continue;
+                    if(totals[pool]<=0){r.reason="WET_PARTITION_NO_SURVIVING_WITNESS";return r;}
+                    long double cumulative=0;std::int64_t prior=0;
+                    for(auto it=weights[pool].begin();it!=weights[pool].end();++it){
+                        cumulative+=it->second;
+                        const auto amount=std::next(it)==weights[pool].end()?stock:
+                            std::clamp(std::llround(static_cast<long double>(stock)*cumulative/totals[pool]),static_cast<long long>(prior),static_cast<long long>(stock));
+                        input[it->first].stock_ml+=amount-prior;prior=amount;
+                    }
+                }
+                auto solved=W::Solver{}.solve(std::move(input),cap());
+                r.partition_visits=solved.visits;
+                if(!solved.state||solved.state->stock_ml!=stock_ml){r.reason=solved.reason;return r;}
+                next_partition=std::move(solved.state);r.pool_count=next_partition->pools.size();r.new_head=next_partition->primary_level;
             }
         }
         r.reused=parts_-r.removed;r.new_ml=next->ml.back();
@@ -588,6 +644,7 @@ public:
             auto& parts=pieces_.find(old->root)->second;
             for(auto& p:parts)if(&p==old){p.activation=level;break;}
         }
+        if(next_partition)partition_=std::move(next_partition);
         delta_.swap(next_delta);profile_=std::move(*next);parts_=r.reused+r.inserted;seed_=next_anchor;
         if(growing){bytes_.swap(extended);origin_=envelope_o;size_=envelope_s;}
         else for(int z=f.origin[2];z<f.origin[2]+f.size[2];++z)for(int x=f.origin[0];x<f.origin[0]+f.size[0];++x){
@@ -597,9 +654,16 @@ public:
         revision_=f.revision;r.status="PATCHED";r.reason=growing?"LOCAL_LOWER_ENVELOPE_EXTENDED":same?"LOCAL_EQUIVALENT_BOUNDARY":"LOCAL_ROOTED_RECONCILE";return r;
     }
     std::optional<std::vector<Point>> section(double h)const{
-        if(!std::isfinite(h)||h<double(profile_.floor_ticks)/16||h>cap())return {};
+        if(!std::isfinite(h)||h<double(profile_.floor_ticks)/16||h>cap()||(partition_&&std::abs(h-partition_->primary_level)>1e-9))return {};
         std::vector<Point> out;
-        for(const auto& [root,parts]:pieces_)for(const auto& p:parts)implicit_view::triangles(implicit_view::section(p,h),root,out);
+        for(const auto& [root,parts]:pieces_)for(const auto& p:parts){
+            if(partition_){
+                const auto it=partition_->membership.find(implicit_wet_partition::id(p));
+                if(it==partition_->membership.end())continue;
+                auto render=p;render.activation=-inf;
+                implicit_view::triangles(implicit_view::section(render,partition_->pools[it->second].level),root,out);
+            }else implicit_view::triangles(implicit_view::section(p,h),root,out);
+        }
         return out;
     }
 };

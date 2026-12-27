@@ -20,10 +20,27 @@ static func valid(p: Dictionary) -> bool:
     for i in range(1,samples.size()):
         if samples[i]<samples[i-1]:
             return false
+    if p.get("partitioned_water",false):
+        var stocks: PackedInt64Array=p.get("pool_stock_ml",PackedInt64Array())
+        var levels: PackedFloat64Array=p.get("pool_levels_m",PackedFloat64Array())
+        if stocks.size()!=levels.size() or stocks.is_empty():
+            return false
+        var total:=0
+        var lowest:=INF
+        for i in stocks.size():
+            if stocks[i]<=0 or not is_finite(levels[i]) or levels[i]<float(p.floor_ticks)/16.0 or levels[i]>float(p.ceiling_ticks)/16.0:
+                return false
+            total+=stocks[i]
+            lowest=minf(lowest,levels[i])
+        if total!=p.get("partition_stock_ml",-1) or total>int(p.capacity_ml) or lowest!=p.get("primary_level_m"):
+            return false
     return true
 
+func partitioned() -> bool:
+    return profile.get("partitioned_water",false)
+
 func open(p: Dictionary,initial_ml: int) -> bool:
-    if not profile.is_empty() or not valid(p) or initial_ml<0 or initial_ml>int(p.capacity_ml):
+    if not profile.is_empty() or not valid(p) or p.get("partitioned_water",false) or initial_ml<0 or initial_ml>int(p.capacity_ml):
         return false
     profile=p.duplicate(true)
     stock_ml=initial_ml
@@ -32,6 +49,10 @@ func open(p: Dictionary,initial_ml: int) -> bool:
 
 func rebind(p: Dictionary) -> bool:
     if profile.is_empty() or not valid(p) or p.get("revision")!=int(profile.revision)+1 or p.get("generation")!=profile.generation:
+        return false
+    if p.get("partitioned_water",false) and p.get("partition_stock_ml",-1)!=stock_ml:
+        return false
+    if partitioned() and not p.get("partitioned_water",false):
         return false
     profile=p.duplicate(true)
     return true
@@ -42,6 +63,8 @@ func excess_ml() -> int:
 func level() -> float:
     if profile.is_empty():
         return NAN
+    if partitioned():
+        return float(profile.primary_level_m)
     var curve: PackedInt64Array=profile.capacity_samples_ml
     var v:=mini(stock_ml,curve[-1])
     var lo:=0
@@ -60,7 +83,7 @@ func level() -> float:
 # their remainders. Outflow is bounded by physically available mass.
 # Above observed curve limit retain excess and freeze (never truncate).
 func step(input_lps: float,out_lps: float) -> bool:
-    if profile.is_empty() or excess_ml()>0 or not is_finite(input_lps) or not is_finite(out_lps) or input_lps<0.0 or out_lps<0.0 or maxf(input_lps,out_lps)>1000000.0:
+    if profile.is_empty() or partitioned() or excess_ml()>0 or not is_finite(input_lps) or not is_finite(out_lps) or input_lps<0.0 or out_lps<0.0 or maxf(input_lps,out_lps)>1000000.0:
         return false
     var inc:=input_lps*100.0+_in_remainder
     var out:=out_lps*100.0+_out_remainder
@@ -78,7 +101,7 @@ func step(input_lps: float,out_lps: float) -> bool:
     return conserved()
 
 func conserved() -> bool:
-    return stock_ml>=0 and export_ml>=0 and input_ml==stock_ml+export_ml
+    return stock_ml>=0 and export_ml>=0 and input_ml==stock_ml+export_ml and (not partitioned() or int(profile.partition_stock_ml)==stock_ml)
 
 # Use measured upper-envelope transverse samples at arbitrary LOWER
 # observed level, never extrapolate past banks or accept split intervals.
@@ -149,12 +172,12 @@ static func patch_model(model: RefCounted,geo: RefCounted,previous: Dictionary,e
         var slab: Dictionary=geo.capture_field(so,ss)
         if not slab.get("available",false) or slab.get("revision")!=event.revision or slab.get("generation")!=generation or slab.get("origin")!=so or slab.get("size")!=ss:
             return {"status":"PENDING","reason":"LOWER_SLAB_CAPTURE_UNAVAILABLE","expansions":expansions}
-        receipt=model.storage_patch_extended(event.lower_patch_bytes,a,size,event.revision,generation,lo,hi,slab.bytes,so,ss,stock_ml)
+        receipt=model.storage_patch_extended(event.lower_patch_bytes,a,size,event.revision,generation,lo,hi,slab.bytes,so,ss,stock_ml,stock_ml>=0)
     else:
         var f: Dictionary=geo.capture_field(a,size)
         if not f.get("available",false) or f.get("revision")!=event.revision or f.get("generation")!=generation or f.get("origin")!=a or f.get("size")!=size:
             return {"status":"PENDING","reason":"PATCH_CAPTURE_UNAVAILABLE","expansions":expansions}
-        receipt=model.storage_patch(f.bytes,a,size,event.revision,generation,lo,hi,stock_ml)
+        receipt=model.storage_patch(f.bytes,a,size,event.revision,generation,lo,hi,stock_ml,stock_ml>=0)
         if receipt.get("reason")=="LOWER_ENVELOPE_SLAB_REQUIRED":
             event["lower_patch_bytes"]=f.bytes
             event["lower_slab_origin"]=receipt.slab_origin
