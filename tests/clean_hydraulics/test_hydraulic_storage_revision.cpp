@@ -245,6 +245,84 @@ int main(){
     Field isolated_patch({6,-1,-1},{3,3,3},[&](int x,int y,int z){return isolated(x,y,z,32);});
     const auto isolated_result=isolated_edit.patch(isolated_patch.read(1),3,{7,-1,0},{7,-1,0});
     CHECK(std::string_view(isolated_result.status)=="PATCHED"&&isolated_edit.profile().ml==isolated_basin.profile()->ml);
+    // Combined live path: lower capture extension and anchor migration
+    // use the same stock on every pending/commit attempt.
+    ImplicitStorageRevision live_lower(bb);
+    const auto live_stock=bb.profile()->ml.back()*8/10;
+    const auto live_request=live_lower.patch(ext.read(1),3,blo,bhi,nullptr,live_stock);
+    std::cerr<<"live lower request "<<live_request.reason<<"\n";
+    CHECK(std::string_view(live_request.reason)=="LOWER_ENVELOPE_SLAB_REQUIRED"&&live_lower.revision()==0);
+    const auto live_commit=live_lower.patch(ext.read(1),3,blo,bhi,&sl,live_stock);
+    CHECK(std::string_view(live_commit.reason)=="LOCAL_LOWER_ENVELOPE_EXTENDED"&&live_commit.anchor_changed&&live_commit.new_floor_ticks<live_commit.old_floor_ticks);
+    Field live_full({-9,-3,-9},{19,8,19},[&](int x,int y,int z){return deep(x,y,z,64);});
+    B live_oracle(live_full.read(1),3,live_lower.anchor(),16);
+    CHECK(run(live_oracle,1)&&live_oracle.profile()->ml==live_lower.profile().ml);
+    // Real-stock regression: a one-bowl excavation extends below the
+    // original Scout root. Its lowest free piece, not Scout Y, roots the
+    // volume curve. Repeat deepening and compare every sample to a fresh
+    // oracle rooted at the new witness (oracle is test only).
+    const Root ao{-8,-5,-8},as{17,10,17},alo{-2,-4,-2},ahi{2,2,2},ap{-3,-5,-3},az{7,9,7};
+    const B::Point aseed{0,-0.125,0};
+    const auto abowl=[](int x,int y,int z,int depth){
+        const double h=-0.25+double(x*x+z*z)/8;
+        const double lower=(y>=-4&&y<=2)?double(depth)*std::max(0.0,1.0-double(std::max(std::abs(x),std::abs(z)))/3):0;
+        return int(std::lround(64*(y-h+lower)));
+    };
+    Field af(ao,as,[&](int x,int y,int z){return abowl(x,y,z,0);});
+    B ab(af.read(),3,aseed,24);CHECK(run(ab,0));
+    ImplicitStorageRevision anchored(ab);
+    const std::int64_t fixed_stock=1000000;
+    const auto initial_floor=anchored.profile().floor_ticks;
+    double prior_head=1.5;
+    for(int depth=1;depth<=3;++depth){
+        Field local(ap,az,[&](int x,int y,int z){return abowl(x,y,z,depth);});
+        const auto r=anchored.patch(local.read(std::uint64_t(depth)),3,alo,ahi,nullptr,fixed_stock);
+        std::cerr<<"deep root "<<depth<<" "<<r.reason<<" before="<<r.old_head<<" after="<<r.new_head<<" floor="<<r.new_floor_ticks<<" anchor="<<r.anchor_after[1]<<"\n";
+        CHECK(std::string_view(r.status)=="PATCHED"&&r.anchor_changed&&r.new_head<r.old_head&&r.new_head<prior_head&&r.new_floor_ticks<r.old_floor_ticks&&r.reused>0);
+        prior_head=r.new_head;
+        Field fresh(ao,as,[&](int x,int y,int z){return abowl(x,y,z,depth);});
+        B oracle(fresh.read(std::uint64_t(depth)),3,anchored.anchor(),24);
+        CHECK(run(oracle,std::uint64_t(depth))&&oracle.profile()->floor_ticks==anchored.profile().floor_ticks&&oracle.profile()->ml==anchored.profile().ml);
+        implicit_view::WaterModel vm(oracle,*oracle.profile());
+        const auto actual=anchored.section(r.new_head),expected=vm.water(r.new_head);
+        CHECK(actual&&expected&&!actual->empty()&&std::abs(area(*actual)-area(*expected))<1e-8);
+    }
+    CHECK(prior_head<double(initial_floor)/16);
+    // Two depressions both wet above a saddle; deepening one makes the
+    // proposed common head fall below that saddle. Do not move water
+    // trapped in the other depression into the deeper one.
+    const auto twins=[](int x,int y,int z,int depth){
+        const double h=-0.5+double(std::min((x+2)*(x+2),(x-2)*(x-2))+z*z)/4;
+        const double lower=(y>=-4&&y<=2)?double(depth)*std::max(0.0,1.0-double(std::abs(x+2))/2)*std::max(0.0,1.0-double(std::abs(z))/3):0;
+        return int(std::lround(64*(y-h+lower)));
+    };
+    Field twin(ao,as,[&](int x,int y,int z){return twins(x,y,z,0);});
+    B tb(twin.read(),3,{-2,-0.25,0},24);CHECK(run(tb,0));
+    ImplicitStorageRevision wet(tb);
+    const auto wet_prior=wet.profile();const auto wet_anchor=wet.anchor();
+    const auto wet_stock=wet_prior.ml[std::size_t(10-wet_prior.floor_ticks)];
+    Field twin_patch({-4,-5,-3},{5,9,7},[&](int x,int y,int z){return twins(x,y,z,4);});
+    const auto trap=wet.patch(twin_patch.read(1),3,{-3,-4,-2},{-1,2,2},nullptr,wet_stock);
+    std::cerr<<"wet split "<<trap.reason<<" before="<<trap.old_head<<" after="<<trap.new_head<<" sill="<<trap.split_sill<<"\n";
+    CHECK(std::string_view(trap.reason)=="WET_SPLIT_REQUIRES_STOCK_PARTITION"&&trap.old_head>trap.new_head&&trap.split_sill>=trap.new_head&&wet.revision()==0&&wet.profile().ml==wet_prior.ml&&wet.anchor()==wet_anchor);
+    ImplicitStorageRevision connected_high(tb);
+    const auto high=connected_high.patch(twin_patch.read(1),3,{-3,-4,-2},{-1,2,2},nullptr,wet_prior.ml.back());
+    CHECK(std::string_view(high.status)=="PATCHED"&&high.new_head>trap.split_sill);
+    // Raising terrain may cover the old witness. With real surviving
+    // water, relocate within that same proved component, not a new Scout.
+    ImplicitStorageRevision buried(ab);
+    Field mound(ap,az,[&](int x,int y,int z){
+        const int raw=abowl(x,y,z,0);
+        return x==0&&z==0&&y>=-1&&y<=1?raw-64:raw;
+    });
+    const auto mound_stock=ab.profile()->ml[std::size_t(16-ab.profile()->floor_ticks)];
+    const auto moved=buried.patch(mound.read(1),3,{0,-1,0},{0,1,0},nullptr,mound_stock);
+    std::cerr<<"buried anchor "<<moved.reason<<" after="<<moved.new_head<<"\n";
+    CHECK(std::string_view(moved.status)=="PATCHED"&&moved.anchor_changed&&buried.anchor()!=aseed);
+    Field mound_full(ao,as,[&](int x,int y,int z){const int raw=abowl(x,y,z,0);return x==0&&z==0&&y>=-1&&y<=1?raw-64:raw;});
+    B mound_oracle(mound_full.read(1),3,buried.anchor(),24);
+    CHECK(run(mound_oracle,1)&&mound_oracle.profile()->ml==buried.profile().ml);
+    std::cout<<"HYD STORAGE LOWEST ANCHOR CORE PASS revisions=3 floor_below_original=true exact_oracle=true wet_split_guard=true buried_anchor=true live_lower=true no_relaunch=true\n";
     std::cout<<"HYD STORAGE LOWER ENVELOPE CORE PASS depth="<<grown.lower_added_m<<" samples="<<grown.added_samples<<" reused="<<grown.reused<<" exact_oracle=true subsequent_edit=true disconnected_portal=true seam_guard=true\n";
     std::cout<<"HYD STORAGE RECONCILE CORE PASS revisions=4 relabelled="<<relabelled<<" expanded_parts="<<enlarged.newly_connected<<" expansions="<<expansions<<" exact_oracle=true exterior_reused=true splits_guarded=true frontier_guarded=true outlet_guarded=true seed_guarded=true\n";
     std::cout<<"HYD STORAGE CLIPPED BOUNDARY CORE PASS changed="<<cr.changed_samples<<" boundary="<<cr.retained_boundary_samples<<" exact_oracle=true surface=true open_rejected=true\n";

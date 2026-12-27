@@ -99,7 +99,7 @@ class ImplicitStorageRevision {
         if(p.ml.back()<=0)return {};
         return p;
     }
-    Graph graph(const Sdf16Capture& capture,const Root& o,const Root& s)const{
+    Graph graph(const Sdf16Capture& capture,const Root& o,const Root& s,bool allow_blocked=false)const{
         Graph g;
         for(int z=o[2];z<o[2]+s[2]-1;++z)for(int x=o[0];x<o[0]+s[0]-1;++x)for(int y=o[1];y<o[1]+s[1]-1;++y){
             const Root r{x,y,z};const auto cell=capture.read(r,capture.revision);if(!cell.available)return g;
@@ -131,7 +131,7 @@ class ImplicitStorageRevision {
                 const auto& p=g.pieces[i];if(p.root!=sr||(!p.full&&(!contains_tetra(local,p.part)||p.sdf(local)<=0)))continue;
                 g.seed=g.edges.size();g.edges.emplace_back();g.seed_level=double(sr[1])+p.min_y;g.connect(i,*g.seed,g.seed_level);break;
             }
-            if(!g.seed||g.seed_level>=cap()){g.seed_blocked=true;return g;}
+            if(!g.seed||g.seed_level>=cap()){g.seed_blocked=true;g.seed.reset();if(!allow_blocked)return g;}
         }
         g.valid=true;return g;
     }
@@ -169,9 +169,27 @@ class ImplicitStorageRevision {
         std::vector<double> labels;
         std::vector<std::pair<const Piece*,std::size_t>> exterior;
         std::optional<Root> frontier;
+        Point anchor{};
+        double anchor_level=inf;
+        bool anchor_changed=false;
         bool valid=false;
     };
-    Exact exact(Graph& g,const Root& o,const Root& s)const{
+    // Root the storage curve, not the Scout trajectory. A witness lies
+    // strictly inside the convex free piece, even when its floor is solid.
+    static Point piece_witness(const Piece& p){
+        Point q{0.5,0.5,0.5};
+        if(!p.full){
+            q={0,0,0};std::size_t n=0;
+            for(const auto& face:p.solid_cut)for(const auto& v:face){
+                for(int a=0;a<3;++a)q[a]+=v[a];
+                ++n;
+            }
+            for(int a=0;a<3;++a)q[a]/=double(n);
+        }
+        for(int a=0;a<3;++a)q[a]+=double(p.root[a]);
+        return q;
+    }
+    Exact exact(Graph& g,const Root& o,const Root& s,bool lowest=false,std::int64_t stock_ml=-1)const{
         Exact out;
         struct Port {const Piece* piece;const B::Portal* portal;std::size_t node;};
         std::map<Face,std::vector<Port>> ports;
@@ -209,9 +227,36 @@ class ImplicitStorageRevision {
                !same_level(a.portal->level,b.portal->level))return out;
             g.connect(a.node,b.node,std::max(a.portal->level,b.portal->level));
         }
-        if(g.seed)out.labels=g.distances({{*g.seed,g.seed_level}},cap());
-        else if(exterior_seed)out.labels=g.distances({{seed_node,double(sr[1])+exterior_seed->min_y}},cap());
-        else {out.reason="RECONCILE_SEED_UNAVAILABLE";return out;}
+        out.anchor=seed_;
+        if(g.seed){
+            out.anchor_level=g.seed_level;
+            out.labels=g.distances({{*g.seed,g.seed_level}},cap());
+        }else if(exterior_seed){
+            out.anchor_level=double(sr[1])+exterior_seed->min_y;
+            out.labels=g.distances({{seed_node,out.anchor_level}},cap());
+        }else if(lowest&&g.seed_blocked&&stock_ml>=0){
+            // Deposition can bury a witness. Relocate only through
+            // surviving prior water (or prior cap component if dry).
+            // Do not choose an unrelated newly cut cavity as a seed.
+            const double old_h=stock_ml>0?level_for(profile_,stock_ml):cap();
+            const Piece* witness=nullptr;std::size_t node=0;
+            auto choose=[&](const Piece& p,std::size_t n){
+                if(!witness||std::tuple{double(p.root[1])+p.min_y,p.root,p.part}<
+                    std::tuple{double(witness->root[1])+witness->min_y,witness->root,witness->part}){witness=&p;node=n;}
+            };
+            for(std::size_t i=0;i<g.pieces.size();++i){
+                const auto& p=g.pieces[i];const auto it=pieces_.find(p.root);
+                if(it==pieces_.end())continue;
+                for(const auto& old:it->second)if(old.activation<old_h&&overlap_volume(old,p,old_h)>implicit_geometry::epsilon){
+                    choose(p,i);break;
+                }
+            }
+            for(const auto& [p,n]:out.exterior)if(p->activation<old_h&&p->below(old_h)>implicit_geometry::epsilon)choose(*p,n);
+            if(!witness){out.reason="SEED_BLOCKED_REQUIRES_RELOCATION";return out;}
+            out.anchor=piece_witness(*witness);out.anchor_changed=true;
+            out.anchor_level=double(witness->root[1])+witness->min_y;
+            out.labels=g.distances({{node,out.anchor_level}},cap());
+        }else {out.reason="RECONCILE_SEED_UNAVAILABLE";return out;}
         for(const auto& t:g.terminals){
             if(!matched.contains(t.face)&&std::isfinite(out.labels[t.node])){
                 out.frontier=t.outside;
@@ -219,17 +264,48 @@ class ImplicitStorageRevision {
                 return out;
             }
         }
+        if(lowest){
+            // Only consider the component already proved reachable below
+            // cap. A lower disconnected cavity is not a new water source.
+            const Piece* best=nullptr;std::size_t best_node=0;
+            double best_level=out.anchor_level;
+            auto consider=[&](const Piece& p,std::size_t node){
+                if(!std::isfinite(out.labels[node]))return;
+                const double level=double(p.root[1])+p.min_y;
+                if(level<best_level-1e-9||(best&&level==best_level&&std::tie(p.root,p.part)<std::tie(best->root,best->part))){
+                    best=&p;best_node=node;best_level=level;
+                }
+            };
+            for(std::size_t i=0;i<g.pieces.size();++i)consider(g.pieces[i],i);
+            for(const auto& [p,node]:out.exterior)consider(*p,node);
+            if(best){
+                out.anchor=piece_witness(*best);
+                out.anchor_level=best_level;out.anchor_changed=true;
+                out.labels=g.distances({{best_node,best_level}},cap());
+            }
+        }
         out.valid=true;out.reason="OK";return out;
     }
     // Check surviving free volume, not merely a changing tetrahedron ID.
     // This catches a disconnected wet pocket entirely within the patch;
     // deposition which replaces water space by solid is not a split.
-    bool overlap(const Piece& a,const Piece& b)const{
+    double overlap_volume(const Piece& a,const Piece& b,double height)const{
         using namespace implicit_geometry;
-        if(a.root!=b.root||(!a.full&&!b.full&&a.part!=b.part)||a.below(cap())<=epsilon||b.below(cap())<=epsilon)return false;
-        if(a.full||b.full)return true;
-        const auto h=cap()-a.root[1];
-        return volume(clip_polyhedron(clip_polyhedron(b.solid_cut,a.sdf),[h](const Point& p){return h-p[1];}))>epsilon;
+        if(a.root!=b.root||(!a.full&&!b.full&&a.part!=b.part))return 0;
+        if(a.full)return b.below(height);
+        if(b.full)return a.below(height);
+        const auto h=height-a.root[1];
+        return volume(clip_polyhedron(clip_polyhedron(b.solid_cut,a.sdf),[h](const Point& p){return h-p[1];}));
+    }
+    bool overlap(const Piece& a,const Piece& b)const{return overlap_volume(a,b,cap())>implicit_geometry::epsilon;}
+    // Same inverse interpolation as the integer stock controller. The
+    // head is computed before publication, never from a stale Scout Y.
+    static double level_for(const B::Profile& p,std::int64_t stock){
+        const auto v=std::min(stock,p.ml.back());
+        const auto it=std::lower_bound(p.ml.begin(),p.ml.end(),v);
+        const auto i=std::size_t(it-p.ml.begin());
+        if(i==0||*it==v)return (double(p.floor_ticks)+double(i))/16;
+        return (double(p.floor_ticks)+double(i)-1+double(v-p.ml[i-1])/double(*it-p.ml[i-1]))/16;
     }
 
 public:
@@ -249,6 +325,10 @@ public:
         Root capture_origin{},capture_size{},slab_origin{},slab_size{};
         int lower_added_m=0;
         std::size_t added_samples=0;
+        bool anchor_changed=false;
+        Point anchor_before{},anchor_after{};
+        std::int64_t old_floor_ticks=0,new_floor_ticks=0;
+        double old_head=0,new_head=0,split_sill=0;
     };
     explicit ImplicitStorageRevision(const B& b):seed_(b.seed_position()),generation_(b.generation()),ceiling_(b.ceiling_ticks()){
         const auto f=b.retained_capture();const auto p=b.profile();
@@ -263,6 +343,7 @@ public:
         profile_=*p;
     }
     const B::Profile& profile()const{return profile_;}
+    const Point& anchor()const{return seed_;}
     const Root& origin()const{return origin_;}
     const Root& size()const{return size_;}
     std::uint64_t revision()const{return revision_;}
@@ -272,6 +353,7 @@ public:
     // cannot change any retained interpolation cell. Bounds are inclusive.
     Receipt disjoint(const Root& lo,const Root& hi,std::uint64_t rev,std::uint64_t gen){
         Receipt r;r.old_ml=r.new_ml=profile_.ml.back();
+        r.old_floor_ticks=r.new_floor_ticks=profile_.floor_ticks;r.anchor_before=r.anchor_after=seed_;
         if(gen!=generation_||rev!=revision_+1){r.reason="EPOCH_GAP";return r;}
         bool apart=false;
         for(int a=0;a<3;++a){
@@ -281,8 +363,11 @@ public:
         if(!apart){r.reason="EDIT_INTERSECTS_CAPTURE";return r;}
         revision_=rev;r.status="PATCHED";r.reason="DISJOINT_REUSED";r.reused=parts_;return r;
     }
-    Receipt patch(const Sdf16Capture& f,std::uint64_t gen,const Root& dirty_lo,const Root& dirty_hi,const Sdf16Capture* slab=nullptr){
+    Receipt patch(const Sdf16Capture& f,std::uint64_t gen,const Root& dirty_lo,const Root& dirty_hi,const Sdf16Capture* slab=nullptr,std::int64_t stock_ml=-1){
         Receipt r;r.old_ml=r.new_ml=profile_.ml.back();
+        r.old_floor_ticks=r.new_floor_ticks=profile_.floor_ticks;
+        r.anchor_before=r.anchor_after=seed_;
+        if(stock_ml< -1){r.reason="INVALID_STOCK";return r;}
         if(gen!=generation_||f.revision!=revision_+1){r.reason="EPOCH_GAP";return r;}
         if(!f.available){r.reason="UNKNOWN_CAPTURE";return r;}
         r.capture_origin=f.origin;r.capture_size=f.size;
@@ -345,7 +430,7 @@ public:
         if(!r.changed_samples){
             if(growing){r.reason="EXTENSION_WITHOUT_RETAINED_CHANGE";return r;}
             revision_=f.revision;r.status="PATCHED";r.reason="SAMPLES_UNCHANGED";r.reused=parts_;return r;}
-        auto before=graph(field(),old_o,old_s),after=graph(f,f.origin,f.size);
+        auto before=graph(field(),old_o,old_s),after=graph(f,f.origin,f.size,stock_ml>=0);
         r.roots=roots;r.terminals=before.terminals.size();
         if(!before.valid||!after.valid){r.reason=after.seed_blocked?"SEED_BLOCKED_REQUIRES_RELOCATION":"LOCAL_GRAPH_UNAVAILABLE";return r;}
         // A touched face with any portal is not necessarily a reachable
@@ -355,7 +440,13 @@ public:
             if((touched[2*a]&&t.outside[a]<origin_[a])||
                (touched[2*a+1]&&t.outside[a]>=origin_[a]+size_[a]-1))possible_external=true;
         }
-        const bool same=!growing&&!possible_external&&before.terminals.size()<=256&&equivalent(before,after);
+        // With a live stock we also need the retained connectivity at
+        // the proposed head. Reuse the existing exterior pieces, but
+        // traverse their portals; no new whole-basin SDF observation.
+        const bool same=stock_ml<0&&!growing&&!possible_external&&before.terminals.size()<=256&&equivalent(before,after);
+        Point next_anchor=seed_;
+        double anchor_level=inf;
+        std::vector<std::pair<const Piece*,std::size_t>> next_exterior;
         auto od=local_activation(before),nd=local_activation(after);
         std::vector<std::pair<const Piece*,double>> relabel;
         if(!same){
@@ -370,7 +461,7 @@ public:
             for(const auto& [p,node]:original.exterior)
                 if(!same_level(p->activation,original.labels[node])){r.reason="OLD_EXTERIOR_ACTIVATION_MISMATCH";return r;}
             od=std::move(original.labels);
-            auto current=exact(after,f.origin,f.size);
+            auto current=exact(after,f.origin,f.size,stock_ml>=0,stock_ml);
             r.exterior_checked=current.exterior.size();
             if(!current.valid){
                 r.reason=current.reason;
@@ -378,7 +469,10 @@ public:
                 return r;
             }
             nd=std::move(current.labels);
-            for(const auto& [p,node]:current.exterior){
+            next_anchor=current.anchor;anchor_level=current.anchor_level;
+            r.anchor_changed=current.anchor_changed;r.anchor_after=next_anchor;
+            next_exterior=std::move(current.exterior);
+            for(const auto& [p,node]:next_exterior){
                 if(!std::isfinite(nd[node])){r.reason="SPLIT_REQUIRES_STOCK_PARTITION";return r;}
                 if(!same_level(p->activation,nd[node]))relabel.emplace_back(p,nd[node]);
             }
@@ -426,9 +520,32 @@ public:
             contribution(next_delta,revised,ceiling_,1);
         }
         r.exterior_relabelled=relabel.size();
-        const auto floor=after.seed?std::int64_t(std::floor(after.seed_level*16)):profile_.floor_ticks;
+        const auto floor=stock_ml>=0?std::int64_t(std::floor(anchor_level*16)):
+            after.seed?std::int64_t(std::floor(after.seed_level*16)):profile_.floor_ticks;
         auto next=curve(next_delta,floor,ceiling_);
         if(!next||parts_-r.removed+r.inserted==0){r.reason="UPDATED_CURVE_INVALID";return r;}
+        r.new_floor_ticks=floor;
+        if(stock_ml>=0){
+            r.old_head=level_for(profile_,stock_ml);r.new_head=level_for(*next,stock_ml);
+            // A falling head can isolate a previously wet pocket without
+            // disconnecting the cap component. Only count genuinely
+            // surviving old water below its new drain saddle. A bank
+            // exposed by ordinary shoreline retreat has no such volume.
+            auto trapped=[&](const Piece& old,const Piece& p,double old_activation,double activation){
+                if(old_activation>=r.old_head||activation<r.new_head-1e-9)return false;
+                const double h=std::min(r.old_head,activation);
+                if(overlap_volume(old,p,h)<=implicit_geometry::epsilon)return false;
+                r.split_sill=activation;r.reason="WET_SPLIT_REQUIRES_STOCK_PARTITION";return true;
+            };
+            for(const auto& [p,node]:next_exterior)
+                if(trapped(*p,*p,p->activation,nd[node]))return r;
+            for(std::size_t i=0;i<after.pieces.size();++i){
+                const auto& p=after.pieces[i];const auto it=old_indices.find(p.root);
+                if(it==old_indices.end())continue;
+                for(const auto j:it->second)
+                    if(trapped(before.pieces[j],p,od[j],nd[i]))return r;
+            }
+        }
         r.reused=parts_-r.removed;r.new_ml=next->ml.back();
         std::vector<std::uint8_t> extended;
         if(growing){
@@ -471,7 +588,7 @@ public:
             auto& parts=pieces_.find(old->root)->second;
             for(auto& p:parts)if(&p==old){p.activation=level;break;}
         }
-        delta_.swap(next_delta);profile_=std::move(*next);parts_=r.reused+r.inserted;
+        delta_.swap(next_delta);profile_=std::move(*next);parts_=r.reused+r.inserted;seed_=next_anchor;
         if(growing){bytes_.swap(extended);origin_=envelope_o;size_=envelope_s;}
         else for(int z=f.origin[2];z<f.origin[2]+f.size[2];++z)for(int x=f.origin[0];x<f.origin[0]+f.size[0];++x){
             const Root k{x,f.origin[1],z};const auto i=offset(k,f.origin,f.size),j=offset(k,origin_,size_);

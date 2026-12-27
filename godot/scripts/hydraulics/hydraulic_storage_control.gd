@@ -121,7 +121,7 @@ static func rate(section: Dictionary,level_m: float) -> Dictionary:
 
 # Committed terrain bounds use sample coordinates, not mesh bounds. Native
 # verifies unchanged halo before accepting the revision.
-static func patch_model(model: RefCounted,geo: RefCounted,previous: Dictionary,event: Dictionary,generation: int) -> Dictionary:
+static func patch_model(model: RefCounted,geo: RefCounted,previous: Dictionary,event: Dictionary,generation: int,stock_ml: int=-1) -> Dictionary:
     if int(event.get("revision",-1))!=int(previous.revision)+1 or generation!=int(previous.generation):
         return {"status":"INCONCLUSIVE","reason":"EPOCH_GAP"}
     var bounds: AABB=event.bounds
@@ -149,12 +149,12 @@ static func patch_model(model: RefCounted,geo: RefCounted,previous: Dictionary,e
         var slab: Dictionary=geo.capture_field(so,ss)
         if not slab.get("available",false) or slab.get("revision")!=event.revision or slab.get("generation")!=generation or slab.get("origin")!=so or slab.get("size")!=ss:
             return {"status":"PENDING","reason":"LOWER_SLAB_CAPTURE_UNAVAILABLE","expansions":expansions}
-        receipt=model.storage_patch_extended(event.lower_patch_bytes,a,size,event.revision,generation,lo,hi,slab.bytes,so,ss)
+        receipt=model.storage_patch_extended(event.lower_patch_bytes,a,size,event.revision,generation,lo,hi,slab.bytes,so,ss,stock_ml)
     else:
         var f: Dictionary=geo.capture_field(a,size)
         if not f.get("available",false) or f.get("revision")!=event.revision or f.get("generation")!=generation or f.get("origin")!=a or f.get("size")!=size:
             return {"status":"PENDING","reason":"PATCH_CAPTURE_UNAVAILABLE","expansions":expansions}
-        receipt=model.storage_patch(f.bytes,a,size,event.revision,generation,lo,hi)
+        receipt=model.storage_patch(f.bytes,a,size,event.revision,generation,lo,hi,stock_ml)
         if receipt.get("reason")=="LOWER_ENVELOPE_SLAB_REQUIRED":
             event["lower_patch_bytes"]=f.bytes
             event["lower_slab_origin"]=receipt.slab_origin
@@ -204,18 +204,40 @@ static func patch_model(model: RefCounted,geo: RefCounted,previous: Dictionary,e
 
 
 
-# Presentation only. An unqualified revision must not replace the last
-# validated surface by a fictitious current surface or erase its reference.
+# Presentation only: keep the same already visible dark-blue mesh during
+# pending revisions. Status is in the HUD, not a color or visibility flash.
+# Only a validated replacement (or confirmed zero stock) may change it.
 const CURRENT_COLOR:=Color(0.015,0.21,0.74,1.0)
-const REFERENCE_COLOR:=Color(0.10,0.70,0.88,1.0)
-static func surface_reference(node: MeshInstance3D,pending: bool) -> bool:
+static func surface_reference(node: MeshInstance3D,_pending: bool) -> bool:
     if not is_instance_valid(node) or node.mesh==null:
         return false
     var mat:=node.material_override as StandardMaterial3D
     if mat==null:
         return false
-    mat.albedo_color=REFERENCE_COLOR if pending else CURRENT_COLOR
+    mat.albedo_color=CURRENT_COLOR
     mat.no_depth_test=false
     # Preserve visibility of the last non-empty section. Do not show a
     # formerly dry basin merely because its revision is pending.
     return node.visible
+
+# Atomic visual handoff: build before swapping. Never show an empty
+# positive-stock section; keep the existing mesh until a valid replacement.
+static func commit_surface(node: MeshInstance3D,vertices: PackedVector3Array,stock: int) -> bool:
+    if not is_instance_valid(node) or stock<0:
+        return false
+    if vertices.is_empty():
+        if stock!=0:
+            return false
+        node.visible=false
+        return true
+    if vertices.size()%3!=0 or stock==0:
+        return false
+    var arrays: Array=[]
+    arrays.resize(Mesh.ARRAY_MAX)
+    arrays[Mesh.ARRAY_VERTEX]=vertices
+    var next:=ArrayMesh.new()
+    next.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+    node.mesh=next
+    node.visible=true
+    surface_reference(node,false)
+    return true

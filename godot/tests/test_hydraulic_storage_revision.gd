@@ -62,7 +62,7 @@ class CaptureFixture extends RefCounted:
 class ExpandFixture extends RefCounted:
     var calls:=0
     var same_dirty:=true
-    func storage_patch(_bytes: PackedByteArray,_o: Vector3i,_s: Vector3i,_rev: int,_gen: int,lo: Vector3i,hi: Vector3i) -> Dictionary:
+    func storage_patch(_bytes: PackedByteArray,_o: Vector3i,_s: Vector3i,_rev: int,_gen: int,lo: Vector3i,hi: Vector3i,_stock: int=-1) -> Dictionary:
         calls+=1
         same_dirty=same_dirty and lo==Vector3i.ZERO and hi==Vector3i.ZERO
         if calls==1:
@@ -89,15 +89,18 @@ class LowerFixture extends RefCounted:
     var calls:=0
     var same_dirty:=true
     var slab_ok:=false
-    func storage_patch(_bytes: PackedByteArray,_o: Vector3i,_s: Vector3i,_rev: int,_gen: int,lo: Vector3i,hi: Vector3i) -> Dictionary:
+    var stock_ok:=true
+    func storage_patch(_bytes: PackedByteArray,_o: Vector3i,_s: Vector3i,_rev: int,_gen: int,lo: Vector3i,hi: Vector3i,_stock: int=-1) -> Dictionary:
         calls+=1
         same_dirty=same_dirty and lo==Vector3i(1,-2,-1) and hi==Vector3i(3,0,1)
+        stock_ok=stock_ok and _stock==1234567
         if calls==1:
             return {"status":"INCONCLUSIVE","reason":"NEW_OUTLET_OR_UNOBSERVED_ENVELOPE","frontier_known":true,"frontier":Vector3i(2,-2,0)}
         return {"status":"INCONCLUSIVE","reason":"LOWER_ENVELOPE_SLAB_REQUIRED","slab_origin":Vector3i(-9,-4,-9),"slab_size":Vector3i(19,4,19)}
-    func storage_patch_extended(_bytes: PackedByteArray,o: Vector3i,s: Vector3i,_rev: int,_gen: int,lo: Vector3i,hi: Vector3i,_slab: PackedByteArray,so: Vector3i,ss: Vector3i) -> Dictionary:
+    func storage_patch_extended(_bytes: PackedByteArray,o: Vector3i,s: Vector3i,_rev: int,_gen: int,lo: Vector3i,hi: Vector3i,_slab: PackedByteArray,so: Vector3i,ss: Vector3i,_stock: int=-1) -> Dictionary:
         calls+=1
         same_dirty=same_dirty and lo==Vector3i(1,-2,-1) and hi==Vector3i(3,0,1)
+        stock_ok=stock_ok and _stock==1234567
         slab_ok=o==Vector3i(0,-4,-2) and s==Vector3i(5,6,5) and so==Vector3i(-9,-4,-9) and ss==Vector3i(19,4,19)
         return {"status":"PATCHED","reason":"LOCAL_LOWER_ENVELOPE_EXTENDED"}
 
@@ -107,16 +110,16 @@ func lower_driver_focal() -> bool:
     var model:=LowerFixture.new()
     var previous:={"revision":0,"generation":3,"origin":Vector3i(-9,-1,-9),"size":Vector3i(19,6,19)}
     var event:={"revision":1,"bounds":AABB(Vector3(1,-2,-1),Vector3(2,2,2))}
-    var a:=CONTROL.patch_model(model,geo,previous,event,3)
+    var a:=CONTROL.patch_model(model,geo,previous,event,3,1234567)
     if not check(a.status=="PENDING" and a.lower_growth and a.next_origin.y==-4 and geo.reads==1,"lower frontier bounded"):
         return false
-    var b:=CONTROL.patch_model(model,geo,previous,event,3)
+    var b:=CONTROL.patch_model(model,geo,previous,event,3,1234567)
     if not check(b.status=="PENDING" and b.reason=="LOWER_ENVELOPE_SLAB_REQUIRED" and geo.reads==2,"slab request deferred"):
         return false
-    var c:=CONTROL.patch_model(model,geo,previous,event,3)
-    if not check(c.status=="PATCHED" and c.expansions==1 and geo.reads==3 and model.calls==3 and model.same_dirty and model.slab_ok,"lower slab transaction"):
+    var c:=CONTROL.patch_model(model,geo,previous,event,3,1234567)
+    if not check(c.status=="PATCHED" and c.expansions==1 and geo.reads==3 and model.calls==3 and model.same_dirty and model.slab_ok and model.stock_ok,"lower slab transaction"):
         return false
-    print("HYD STORAGE LOWER DRIVER FOCAL PASS captures=",geo.reads," unchanged_dirty_bounds=true slab_only=true frame_bounded=true")
+    print("HYD STORAGE LOWER DRIVER FOCAL PASS captures=",geo.reads," unchanged_dirty_bounds=true slab_only=true frame_bounded=true fixed_stock=true")
     return true
 
 func field_bytes(o: Vector3i,s: Vector3i,sample: Callable) -> PackedByteArray:
@@ -130,9 +133,9 @@ func field_bytes(o: Vector3i,s: Vector3i,sample: Callable) -> PackedByteArray:
                 i+=2
     return bytes
 
-func discover_field(o: Vector3i,s: Vector3i,seed: Vector3,revision: int,sample: Callable) -> RefCounted:
+func discover_field(o: Vector3i,s: Vector3i,seed: Vector3,revision: int,sample: Callable,ceiling: int=16) -> RefCounted:
     var b: RefCounted=ClassDB.instantiate("DomainSnapshotProbe")
-    var r: Dictionary=b.begin_implicit(field_bytes(o,s,sample),o,s,revision,3,seed,16)
+    var r: Dictionary=b.begin_implicit(field_bytes(o,s,sample),o,s,revision,3,seed,ceiling)
     for i in range(10000):
         if r.status!="PENDING":
             break
@@ -228,7 +231,7 @@ func lower_native() -> bool:
         return false
     var prior: Dictionary=model.storage_profile(0,3)
     var c:=CONTROL.new()
-    var stock:=roundi(float(prior.capacity_ml)*0.6)
+    var stock:=roundi(float(prior.capacity_ml)*0.8)
     if not check(c.open(prior,stock),"lower stock"):
         return false
     var geo:=CaptureFixture.new()
@@ -236,20 +239,78 @@ func lower_native() -> bool:
     var event:={"revision":1,"bounds":AABB(Vector3(1,-2,-1),Vector3(2,2,2))}
     var result: Dictionary={}
     for attempt in range(6):
-        result=CONTROL.patch_model(model,geo,prior,event,3)
+        result=CONTROL.patch_model(model,geo,prior,event,3,stock)
         if result.status!="PENDING":
             break
         if not check(model.storage_profile(0,3).capacity_samples_ml==prior.capacity_samples_ml,"lower transaction pending atomic"):
             return false
-    if not check(result.get("reason")=="LOCAL_LOWER_ENVELOPE_EXTENDED" and result.lower_added_m>0 and result.added_samples>0 and result.reused>0 and geo.reads>=3,"native lower extension"):
+    if not check(result.get("reason")=="LOCAL_LOWER_ENVELOPE_EXTENDED" and result.lower_added_m>0 and result.added_samples>0 and result.reused>0 and result.anchor_changed and result.new_floor_ticks<result.old_floor_ticks and geo.reads>=3,"native lower extension"):
         return false
     var updated: Dictionary=model.storage_profile(1,3)
-    var oracle:=discover_field(updated.origin,updated.size,seed,1,lower_sample.bind(64))
+    var oracle:=discover_field(updated.origin,updated.size,updated.hydraulic_anchor,1,lower_sample.bind(64))
     if not check(is_instance_valid(oracle) and updated.capacity_ml>prior.capacity_ml and updated.capacity_samples_ml==oracle.implicit_profile(1,3).capacity_samples_ml and c.rebind(updated) and c.stock_ml==stock and c.conserved(),"native lower exact curve and stock"):
         return false
     if not check(model.storage_section(1,3,c.level()).get("status")=="OBSERVED_STORAGE_SECTION","lower surface"):
         return false
     print("HYD STORAGE LOWER ENVELOPE NATIVE PASS depth=",result.lower_added_m," samples=",result.added_samples," captures=",geo.reads," exact_oracle=true conserved=true")
+    return true
+
+func deep_sample(x: int,y: int,z: int,depth: int) -> int:
+    var h:=-0.25+float(x*x+z*z)/8.0
+    var extra:=float(depth)*maxf(0.0,1.0-float(maxi(absi(x),absi(z)))/3.0) if y>=-4 and y<=2 else 0.0
+    return roundi(64.0*(float(y)-h+extra))
+
+func twin_sample(x: int,y: int,z: int,depth: int) -> int:
+    var h:=-0.5+float(mini((x+2)*(x+2),(x-2)*(x-2))+z*z)/4.0
+    var extra:=float(depth)*maxf(0.0,1.0-float(absi(x+2))/2.0)*maxf(0.0,1.0-float(absi(z))/3.0) if y>=-4 and y<=2 else 0.0
+    return roundi(64.0*(float(y)-h+extra))
+
+func anchor_native() -> bool:
+    var o:=Vector3i(-8,-5,-8)
+    var s:=Vector3i(17,10,17)
+    var seed:=Vector3(0,-0.125,0)
+    var src:=discover_field(o,s,seed,0,deep_sample.bind(0),24)
+    if not check(is_instance_valid(src),"anchor producer"):
+        return false
+    var model: RefCounted=src.implicit_editable_model(0,3)
+    if not check(is_instance_valid(model),"anchor model"):
+        return false
+    var c:=CONTROL.new()
+    var stock:=1000000
+    if not check(c.open(model.storage_profile(0,3),stock),"anchor stock"):
+        return false
+    var original_floor: int=c.profile.floor_ticks
+    var old_head:=c.level()
+    var po:=Vector3i(-3,-5,-3)
+    var ps:=Vector3i(7,9,7)
+    for depth in range(1,4):
+        var sample:=deep_sample.bind(depth)
+        var r: Dictionary=model.storage_patch(field_bytes(po,ps,sample),po,ps,depth,3,Vector3i(-2,-4,-2),Vector3i(2,2,2),stock)
+        if not check(r.status=="PATCHED" and r.anchor_changed and r.new_floor_ticks<r.old_floor_ticks and r.reused>0,"anchor revision"):
+            return false
+        var updated: Dictionary=model.storage_profile(depth,3)
+        var oracle:=discover_field(o,s,updated.hydraulic_anchor,depth,sample,24)
+        if not check(is_instance_valid(oracle) and oracle.implicit_profile(depth,3).capacity_samples_ml==updated.capacity_samples_ml and c.rebind(updated) and c.conserved() and c.stock_ml==stock and c.level()<old_head and absf(c.level()-r.new_head)<0.000001,"anchor curve and stock"):
+            return false
+        if not check(model.storage_section(depth,3,c.level()).vertices.size()>0,"new level surface"):
+            return false
+        old_head=c.level()
+    if not check(c.level()<float(original_floor)/16.0,"below original Scout floor"):
+        return false
+    var twin:=discover_field(o,s,Vector3(-2,-0.25,0),0,twin_sample.bind(0),24)
+    if not check(is_instance_valid(twin),"twin producer"):
+        return false
+    var tm: RefCounted=twin.implicit_editable_model(0,3)
+    if not check(is_instance_valid(tm),"twin model"):
+        return false
+    var before: Dictionary=tm.storage_profile(0,3)
+    var wet_stock: int=before.capacity_samples_ml[10-int(before.floor_ticks)]
+    var to:=Vector3i(-4,-5,-3)
+    var ts:=Vector3i(5,9,7)
+    var trap: Dictionary=tm.storage_patch(field_bytes(to,ts,twin_sample.bind(4)),to,ts,1,3,Vector3i(-3,-4,-2),Vector3i(-1,2,2),wet_stock)
+    if not check(trap.reason=="WET_SPLIT_REQUIRES_STOCK_PARTITION" and tm.storage_profile(0,3).capacity_samples_ml==before.capacity_samples_ml and tm.storage_profile(1,3).status=="STALE","wet split transaction atomic"):
+        return false
+    print("HYD STORAGE LOWEST ANCHOR NATIVE PASS revisions=3 floor_below_original=true exact_oracle=true wet_split_guard=true conserved=true")
     return true
 
 func native_focal() -> bool:
@@ -306,20 +367,25 @@ func native_focal() -> bool:
     print("HYD STORAGE NATIVE PASS base_ml=",old.capacity_ml," carved_ml=",p.capacity_ml," deposited_ml=",p2.capacity_ml," stock_ml=",v," initial_level=",initial_level," final_level=",c.level()," dirty_roots=",r.roots," reused=",r.reused," exact_oracle=true conserved=true")
     return true
 func _run() -> void:
-    # Test actual MeshInstance3D state, not a simulated HUD boolean.
+    # Exercise production presentation helpers across a pending interval.
+    # The old object remains visible, dark blue, and unchanged until swap.
     var surface:=MeshInstance3D.new()
     surface.mesh=PlaneMesh.new()
     surface.material_override=StandardMaterial3D.new()
     var original:=surface.mesh
     var material:=surface.material_override as StandardMaterial3D
-    var ref_ok:=CONTROL.surface_reference(surface,true) and surface.visible and surface.mesh==original and material.albedo_color==CONTROL.REFERENCE_COLOR and not material.no_depth_test
-    var restored:=CONTROL.surface_reference(surface,false) and surface.mesh==original and material.albedo_color==CONTROL.CURRENT_COLOR
-    surface.visible=false
-    var dry_ok:=not CONTROL.surface_reference(surface,true) and not surface.visible
+    material.albedo_color=CONTROL.CURRENT_COLOR
+    var retained:=CONTROL.surface_reference(surface,true) and surface.visible and surface.mesh==original and material.albedo_color==CONTROL.CURRENT_COLOR and not material.no_depth_test
+    var missing:=not CONTROL.commit_surface(surface,PackedVector3Array(),500000) and surface.visible and surface.mesh==original and material.albedo_color==CONTROL.CURRENT_COLOR
+    var vertices:=PackedVector3Array([Vector3.ZERO,Vector3.RIGHT,Vector3.FORWARD])
+    var restored:=CONTROL.commit_surface(surface,vertices,500000) and surface.visible and surface.mesh!=original and material.albedo_color==CONTROL.CURRENT_COLOR
+    var replacement:=surface.mesh
+    var next_pending:=CONTROL.surface_reference(surface,true) and surface.visible and surface.mesh==replacement and material.albedo_color==CONTROL.CURRENT_COLOR
+    var dry_ok:=CONTROL.commit_surface(surface,PackedVector3Array(),0) and not surface.visible and not CONTROL.surface_reference(surface,true) and not surface.visible
     surface.free()
-    if not check(ref_ok and restored and dry_ok,"reference retained/restored/dry guard"):
+    if not check(retained and missing and restored and next_pending and dry_ok,"stable black-blue surface, atomic replacement, positive empty and dry guards"):
         return
-    print("HYD STORAGE VISUAL REFERENCE FOCAL PASS retained=true restored=true dry_guard=true")
+    print("HYD STORAGE VISUAL ATOMIC FOCAL PASS retained=true same_color=true swap=true empty_stock_guard=true dry_guard=true")
     var c:=CONTROL.new()
     if not check(c.open(profile(0,10.0),9000000),"open"):
         return
@@ -344,6 +410,6 @@ func _run() -> void:
     print("HYD STORAGE BALANCE FOCAL PASS head_100_m=",h1," head_300_m=",h2," after_edit_m=",h3," restored_m=",final_h," excess_ml=",c.excess_ml()," conserved=true")
     if not expansion_focal() or not lower_driver_focal():
         return
-    if "--native" in OS.get_cmdline_user_args() and (not native_focal() or not reconcile_native() or not lower_native()):
+    if "--native" in OS.get_cmdline_user_args() and (not native_focal() or not reconcile_native() or not lower_native() or not anchor_native()):
         return
     quit(0)

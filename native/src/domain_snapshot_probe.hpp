@@ -42,8 +42,8 @@ public:
     Ref<DomainSnapshotProbe> implicit_water_model(int64_t revision,int64_t generation)const;
     Ref<DomainSnapshotProbe> implicit_editable_model(int64_t revision,int64_t generation)const;
     Dictionary storage_profile(int64_t revision,int64_t generation)const;
-    Dictionary storage_patch(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3i dirty_lo,Vector3i dirty_hi);
-    Dictionary storage_patch_extended(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3i dirty_lo,Vector3i dirty_hi,const PackedByteArray& slab_bytes,Vector3i slab_origin,Vector3i slab_size);
+    Dictionary storage_patch(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3i dirty_lo,Vector3i dirty_hi,int64_t stock_ml=-1);
+    Dictionary storage_patch_extended(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3i dirty_lo,Vector3i dirty_hi,const PackedByteArray& slab_bytes,Vector3i slab_origin,Vector3i slab_size,int64_t stock_ml=-1);
     Dictionary storage_disjoint(Vector3i dirty_lo,Vector3i dirty_hi,int64_t revision,int64_t generation);
     Dictionary storage_section(int64_t revision,int64_t generation,double height)const;
     Dictionary water_profile(int64_t revision,int64_t generation)const;
