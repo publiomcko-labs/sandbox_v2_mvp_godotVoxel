@@ -116,6 +116,7 @@ struct Twin {
     std::vector<std::string> rebuild_log;  // one entry per rebuild (+ an AFTER entry): why, litres before/after
     std::size_t rebuild_n = 0;
     double last_rebuild_s = -1e9;
+    double last_block_s = -1e9;
     std::map<std::string, Vec3> absorbed;  // RPL basins that became part of a scout body: id -> anchor point
     std::vector<Vec3> blocked_rims;                    // rims whose scout landed back in their own body
     std::vector<std::vector<Vec3>> merge_groups;       // landing points of pits that proved to be one basin
@@ -598,6 +599,24 @@ struct VisualOverride {
     double spacing_m = 0.5;
     std::vector<std::pair<double, double>> cells;
 };
+// Why a basin has (or has not) a graph-drawn surface this frame: the visual-session witness.
+inline std::string visual_why(const Twin& tw, const std::string& id) {
+    if (!tw.graph || !tw.graph->has_basin(id)) return "no_graph";
+    const Basin& b = tw.graph->basin(id);
+    if (b.fixed) return "fixed";
+    const auto pit = tw.pits.find(id);
+    if (pit == tw.pits.end()) return "no_pit";
+    const PitState& st = pit->second;
+    if (st.layer_cells.empty() || st.knots.size() < 2) return "no_layers";
+    const double level_y = std::min(b.surface_y(), st.knots.back().level_y - 1e-6);
+    if (level_y <= st.floor_y) return "below_floor";
+    const std::int64_t l = static_cast<std::int64_t>(std::floor((level_y - st.start_y) / st.cell_m)) - st.layer_min;
+    if (l < 0 || l >= static_cast<std::int64_t>(st.layer_cells.size())) return "no_layer";
+    if (st.layer_cells[static_cast<std::size_t>(l)].empty()) return "empty";
+    char buf[64];
+    std::snprintf(buf, sizeof buf, "ok:y=%.2f:c=%zu", level_y, st.layer_cells[static_cast<std::size_t>(l)].size());
+    return buf;
+}
 inline std::optional<VisualOverride> visual_override(const Twin& tw, const std::string& id, double /*rpl_head_m*/) {
     if (!tw.graph || !tw.graph->has_basin(id)) return std::nullopt;
     const Basin& b = tw.graph->basin(id);
@@ -804,10 +823,11 @@ inline void detect_merges(Twin& tw) {
             known = known || all;
         }
         if (known) {
+            const double blk0 = tw.last_block_s;  // false-rim walls are rate-limited to one batch per 8 s
             // Already certified together yet still two basins spilling into each other: the rim between them is
             // false (it only separates parts of one body). Wall it off and re-certify up to the next real exit.
             for (const auto& [lid, l] : tw.graph->links()) {
-                if (l.sink || l.state != LinkState::Active || tw.blocked_rims.size() >= 16) continue;
+                if (l.sink || l.state != LinkState::Active || tw.blocked_rims.size() >= 16 || tw.last_sim_s - blk0 < 8.0) continue;
                 const auto m = tw.graph->mouths().find(l.mouth);
                 if (m == tw.graph->mouths().end()) continue;
                 if (!tw.scout_points.count(m->second.basin) || !tw.scout_points.count(l.receiver) || m->second.basin == l.receiver) continue;
@@ -816,6 +836,7 @@ inline void detect_merges(Twin& tw) {
                     dup = dup || (std::abs(b.x - m->second.position.x) < 1.0 && std::abs(b.z - m->second.position.z) < 1.0 && std::abs(b.y - m->second.position.y) < 1.5);
                 if (dup) continue;
                 tw.blocked_rims.push_back(m->second.position);
+                tw.last_block_s = tw.last_sim_s;
                 tw.bodies.clear();
                 tw.force_rebuild = true;
                 ++tw.merges;
@@ -826,6 +847,7 @@ inline void detect_merges(Twin& tw) {
         tw.merge_groups.push_back(pts);
         tw.force_rebuild = true;
         ++tw.merges;
+        tw.pit_log.push_back("MERGE_GROUP|" + std::to_string(pts.size()) + " landings");
     }
 }
 

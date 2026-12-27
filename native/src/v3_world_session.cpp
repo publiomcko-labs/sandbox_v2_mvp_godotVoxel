@@ -1424,6 +1424,15 @@ Dictionary V3WorldSession::scout_snapshot(WorldBootstrap *world){
             d["rebuild_n"]=static_cast<int64_t>(tw.rebuild_n);
             d["blocked_rims"]=static_cast<int64_t>(tw.blocked_rims.size());
             d["delayed_n"]=static_cast<int64_t>(tw.delayed.size());
+            Array vis;
+            for(const auto& rid:tw.basin_ids)
+                vis.push_back(String::utf8((rid+"|"+(tw.absorbed.count(rid)?"ABSORBED|":"rpl|")+sandbox::scout::visual_why(tw,rid)).c_str()));
+            for(const auto& [rid,pt]:tw.absorbed)
+                if(std::find(tw.basin_ids.begin(),tw.basin_ids.end(),rid)==tw.basin_ids.end())
+                    vis.push_back(String::utf8((rid+"|ABSORBED|"+sandbox::scout::visual_why(tw,rid)).c_str()));
+            for(const auto& [sid,pt]:tw.scout_points)
+                vis.push_back(String::utf8((sid+"|scout|"+sandbox::scout::visual_why(tw,sid)).c_str()));
+            d["vis"]=vis;
         }
         d["pit_ms"]=tw.pit_ms;
     }
@@ -1655,6 +1664,8 @@ Dictionary V3WorldSession::rpl3_surface_cells(const String &owner) const {
         const auto& reservoir=simulation.core().reservoir(id);
         // A remote edit does not invalidate this local mesh. A genuinely
         // intersecting edit explicitly marks the basin dirty until surveyed.
+        if(scout_substitute_enabled()&&twins_a()[this].absorbed.count(id))
+            return result;  // absorbed into a scout body: the RPL pool must not be drawn as a second layer
         if(b.geometry.slices.empty() || simulation.basin_dirty(id))
             return result;
         double head=reservoir.head();

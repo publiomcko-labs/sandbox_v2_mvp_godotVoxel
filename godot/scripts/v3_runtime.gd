@@ -261,7 +261,7 @@ func _scout_live_log() -> void:
         "exact":sn.get("ledger_exact",true),"sub":sn.get("sub",{}),"pit_runs":sn.get("pit_runs",0),"merges":sn.get("merges",0),
         "player":[snappedf(player.global_position.x,0.1),snappedf(player.global_position.y,0.1),snappedf(player.global_position.z,0.1)],
         "basins":bs,"links":ls,"pits":(sn.get("pits",[]) as Array).slice(-6),
-        "rebuilds":_new_rebuilds(sn),"blocked":sn.get("blocked_rims",0),"delayed":sn.get("delayed_n",0)}))
+        "vis":sn.get("vis",[]),"rebuilds":_new_rebuilds(sn),"blocked":sn.get("blocked_rims",0),"delayed":sn.get("delayed_n",0)}))
     f.close()
 
 func _process(_delta: float) -> void:
