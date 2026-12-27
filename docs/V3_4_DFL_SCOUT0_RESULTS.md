@@ -302,3 +302,39 @@ Status: `PROPOSED / NOT_AUTHORIZED`, `HOLD_HUMAN_FLOW_REVIEW`, aceite humano `NO
 - rev7 PASS; rev37 mantém o portão `G21_HUMAN_CAUSAL_PROGRESS_NOT_PROVEN` (inalterado, não relaxado). Godot simultâneo permitido nos workflows `scout2-*` por decisão do usuário (2026-12-21); apareceu apenas o aviso.
 
 Conclusão: com lei de vertedouro, trânsito inteiro, retry de links não resolvidos e sink terminal, as duas fixtures reais (rev7: 2 bacias; rev37: 3 bacias, duas cabeceiras) chegam a regime estacionário com saída = entrada e ledger exato. Limites: entrada extrapolada constante (pico sustentado); sink virtual no gêmeo B apenas; ids de bacia da rev37 variam entre execuções; sem modo substituição real do RPL (continua não implementado e não autorizado).
+
+## SCOUT2/3/4 etapas R2 a N3: água do grafo, edição local e visual (2026-12-25 a 2026-12-27)
+
+Estado: `PROPOSED / NOT_AUTHORIZED`; `HOLD_HUMAN_FLOW_REVIEW`; aceitação humana `NOT_ISSUED`. Nenhum portão foi relaxado
+(`G21_HUMAN_CAUSAL_PROGRESS_NOT_PROVEN` no rev37 e `REV7_FINAL_F10_CERTIFICATE_MISSING` no rev7 seguem como antes).
+
+### Mudanças (todas no gêmeo `scout_rpl_twin.hpp` e no certificador `scout_pit.hpp`)
+- **I1** recertificação local: cache de corpos por ponto de pouso, reutilizado se nenhuma edição tocou a caixa (+2 m).
+- **I2/J1** bacia provisória quando a certificação é inconclusiva; **brecha**: corpo conhecido aberto por uma edição mantém a
+  pegada e ganha spill no ponto da brecha.
+- **K1** largura da crista medida no terreno; **K3** regra de fusão (ambas acima do rim comum); **K4** parede em falso rim;
+  **K5** pacotes em voo entregues depois do rebuild; **K6** spill de brecha em bacia RPL.
+- **L1/L2** log de rebuilds, ids estáveis `scout:pit:<x>_<2y>_<z>`, rebuilds de fusão agrupados (>= 3 s).
+- **M1** absorção de bacias RPL que ficam acima do rim comum (anéis de bacias).
+- **N1** bacia RPL e corpo scout no mesmo vazio (pouso a <= 6 m horizontal, 2,5 m vertical) viram um corpo só
+  ("duas camadas de água").
+- **N2** testemunha visual (`vis`: por que cada bacia tem ou não superfície), pools RPL absorvidos não são desenhados,
+  parede de falso rim no máximo uma rodada a cada 8 s (acabou a tempestade de merges da sessão 3).
+- **N3** busca de semente livre até 4 m e disco de reserva de 3 m para bacias provisórias (água do grafo nunca fica sem visual).
+
+### Resultados (replay de 4 sessões de edições reais, regressão pareada rev7/rev37)
+| Sessão | Rebuilds | Ids | Excesso máx. (L) |
+|---|---|---|---|
+| 1 (200 s) | 36 | 7 | 44 828 |
+| 2 (200 s) | 14 | 5 | 30 098 |
+| 3 (390 s) | 38 | 35 | 125 553 |
+| 4 (600 s) | 30 | 8 | 53 234 |
+
+Livro-caixa exato em todas as amostras (257 na regressão), `lost_litres` 0, nenhuma bacia scout > 2 000 L sem superfície.
+
+### Aberto
+- Sessão visual M1: só 2 de 3 aberturas de lago apareceram no grafo (instrumentação `ops` adicionada para ver o estado de
+  cada abertura do RPL).
+- Sessão 3 ainda é a mais pesada (35 ids, excesso máx. 125 k L).
+- Certificação acima da primeira boca (reservatório que sobe acima da boca) ainda não implementada.
+- R6 (mover o RPL antigo para `legacy/`) só após aceitação visual humana.

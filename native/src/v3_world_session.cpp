@@ -1433,6 +1433,10 @@ Dictionary V3WorldSession::scout_snapshot(WorldBootstrap *world){
             for(const auto& [sid,pt]:tw.scout_points)
                 vis.push_back(String::utf8((sid+"|scout|"+sandbox::scout::visual_why(tw,sid)).c_str()));
             d["vis"]=vis;
+            Array ops;
+            for(const auto& [oid,o]:state_->rpl->core().openings())
+                ops.push_back(String::utf8((oid+"|st="+std::to_string(static_cast<int>(o.state))+"|"+o.geometry.source).c_str()));
+            d["ops"]=ops;
         }
         d["pit_ms"]=tw.pit_ms;
     }
