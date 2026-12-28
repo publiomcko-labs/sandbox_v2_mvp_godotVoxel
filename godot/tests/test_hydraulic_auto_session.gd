@@ -1,5 +1,7 @@
 extends SceneTree
 const SESSION=preload("res://scripts/hydraulics/hydraulic_auto_session.gd")
+const VIEW=preload("res://scripts/hydraulics/hydraulic_implicit_view.gd")
+const PACING=preload("res://scripts/hydraulics/hydraulic_scout_pacing.gd")
 class Geo extends RefCounted:
     var revision:=0
     func _generation_matches(g: int) -> bool:
@@ -20,7 +22,23 @@ class Model extends RefCounted:
     func storage_section(_r: int,_g: int,h: float) -> Dictionary:
         return {"status":"OBSERVED_STORAGE_SECTION","vertices":PackedVector3Array([Vector3(id*10,h,0),Vector3(id*10+1,h,0),Vector3(id*10,h,1)])}
 
+    func water_section(r: int,g: int,h: float) -> Dictionary:
+        var section:=storage_section(r,g,h)
+        section.status="OBSERVED_WATER_SECTION"
+        return section
+
 func _initialize() -> void:
+    call_deferred("_run")
+
+func _preview(parent: Node3D,at: float) -> Node3D:
+    var view:=VIEW.new()
+    parent.add_child(view)
+    var triangle:=PackedVector3Array([Vector3(at,4,0),Vector3(at+1,4,0),Vector3(at,4,1)])
+    if not view.append_shell(triangle) or not view.append_top(triangle,64):
+        return null
+    return view
+
+func _run() -> void:
     var terrain:=Node3D.new()
     root.add_child(terrain)
     var s:=SESSION.new(Geo.new(),terrain,0,1)
@@ -29,14 +47,43 @@ func _initialize() -> void:
         push_error("HYD AUTO ADAPTER FAIL disjoint admission")
         quit(1)
         return
+    var source_view:=_preview(terrain,0)
+    var receiver_view:=_preview(terrain,10)
+    if not s.retain_preview(0,source_view) or not s.retain_preview(1,receiver_view) or not s.draw() or s.nodes[1].surface.visible or not receiver_view.get_child(1).visible or receiver_view.top_count!=3:
+        push_error("HYD AUTO ADAPTER FAIL dry preview")
+        quit(1)
+        return
+    s.set_search_visible(false)
+    if receiver_view.get_child(1).visible:
+        push_error("HYD AUTO ADAPTER FAIL C hide")
+        quit(1)
+        return
+    s.set_search_visible(true)
     # Isolate orchestration from native SDF producer. Native rating receipt
     # shape is supplied rather than calling a real Voxel backend.
     var section: Dictionary={"anchor":Vector3(0,3.8,0),"forward":Vector2.RIGHT,"normal":Vector2(0,1),"route_outlet_index":1,"control_m":3.8,"level_m":4.0,"native_rating":{"area_m2":0.2,"floor_m":3.8,"strips":PackedFloat64Array([3.8,4.0,0.0,2.0,3.8])}}
-    s.nodes[0].sections=[section]
-    s.nodes[0].routes=[PackedVector3Array([Vector3(-1,3.6,0),Vector3(0,3.8,0),Vector3(1,3.7,0),Vector3(2,3.5,0)])]
-    s.nodes[0].mouths=[{}]
-    s.ports[Vector2i(0,0)]={"state":"UNSEEN"}
-    s.source_on=true
+    section.native_faces=PackedFloat64Array([-1.0,3.8,1.0,4.0,-1.0,4.0,3.8])
+    var route:=PackedVector3Array([Vector3(-1,3.6,0),Vector3(0,3.8,0),Vector3(1,3.7,0),Vector3(2,3.5,0)])
+    for i in 2:
+        var c: RefCounted=s.nodes[i].control
+        var mouth:=section.duplicate(true)
+        mouth.anchor+=Vector3(i*10,0,0)
+        if i==1:
+            mouth.forward=Vector2.RIGHT
+        c.model=s.nodes[i].model
+        c.profile=s.ledger.profiles[i]
+        c.sections.assign([mouth])
+        var path:=route.duplicate()
+        for j in path.size():
+            path[j]+=Vector3(i*10,0,0)
+        c.routes.assign([path])
+        c.ready_count=1
+        s.nodes[i].mouths=[{}]
+        if not s._publish(i) or s.nodes[i].marks.size()!=3 or not s.nodes[i].marks[2].visible:
+            push_error("HYD AUTO ADAPTER FAIL measured mouth visual")
+            quit(1)
+            return
+    # Both controls are observed; the source is still OFF.
     s.source_lps=50.0
     var key:=s.candidate()
     if key!=Vector2i(0,0) or s.plans(key).is_empty() or s.ledger.level(0)>=3.8:
@@ -44,16 +91,47 @@ func _initialize() -> void:
         quit(1)
         return
     s.started(key)
-    if s.candidate()!=Vector2i(-1,-1) or not s.connect_receiver(key,1,PackedVector3Array([Vector3(0,3.92,0),Vector3(10,0,0)]),true):
+    if s.candidate()!=Vector2i(1,0) or not s.connect_receiver(key,1,PackedVector3Array([Vector3(0,3.92,0),Vector3(10,0,0)]),true):
         push_error("HYD AUTO ADAPTER FAIL route")
         quit(1)
         return
+    # The receiver has its own queued mouth despite zero stock. This focal
+    # stops that route intentionally; no fabricated downstream geometry.
+    var dry_key:=s.candidate()
+    if dry_key!=Vector2i(1,0) or s.ledger.stocks[1]!=0 or s.source_on:
+        push_error("HYD AUTO ADAPTER FAIL dry eager")
+        quit(1)
+        return
+    s.started(dry_key)
+    s.reject(dry_key,"FOCAL_END_OF_FIXTURE")
+    if s.candidate()!=Vector2i(-1,-1) or not s.step() or s.ledger.stocks[1]!=0 or s.ledger.transit_ml()!=0 or not s.draw() or not receiver_view.get_child(1).visible or s.nodes[1].surface.visible:
+        push_error("HYD AUTO ADAPTER FAIL dry conservation/visibility")
+        quit(1)
+        return
+    print("HYD AUTO EAGER VISUAL FOCAL PASS source_off=true dry_child=true retained_preview=true measured_mouth=true no_early_transfer=true duplicate_guard=true")
+    var budget:=12000
+    for i in 20:
+        budget=PACING.adapt(budget,16000,10000)
+    if budget!=PACING.MAX_US or PACING.adapt(budget,90000,12000)!=PACING.MIN_US or PACING.adapt(PACING.MIN_US,16000,1000)>PACING.MIN_US+1500:
+        push_error("HYD AUTO ADAPTER FAIL adaptive pacing")
+        quit(1)
+        return
+    print("HYD AUTO PACING FOCAL PASS max_dispatches=",PACING.MAX_DISPATCHES," max_us=",budget," heavy_frame_backoff=true gradual_recovery=true")
+    s.source_on=true
+    var front_seen:=false
     for i in 250:
         if not s.step():
             push_error("HYD AUTO ADAPTER FAIL balance")
             quit(1)
             return
-    if not s.draw() or s.ledger.stocks[1]<=0 or s.ledger.delivered_ml<=0 or not s.ledger.conserved() or s.prelaunches!=1 or s.returned_receivers!=1:
+        if not front_seen and s.ledger.transit_ml()>0:
+            var spans: Dictionary=s._inflight_spans()
+            if not spans.has(0) or spans[0][0].x>0.00001 or spans[0][-1].y>=1.0 or not s.draw() or s.ledger.stocks[1]!=0:
+                push_error("HYD AUTO ADAPTER FAIL first packet visualization")
+                quit(1)
+                return
+            front_seen=true
+    if not front_seen or not s.draw() or s.ledger.stocks[1]<=0 or s.ledger.delivered_ml<=0 or not s.ledger.conserved() or s.prelaunches!=2 or s.returned_receivers!=1:
         push_error("HYD AUTO ADAPTER FAIL delivery")
         quit(1)
         return

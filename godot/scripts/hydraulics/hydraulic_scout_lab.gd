@@ -454,7 +454,8 @@ func _show(message: String) -> void:
             _fill_button.text="Desligar fonte (P)" if _auto.source_on else "Ligar fonte (P)"
             _less_button.disabled=_auto.source_lps<=0
             _more_button.disabled=_auto.source_lps>=100000
-        _hud.text="SCOUT + REDE AUTOMATICA | PROVISORIA | "+_mode+"\n"+message+"\nF9 Scout inicial | F10 voltar | WASD/EQ + mouse | Esc cursor\nP fonte liga/desliga | +/- 100 L/s | F8 1x/10x | R repetir bocas pendentes\nAzul = agua contabilizada; amarelo = Scout. Edicoes de rede ainda bloqueadas."
+        var discovery: String=_auto.status_line()+"\n" if is_instance_valid(_auto) else ""
+        _hud.text="SCOUT + REDE AUTOMATICA | PROVISORIA | "+_mode+"\n"+discovery+message+"\nF9 Scout inicial | F10 voltar | WASD/EQ + mouse | Esc cursor\nP fonte liga/desliga | +/- 100 L/s | F8 1x/10x | R repetir bocas pendentes\nAzul claro = bacia definida; escuro = agua; rosa = boca medida. C busca | X raio-X."
         return
     if _variable_mode:
         _hud.text="SCOUT + DESCARGA VARIAVEL | SAIDA LIVRE | "+_mode+"\n"+message+"\nF9 Scout | F10 voltar | WASD/EQ + mouse | Esc cursor\nP fonte liga/desliga | +/- 100 L/s | F8 1x/10x | N boca | R remede\nJ/K escava/eleva boca | LMB/RMB mira na boca\nAzul escuro = estoque; filete azul = descarga local contabilizada."
@@ -1058,6 +1059,8 @@ func _on_input(event: InputEvent) -> void:
                     _fill_visual.set_xray(_xray)
                 if is_instance_valid(_implicit_view):
                     _implicit_view.set_xray(_xray)
+                if is_instance_valid(_auto):
+                    _auto.set_xray(_xray)
                 for view in _implicit_views+_backwater_views:
                     if is_instance_valid(view):
                         view.set_xray(_xray)
@@ -1110,6 +1113,8 @@ func _on_input(event: InputEvent) -> void:
                     _cubes.visible=_show_cubes
                 if is_instance_valid(_implicit_view):
                     _implicit_view.set_search_visible(_show_cubes)
+                if is_instance_valid(_auto):
+                    _auto.set_search_visible(_show_cubes)
                 for view in _implicit_views+_backwater_views:
                     if is_instance_valid(view):
                         view.set_search_visible(_show_cubes)
@@ -1221,7 +1226,7 @@ func _on_frame() -> void:
             _scout_started=Time.get_ticks_msec()
             _last_scout_dwell={}
             print("HYD_LAB LAUNCH PASS scenario=",_scenario," origin=",_launch_transform.origin," velocity=",-_launch_transform.basis.z.normalized()*6.0," generation=",generation)
-            _show("Scout em voo; amarelo = caminho observado. Despacho ate 6x." if _implicit_mode else "Scout em voo; amarelo = posicao e caminho realmente observados.")
+            _show("Scout em voo; amarelo = caminho observado. Despacho com orcamento por quadro." if _implicit_mode else "Scout em voo; amarelo = posicao e caminho realmente observados.")
         "IMPLICIT_OVERFLOW_RETRY":
             if now>_deadline:
                 _pause_overflow("Liberacao do Scout expirou")
@@ -1251,14 +1256,14 @@ func _on_frame() -> void:
                 return
             result=runtime.hybrid_take_observation()
             if _implicit_mode:
-                print("HYD_LAB SCOUT_SPEED scenario=",_scenario," target=",runtime._hybrid_lab_dispatch_limit()," peak_dispatches=",runtime._hybrid_lab_peak_dispatches," dt=1/120 mode=",OS.get_environment("HYD_SCOUT_PACING")," elapsed_ms=",now-_scout_started)
+                print("HYD_LAB SCOUT_SPEED scenario=",_scenario," target=",runtime._hybrid_lab_dispatch_limit()," peak_dispatches=",runtime._hybrid_lab_peak_dispatches," dt=1/120 mode=",OS.get_environment("HYD_SCOUT_PACING")," elapsed_ms=",now-_scout_started," budget_us=",runtime._hybrid_turbo_us if OS.get_environment("HYD_SCOUT_PACING")=="turbo" else -1)
             var points: PackedVector3Array=result.get("trace",PackedVector3Array())
             _draw_trace(points)
             var segment: Dictionary=result.get("segment",{})
             var proof: Dictionary=result.get("route_certificate",{})
             var dynamics: Dictionary=result.get("lab_motion",{})
             var incoming:=float(dynamics.get("first_impact_in_mps",0.0))
-            _dynamics_observed=int(dynamics.get("verified_contacts",0))>0 and incoming>0.0 and float(dynamics.get("first_impact_out_mps",INF))<=incoming*BACKEND.LAB_IMPACT_RETENTION+0.0001 and (OS.get_environment("HYD_SCOUT_PACING")=="normal" or float(dynamics.get("peak_support_mps",INF))<=BACKEND.LAB_SUPPORT_SPEED+0.0001) and int(dynamics.get("uphill_energy_violations",-1))==0 and int(dynamics.get("contact_energy_violations",-1))==0
+            _dynamics_observed=int(dynamics.get("verified_contacts",0))>0 and incoming>0.0 and float(dynamics.get("first_impact_out_mps",INF))<=incoming*BACKEND.LAB_IMPACT_RETENTION+0.0001 and (OS.get_environment("HYD_SCOUT_PACING") in ["normal","turbo"] or float(dynamics.get("peak_support_mps",INF))<=BACKEND.LAB_SUPPORT_SPEED+0.0001) and int(dynamics.get("uphill_energy_violations",-1))==0 and int(dynamics.get("contact_energy_violations",-1))==0
             print("HYD_LAB DYNAMICS scenario=",_scenario," ",dynamics)
             print("HYD_LAB DISSIPATION ", "PASS" if _dynamics_observed else "INCONCLUSIVE"," scenario=",_scenario)
             print("HYD_LAB SCOUT_MOTION_STATS scenario=",_scenario," ",result.get("collider_swept",{}))
@@ -2726,7 +2731,7 @@ func _start_overflow_attempt() -> void:
     _scout_started=Time.get_ticks_msec()
     _last_scout_dwell={}
     print("HYD_LAB IMPLICIT_OVERFLOW_LAUNCH PASS scenario=",_scenario," from_basin=",_network_from+1 if _network else _implicit_views.size()," start=",start," direction=",direction.normalized()," speed=",speed," attempt=",_overflow_attempt)
-    _show("Scout da boca %d em voo; bacias anteriores cheias, sem nova transferencia ate receptor."%_implicit_views.size())
+    _show("Scout antecipado da bacia %d boca %d; agua segue nos links ja observados."%[_auto_key.x+1,_auto_key.y+1] if _auto_mode else "Scout da boca %d em voo; bacias anteriores cheias, sem nova transferencia ate receptor."%_implicit_views.size())
 
 # Equal-head return into the already linked predecessor nominates a
 # combined search, even at separate points along a wide or curved sill.
@@ -5067,6 +5072,8 @@ func _auto_admit() -> void:
     var first:=not is_instance_valid(_auto)
     if first:
         _auto=AUTO_SESSION.new(runtime.geometry_query,runtime.terrain,_launch_revision,_launch_generation)
+        _auto.set_xray(_xray)
+        _auto.set_search_visible(_show_cubes)
     var id: int=_auto.admit(_implicit_current_model,_adaptive_mouths,_rest)
     if id<0:
         if first:
@@ -5075,6 +5082,13 @@ func _auto_admit() -> void:
         else:
             _auto_abort("RECEIVER_OVERLAP_OR_PROFILE")
         return
+    if not _auto.retain_preview(id,_implicit_view):
+        _auto.fault="FINAL_PREVIEW_NOT_RETAINED"
+        _auto_abort(_auto.fault)
+        return
+    # The persistent session now owns the final view. Do not let the
+    # candidate cleanup destroy it on admission or on the next launch.
+    _implicit_view=null
     if not first and not _auto.connect_receiver(_auto_key,id,_implicit_route,false):
         _auto_abort("RECEIVER_LINK")
         return
@@ -5091,7 +5105,6 @@ func _auto_finish_candidate() -> void:
     _overflow_plan={}
     _overflow_plans.clear()
     _auto_key=Vector2i(-1,-1)
-    _show_cubes=false
     _mode="AUTO_NETWORK"
 
 func _auto_abort(reason: String) -> void:
@@ -5167,7 +5180,7 @@ func _auto_frame(now: int) -> void:
     if l.tick-_auto_last_log>=100:
         _auto_last_log=l.tick
         print("HYD_LAB AUTO_PROGRESS tick=",l.tick," basins=",l.profiles.size()," links=",l.links.size()," groups=",l.groups()," stock_ml=",stock," input_ml=",l.input_ml," transit_ml=",l.transit_ml()," delivered_ml=",l.delivered_ml," blocked_ml=",l.blocked_ml," conserved=",l.conserved())
-    _show("%d bacias | %d grupos | %d links | %d eventos merge/split\\nOrigem %.3f m | estoque total %.1f L | transito %.1f L\\nFonte %s %.0f L/s | %dx | entregue %.1f L\\n%s"%[l.profiles.size(),l.groups(),l.links.size(),l.history.size(),l.level(0),stock/1000.0,l.transit_ml()/1000.0,"ligada" if _auto.source_on else "desligada",_auto.source_lps,_auto.speed,l.delivered_ml/1000.0,pending_text])
+    _show("%d bacias | %d grupos | %d links | %d eventos merge/split\nOrigem %.3f m | estoque total %.1f L | transito %.1f L\nFonte %s %.0f L/s | %dx | entregue %.1f L\n%s"%[l.profiles.size(),l.groups(),l.links.size(),l.history.size(),l.level(0),stock/1000.0,l.transit_ml()/1000.0,"ligada" if _auto.source_on else "desligada",_auto.source_lps,_auto.speed,l.delivered_ml/1000.0,pending_text])
 
 func _auto_archive() -> void:
     if not is_instance_valid(_auto) or _auto_saved:

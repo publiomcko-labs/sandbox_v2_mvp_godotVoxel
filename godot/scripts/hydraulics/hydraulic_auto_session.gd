@@ -22,6 +22,11 @@ var _history_seen:=0
 var _streams: Array[MeshInstance3D]=[]
 var prelaunches:=0
 var returned_receivers:=0
+var search_visible:=true
+var xray:=true
+var _first_deliveries: Dictionary={}
+var _route_lengths: Array[PackedFloat64Array]=[]
+
 
 func _init(g: RefCounted,t: Node3D,r: int,gen: int) -> void:
     geo=g
@@ -50,6 +55,93 @@ func _mesh(color: Color) -> MeshInstance3D:
     terrain.add_child(m)
     return m
 
+func _label(at: Vector3,caption: String,color: Color) -> Label3D:
+    var label:=Label3D.new()
+    label.position=at
+    label.text=caption
+    label.modulate=color
+    label.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+    label.font_size=36
+    label.pixel_size=0.008
+    label.no_depth_test=xray
+    terrain.add_child(label)
+    return label
+
+func _mouth_visuals(id: int) -> void:
+    var n:=nodes[id]
+    for mark in n.marks:
+        mark.queue_free()
+    n.marks.clear()
+    var measured: bool=not n.base
+    var sections: Array=n.sections if measured else n.mouths
+    for j in sections.size():
+        var section: Dictionary=sections[j]
+        if section.has("alias_of"):
+            continue
+        var at: Vector3=section.get("anchor",section.get("position",Vector3.INF))
+        if not at.is_finite():
+            continue
+        var color:=Color(1.0,0.24,0.7) if measured else Color(1.0,0.58,0.09)
+        var mark:=_mesh(color)
+        mark.material_override.no_depth_test=xray
+        var sphere:=SphereMesh.new()
+        sphere.radius=0.15
+        sphere.height=0.3
+        mark.mesh=sphere
+        mark.position=at+Vector3.UP*0.15
+        n.marks.append(mark)
+        var label:=_label(at+Vector3.UP*0.55,"B%d boca %d | %s"%[id+1,j+1,"medida" if measured else "candidata"],color)
+        n.marks.append(label)
+        # Draw the actual retained native cross-section, not a guessed rectangle.
+        var faces: PackedFloat64Array=section.get("native_faces",PackedFloat64Array())
+        if measured and not faces.is_empty() and faces.size()%7==0:
+            var normal: Vector2=section.normal
+            var triangles:=PackedVector3Array()
+            for k in range(0,faces.size(),7):
+                for v in 3:
+                    var u:=faces[k+2*v]
+                    triangles.append(Vector3(at.x+normal.x*u,faces[k+2*v+1],at.z+normal.y*u))
+            var arrays: Array=[]
+            arrays.resize(Mesh.ARRAY_MAX)
+            arrays[Mesh.ARRAY_VERTEX]=triangles
+            var cut:=ArrayMesh.new()
+            cut.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+            var panel:=_mesh(Color(1.0,0.24,0.7,0.55))
+            panel.material_override.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+            panel.material_override.no_depth_test=xray
+            panel.mesh=cut
+            n.marks.append(panel)
+    print("HYD_LAB AUTO_MOUTH_VISUAL PASS basin=",id+1," measured=",measured," objects=",n.marks.size())
+
+func retain_preview(id: int,view: Node3D) -> bool:
+    # Transfer ownership of the FINAL DOM view before the lab discards the
+    # transient candidate. The preview has no water accounting authority.
+    if id<0 or id>=nodes.size() or not is_instance_valid(view) or view.top_count<=0 or view.is_queued_for_deletion() or is_instance_valid(nodes[id].preview):
+        return false
+    nodes[id].preview=view
+    view.set_search_visible(search_visible)
+    view.set_xray(xray)
+    print("HYD_LAB AUTO_BASIN_VISUAL PASS basin=",id+1," shell_vertices=",view.shell_count," top_vertices=",view.top_count," stock_ml=",ledger.stocks[id]," visible=",search_visible)
+    return true
+
+func set_search_visible(enabled: bool) -> void:
+    search_visible=enabled
+    for n in nodes:
+        if is_instance_valid(n.preview):
+            n.preview.set_search_visible(enabled)
+
+func set_xray(enabled: bool) -> void:
+    xray=enabled
+    for n in nodes:
+        if is_instance_valid(n.preview):
+            n.preview.set_xray(enabled)
+        n.label.no_depth_test=enabled
+        for mark in n.marks:
+            if mark is Label3D:
+                mark.no_depth_test=enabled
+            else:
+                mark.material_override.no_depth_test=enabled
+
 func admit(model: RefCounted,mouths: Array[Dictionary],rest: Vector3) -> int:
     if not current() or not _disjoint(model) or not model.water_contains(revision,generation,rest):
         return -1
@@ -62,8 +154,9 @@ func admit(model: RefCounted,mouths: Array[Dictionary],rest: Vector3) -> int:
         return -1
     var ctl:=VARIABLE.new()
     ctl.open(geo,base,mouths,rest,initial,model)
-    nodes.append({"model":model,"base":true,"control":ctl,"sections":[],"routes":[],"mouths":mouths.duplicate(true),"surface":_mesh(STORAGE.CURRENT_COLOR),"render_head":NAN,"render_stock":-1,"ready_count":0,"small_retry":false,"extension_failed":false,"fault":"","history_models":[model]})
+    nodes.append({"model":model,"base":true,"control":ctl,"sections":[],"routes":[],"mouths":mouths.duplicate(true),"surface":_mesh(STORAGE.CURRENT_COLOR),"render_head":NAN,"render_stock":-1,"ready_count":0,"small_retry":false,"extension_failed":false,"fault":"","history_models":[model],"preview":null,"marks":[],"rest":rest,"label":_label(rest+Vector3.UP*1.0,"Bacia %d | %s"%[id+1,"vazia" if initial==0 else "origem"],Color(0.4,0.85,1.0))})
     nodes[id].surface.visible=false
+    _mouth_visuals(id)
     print("HYD_LAB AUTO_BASIN PASS id=",id+1," base_ml=",base.capacity_ml," initial_ml=",initial," mouths=",mouths.size()," conserved=",ledger.conserved())
     return id
 
@@ -112,7 +205,9 @@ func _publish(id: int) -> bool:
             continue
         var key:=Vector2i(id,j)
         if not ports.has(key):
-            ports[key]={"state":"UNSEEN"}
+            ports[key]={"state":"UNSEEN","queued_tick":ledger.tick}
+            print("HYD_LAB AUTO_DISCOVERY_QUEUED basin=",id+1," port=",j+1," tick=",ledger.tick," stock_ml=",ledger.stocks[id]," source_on=",source_on)
+    _mouth_visuals(id)
     print("HYD_LAB AUTO_CONTROL PASS basin=",id+1," cap_m=",float(c.profile.ceiling_ticks)/16.0," ports=",c.distinct_cuts()," stock_ml=",ledger.stocks[id])
     _reciprocal_links()
     return true
@@ -176,27 +271,20 @@ func plans(key: Vector2i) -> Array[Dictionary]:
     return OVERFLOW.plans(mouth)
 
 func candidate() -> Vector2i:
+    # Breadth-first by admission order, lowest validated sill first within
+    # each basin. A dry receiver can discover its own mouths with source OFF.
+    # One ordered native job in flight; no volume/forecast launch gate.
     var best:=Vector2i(-1,-1)
     var priority:=INF
     for key: Vector2i in ports:
         if ports[key].state!="UNSEEN":
             continue
-        var n:=nodes[key.x]
-        var section: Dictionary=n.sections[key.y]
-        var sill:=float(section.control_m)
+        var sill:=float(nodes[key.x].sections[key.y].control_m)
         if not is_finite(sill):
             continue
-        var own:=ledger.members(key.x)
-        var net:=source_lps if source_on and own.has(0) else 0.0
-        for e in ledger.links:
-            if own.has(int(e.a)) and not own.has(int(e.b)):
-                net-=float(e.q_lps)
-            elif own.has(int(e.b)) and not own.has(int(e.a)):
-                net+=float(e.q_lps)
-        var h:=ledger.level(key.x)
-        if ledger.due_before_spill(key.x,sill,net,30.0*speed) and sill-h<priority:
+        if best.x<0 or key.x<best.x or (key.x==best.x and (sill<priority or (sill==priority and key.y<best.y))):
             best=key
-            priority=sill-h
+            priority=sill
     return best
 
 func started(key: Vector2i) -> void:
@@ -205,7 +293,7 @@ func started(key: Vector2i) -> void:
     var sill:=float(nodes[key.x].sections[key.y].control_m)
     if h<sill:
         prelaunches+=1
-    print("HYD_LAB AUTO_SCOUT_TRIGGER basin=",key.x+1," port=",key.y+1," head_m=",h," sill_m=",sill," before_spill=",h<sill," tick=",ledger.tick)
+    print("HYD_LAB AUTO_SCOUT_TRIGGER basin=",key.x+1," port=",key.y+1," head_m=",h," sill_m=",sill," before_spill=",h<sill," tick=",ledger.tick," policy=EAGER"," stock_ml=",ledger.stocks[key.x]," source_on=",source_on," queued_tick=",ports[key].get("queued_tick",ledger.tick))
 
 func reject(key: Vector2i,reason: String) -> void:
     if ports.has(key):
@@ -218,8 +306,10 @@ func connect_receiver(key: Vector2i,b: int,path: PackedVector3Array,reused: bool
         return false
     var s: Dictionary=nodes[key.x].sections[key.y]
     var length:=0.0
+    var cumulative:=PackedFloat64Array([0.0])
     for i in range(1,path.size()):
         length+=path[i-1].distance_to(path[i])
+        cumulative.append(length)
     if length<=0.0:
         return false
     # Provisional advective delay at 1m/s. Scout frame/CPU speed is not
@@ -228,10 +318,12 @@ func connect_receiver(key: Vector2i,b: int,path: PackedVector3Array,reused: bool
     var edge:=ledger.add_link(key.x,b,key.y,float(s.control_m),delay,false,{"section":s.duplicate(true),"route":path.duplicate(),"revision":revision,"generation":generation})
     if edge<0:
         return false
+    _route_lengths.append(cumulative)
     ports[key]={"state":"LINKED","edge":edge}
     if reused:
         returned_receivers+=1
     print("HYD_LAB AUTO_LINK PASS edge=",edge+1," from=",key.x+1," to=",b+1," port=",key.y+1," existing=",reused," delay_ticks=",delay)
+    print("HYD_LAB AUTO_RECEIVER_WAITING basin=",b+1," stock_ml=",ledger.stocks[b]," edge=",edge+1," delay_s=",delay*NETWORK.DT)
     _reciprocal_links()
     return true
 
@@ -281,12 +373,59 @@ func step() -> bool:
     if not ledger.step(0,source_lps if source_on else 0.0,rates):
         fault="LEDGER"
         return false
+    for i in ledger.links.size():
+        var e:=ledger.links[i]
+        if int(e.delivered_ml)>0 and not _first_deliveries.has(i):
+            _first_deliveries[i]=true
+            print("HYD_LAB AUTO_FIRST_DELIVERY PASS edge=",i+1," from=",e.a+1," to=",e.b+1," delivered_ml=",e.delivered_ml," receiver_stock_ml=",ledger.stocks[e.b]," tick=",ledger.tick)
     for i in range(_history_seen,ledger.history.size()):
         var event: Dictionary=ledger.history[i]
         print("HYD_LAB AUTO_",event.kind," PASS event=",event.id," members=",event.members," edge=",event.edge+1," head_m=",event.head_m," stock_ml=",event.stock_ml," conserved=",ledger.conserved())
     _history_seen=ledger.history.size()
     _reciprocal_links()
     return true
+
+func status_line() -> String:
+    var dry:=0
+    var queued:=0
+    var scouting:=0
+    var first_due: int=-1
+    for stock in ledger.stocks:
+        if stock==0:
+            dry+=1
+    for key: Vector2i in ports:
+        if ports[key].state=="UNSEEN":
+            queued+=1
+        elif ports[key].state=="SCOUT":
+            scouting+=1
+    for packet in ledger.packets:
+        if first_due<0 or int(packet.due)<first_due:
+            first_due=int(packet.due)
+    var eta:="sem pacotes" if first_due<0 else "proxima chegada em %.1f s sim."%[maxi(0,first_due-ledger.tick)*NETWORK.DT]
+    return "%d bacias (%d vazias) | %d bocas na fila, %d Scout | %s"%[nodes.size(),dry,queued,scouting,eta]
+
+func _inflight_spans() -> Dictionary:
+    # Each packet occupies one tick of visual travel. Keep gaps; don't paint
+    # a complete downstream stream at the instant of first emission.
+    var spans: Dictionary={}
+    for packet in ledger.packets:
+        var i:=int(packet.edge)
+        var delay:=maxi(1,int(ledger.links[i].delay))
+        var width:=1.0/float(delay)
+        var start:=clampf(1.0-float(int(packet.due)-ledger.tick)/float(delay),0.0,1.0-width)
+        if not spans.has(i):
+            spans[i]=[]
+        spans[i].append(Vector2(start,minf(1.0,start+width)))
+    for i in spans:
+        spans[i].sort_custom(func(a: Vector2,b: Vector2)->bool: return a.x<b.x)
+        var merged: Array[Vector2]=[]
+        for span: Vector2 in spans[i]:
+            if not merged.is_empty() and span.x<=merged[-1].y+0.000001:
+                merged[-1].y=maxf(merged[-1].y,span.y)
+            else:
+                merged.append(span)
+        spans[i]=merged
+    return spans
 
 func draw() -> bool:
     for i in nodes.size():
@@ -304,46 +443,63 @@ func draw() -> bool:
             return false
         n.render_head=h
         n.render_stock=ledger.stocks[i]
-    # Draw only accounted routes with flow/transit; the polyline ribbon is
-    # a visual proxy, not another water account.
+        n.label.text="Bacia %d | %s"%[i+1,"vazia, pronta" if ledger.stocks[i]==0 else "%.3f L"%[ledger.stocks[i]/1000.0]]
+        n.label.position=Vector3(n.rest.x,maxf(n.rest.y,h)+0.8,n.rest.z)
+    # The blue segments are an indication of actual in-flight ledger
+    # packets along the observed route, not a second water account.
     while _streams.size()<ledger.links.size():
         _streams.append(_mesh(Color(0.04,0.34,0.91)))
-    var active: Dictionary={}
-    for packet in ledger.packets:
-        active[packet.edge]=true
+    var active:=_inflight_spans()
     for i in ledger.links.size():
         var e:=ledger.links[i]
         var node:=_streams[i]
-        var show_flow: bool=not e.internal and (absf(float(e.q_lps))>0.0 or active.has(i))
-        if show_flow and not e.reciprocal:
+        var show_flow: bool=not e.internal and not e.reciprocal and active.has(i)
+        if show_flow:
             var path: PackedVector3Array=e.receipt.route
+            var lengths:=_route_lengths[i]
+            var total:=lengths[-1]
+            var spans: Array=active[i]
             var mesh:=ImmediateMesh.new()
             mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
             var width:=clampf(sqrt(absf(float(e.q_lps))/100.0)*0.12,0.025,0.3)
             var stride:=maxi(1,ceili(float(path.size())/1000.0))
             var drawn:=false
+            var cursor:=0
             for k in range(0,path.size()-1,stride):
-                var a:=path[k]+Vector3.UP*0.03
-                var b:=path[mini(k+stride,path.size()-1)]+Vector3.UP*0.03
-                var dir:=Vector3(b.x-a.x,0,b.z-a.z)
-                if dir.length_squared()<0.0000001:
+                var next:=mini(k+stride,path.size()-1)
+                var lo:=lengths[k]/total
+                var hi:=lengths[next]/total
+                if hi<=lo:
                     continue
-                var side:=dir.normalized().cross(Vector3.UP)*width
-                drawn=true
-                for v in [a-side,b-side,a+side,a+side,b-side,b+side]:
-                    mesh.surface_add_vertex(v)
+                while cursor<spans.size() and spans[cursor].y<=lo:
+                    cursor+=1
+                if cursor>=spans.size():
+                    break
+                var j:=cursor
+                while j<spans.size() and spans[j].x<hi:
+                    var span: Vector2=spans[j]
+                    var a:=path[k].lerp(path[next],(maxf(lo,span.x)-lo)/(hi-lo))+Vector3.UP*0.03
+                    var b:=path[k].lerp(path[next],(minf(hi,span.y)-lo)/(hi-lo))+Vector3.UP*0.03
+                    var dir:=Vector3(b.x-a.x,0,b.z-a.z)
+                    if dir.length_squared()>=0.0000001:
+                        var side:=dir.normalized().cross(Vector3.UP)*width
+                        drawn=true
+                        for v in [a-side,b-side,a+side,a+side,b-side,b+side]:
+                            mesh.surface_add_vertex(v)
+                    j+=1
             if drawn:
                 mesh.surface_end()
                 node.mesh=mesh
             else:
                 show_flow=false
-        node.visible=show_flow and not e.reciprocal
+        node.visible=show_flow
     return true
 
 func close() -> void:
     for n in nodes:
-        if is_instance_valid(n.surface):
-            n.surface.queue_free()
+        for visual in [n.surface,n.preview,n.label]+n.marks:
+            if is_instance_valid(visual) and not visual.is_queued_for_deletion():
+                visual.queue_free()
     for n in _streams:
         if is_instance_valid(n):
             n.queue_free()

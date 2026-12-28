@@ -824,6 +824,10 @@ func _geo7_budget_worker(ops: int, us: int) -> int:
 
 # Experimental native Scout accounting: physics callbacks preceding the next
 # process callback share one allowance, including multiple physics ticks.
+const SCOUT_PACING := preload("res://scripts/hydraulics/hydraulic_scout_pacing.gd")
+var _hybrid_turbo_us := 12000
+var _hybrid_turbo_frame_us := 0
+var _hybrid_turbo_started_us := 0
 var _hybrid_pending_us := 0
 var _hybrid_pending_ops := 0
 var _hybrid_lab_dispatches := 0
@@ -842,16 +846,25 @@ func _hybrid_fast_lab() -> bool:
     return OS.get_environment("HYD_LAB_BASIN_PRODUCER")=="implicit" and OS.get_environment("HYD_SCOUT_VISUAL_LAB")=="1" and is_instance_valid(_hybrid_job) and _hybrid_job.request.get("unpublished_seed",false)
 
 func _hybrid_lab_dispatch_limit() -> int:
+    if OS.get_environment("HYD_SCOUT_PACING")=="turbo":
+        return SCOUT_PACING.MAX_DISPATCHES
     return 12 if OS.get_environment("HYD_SCOUT_PACING")=="normal" else 1 if OS.get_environment("HYD_SCOUT_PACING")=="slow" else 6
 
 func hybrid_physics_can_step(reserve: int = 1) -> bool:
     # The ordinary ordered guard reserves 4096 operations per dispatch,
     # hence it previously allowed one actual step per rendered frame.
-    # In this isolated visual lab only, permit six guarded dispatches.
+    # In this isolated visual lab only, permit a bounded batch of guarded dispatches.
     # The job's fixed 1/120 s physics integration does not change.
     if _hybrid_fast_lab():
         var limit:=_hybrid_lab_dispatch_limit()
-        return _hybrid_lab_dispatches<limit and _hybrid_pending_us<mini(12000,limit*1600) and _hybrid_pending_ops+maxi(1,reserve)<=limit*4096
+        var budget:=mini(12000,limit*1600)
+        if OS.get_environment("HYD_SCOUT_PACING")=="turbo":
+            budget=_hybrid_turbo_us
+            if _hybrid_turbo_started_us==0:
+                _hybrid_turbo_started_us=Time.get_ticks_usec()
+            elif Time.get_ticks_usec()-_hybrid_turbo_started_us>=budget:
+                return false
+        return _hybrid_lab_dispatches<limit and _hybrid_pending_us<budget and _hybrid_pending_ops+maxi(1,reserve)<=limit*4096
     return _hybrid_pending_us < 1600 and _hybrid_pending_ops + maxi(1,reserve) <= 4096
 
 func hybrid_charge_physics(us: int, ops: int = 1) -> void:
@@ -885,6 +898,15 @@ func _process(_delta: float) -> void:
     var e9_active := _recovery_phase != 0 or _geo7_retained_needs_work() or _session_scan_pending or _session_job_pending or _session_retiring or not _dom_dependency_lease.idle() or _geo7_dom_draining or not _geo7_dom_request.is_empty() or _scout_owner != 0
     var prior_us := _hybrid_pending_us
     var prior_ops := _hybrid_pending_ops
+    if OS.get_environment("HYD_SCOUT_PACING")=="turbo" and _hybrid_fast_lab():
+        var wall:=Time.get_ticks_usec()
+        if _hybrid_turbo_frame_us>0:
+            _hybrid_turbo_us=SCOUT_PACING.adapt(_hybrid_turbo_us,wall-_hybrid_turbo_frame_us,prior_us)
+        _hybrid_turbo_frame_us=wall
+    else:
+        _hybrid_turbo_frame_us=0
+        _hybrid_turbo_us=12000
+    _hybrid_turbo_started_us=0
     _hybrid_pending_us = 0
     _hybrid_pending_ops = 0
     _hybrid_lab_dispatches = 0

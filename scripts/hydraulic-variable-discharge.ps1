@@ -30,6 +30,9 @@ $allowed=@(
     'godot/scripts/hydraulics/hydraulic_auto_network.gd',
     'godot/scripts/hydraulics/hydraulic_auto_interface.gd',
     'godot/scripts/hydraulics/hydraulic_auto_session.gd',
+    'godot/scripts/hydraulics/hydraulic_scout_pacing.gd',
+    'godot/scripts/hydraulics/hybrid_scout_job.gd',
+    'godot/scripts/v3_runtime.gd',
     'godot/tests/test_hydraulic_auto_network.gd',
     'godot/tests/test_hydraulic_auto_session.gd',
     'scripts/hydraulic-network-auto.ps1'

@@ -3,7 +3,8 @@ param(
     [string]$ReuseEvidence=".\worlds\scout_certifications\hydraulic_variable_discharge_20261227_160829_158",
     [int]$Seed=20261119,
     [switch]$Synthetic,
-    [switch]$ReplayLast
+    [switch]$ReplayLast,
+    [switch]$NormalScout
 )
 $ErrorActionPreference='Stop'
 if ($ReplayLast -and ($Synthetic -or $Seed -ne 20261119)) { throw 'ReplayLast requires natural seed 20261119' }
@@ -42,7 +43,7 @@ Get-FileHash -LiteralPath $dll -Algorithm SHA256 | Out-File "$out/dll.txt"
 'HYD AUTO PRIOR VARIABLE NATIVE AND ENGINE REUSED PASS (no build)' | Tee-Object -FilePath "$out/reuse_verdict.txt"
 foreach ($case in @(
     @{Name='network';Script='test_hydraulic_auto_network.gd';Markers=@('HYD AUTO DIAMOND FOCAL PASS','HYD AUTO REVERSIBLE MERGE FOCAL PASS','HYD AUTO REMERGE FOCAL PASS','HYD AUTO INTERFACE FOCAL PASS')},
-    @{Name='adapter';Script='test_hydraulic_auto_session.gd';Markers=@('HYD AUTO ADAPTER FOCAL PASS')}
+    @{Name='adapter';Script='test_hydraulic_auto_session.gd';Markers=@('HYD AUTO ADAPTER FOCAL PASS','HYD AUTO EAGER VISUAL FOCAL PASS','HYD AUTO PACING FOCAL PASS')}
 )) {
     $focalLog=Join-Path $out ($case.Name+'.focal.log')
     $focalErr=Join-Path $out ($case.Name+'.focal.stderr.log')
@@ -65,7 +66,7 @@ $flags=@{
     HYD_LAB_STORAGE_REVISION='1'
     HYD_LAB_VARIABLE_DISCHARGE='1'
     HYD_LAB_VARIABLE_REPLAY_LAST=$(if ($ReplayLast) { '1' } else { '0' })
-    HYD_SCOUT_PACING='normal'
+    HYD_SCOUT_PACING=$(if ($NormalScout) { 'normal' } else { 'turbo' })
     HYD_LAB_PHYSICAL_RATING='0'
     HYD_LAB_PHYSICAL_SURCHARGE='0'
     HYD_LAB_PHYSICAL_NETWORK='0'
@@ -96,7 +97,7 @@ try {
     if (-not $p.HasExited -and -not (Select-String -LiteralPath $log -Pattern '^HYD_LAB READY\s*$' -Quiet)) { $p.Kill(); $p.WaitForExit(); throw 'Auto network lab startup timeout' }
     if (-not $p.HasExited) {
         if ($Synthetic) { Write-Host 'HYD AUTO SINTETICO: fonte/Scout inicial automaticos; aguarde 4 bacias, 4 links e agua no receptor comum. Feche para salvar.' }
-        else { Write-Host 'HYD AUTO REAL: F9 uma vez, P liga a fonte; F8 10x, +/- 100 L/s. Scouts/DOM/transferencia seguintes automaticos; R repete rota pendente. Edicao de rede ainda bloqueada. Feche apos observar cascata.' }
+        else { Write-Host 'HYD AUTO REAL: F9 uma vez; aguarde receptor azul claro e bocas rosas ANTES de P ligar fonte. P fonte; F8 10x, +/- 100 L/s. Scouts automaticos com orcamento adaptativo; R repete rota pendente; C busca; X raio-X. Edicao de rede ainda bloqueada. Feche apos observar cascata.' }
         $p.WaitForExit()
     }
     $run=$p.ExitCode
@@ -104,7 +105,7 @@ try {
     foreach ($name in $flags.Keys) { [Environment]::SetEnvironmentVariable($name,$old[$name],'Process') }
 }
 $summary="$out/runtime_summary.log"
-Get-Content -LiteralPath $log | Where-Object { $_ -match '^(HYD_LAB (WORLD_|LAUNCH PASS|SCOUT_RESULT|SCOUT_FAILURE|REST_CANDIDATE|IMPLICIT_FINAL|AUTO_|VARIABLE_ROUTE|VARIABLE_CUT_REJECT|INCONCLUSIVE)|V3_RUNTIME_CLEAN_CLOSE_PASS)' } | Select-Object -Last 240 | Tee-Object -FilePath $summary
+Get-Content -LiteralPath $log | Where-Object { $_ -match '^(HYD_LAB (WORLD_|LAUNCH PASS|SCOUT_RESULT|SCOUT_SPEED|SCOUT_FAILURE|REST_CANDIDATE|IMPLICIT_FINAL|AUTO_|VARIABLE_ROUTE|VARIABLE_CUT_REJECT|INCONCLUSIVE)|V3_RUNTIME_CLEAN_CLOSE_PASS)' } | Select-Object -Last 240 | Tee-Object -FilePath $summary
 Write-Host "SUMMARY=$summary"
 Write-Host "FULL_LOG=$log"
 Write-Host "STDERR=$err"
