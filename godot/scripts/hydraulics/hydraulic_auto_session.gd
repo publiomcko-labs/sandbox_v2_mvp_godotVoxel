@@ -637,7 +637,7 @@ func connect_receiver(key: Vector2i,b: int,trace: PackedVector3Array,reused: boo
     # Provisional advective delay at 1m/s. Scout frame/CPU speed is not
     # hydraulic speed; no pressure propagation inferred from this delay.
     var delay:=maxi(1,ceili(length/NETWORK.DT))
-    var receipt: Dictionary={"section":s.duplicate(true),"route":path.duplicate(),"revision":revision,"generation":generation}
+    var receipt: Dictionary={"section":s.duplicate(true),"route":path.duplicate(),"revision":revision,"generation":generation,"scout_method":plan.get("scout_method","GRAVITY")}
     if plan.has("prefix"):
         receipt.local_prefix_samples=plan.prefix.size()
         receipt.launch_cut=plan.cut
@@ -651,7 +651,7 @@ func connect_receiver(key: Vector2i,b: int,trace: PackedVector3Array,reused: boo
     ports[key]={"state":"LINKED","edge":edge}
     if reused:
         returned_receivers+=1
-    print("HYD_LAB AUTO_LINK PASS edge=",edge+1," from=",key.x+1," to=",b+1," port=",key.y+1," existing=",reused," delay_ticks=",delay)
+    print("HYD_LAB AUTO_LINK PASS edge=",edge+1," from=",key.x+1," to=",b+1," port=",key.y+1," existing=",reused," delay_ticks=",delay," scout_method=",receipt.scout_method)
     print("HYD_LAB AUTO_RECEIVER_WAITING basin=",b+1," stock_ml=",ledger.stocks[b]," edge=",edge+1," delay_s=",delay*NETWORK.DT)
     _reciprocal_links()
     return true

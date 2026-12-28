@@ -85,6 +85,8 @@ func begin(host: Node, spec: Dictionary) -> bool:
         return false
     if spec.has("lab_merge_upstream") and (not spec.has("lab_merge_models") or not is_instance_valid(spec.lab_merge_upstream) or typeof(spec.get("lab_merge_upstream_ceiling"))!=TYPE_INT):
         return false
+    if spec.has("lab_geometric_seed") and (typeof(spec.lab_geometric_seed)!=TYPE_BOOL or not spec.lab_geometric_seed or not spec.get("lab_implicit",false) or OS.get_environment("HYD_LAB_GEOMETRIC_SCOUT")!="1"):
+        return false
     if spec.has("lab_rim_rest") and (not spec.get("lab_visual_cells",false) or typeof(spec.lab_rim_rest)!=TYPE_VECTOR3 or not Vector3(spec.lab_rim_rest).is_finite()):
         return false
     if typeof(spec.get("ceiling")) != TYPE_INT or typeof(spec.get("material")) != TYPE_INT:
@@ -360,11 +362,11 @@ func work(ops: int, us: int) -> int:
                 _seed=nomination.request.seed
                 _request.seed=_seed
                 _receipt.source["seed"]=_seed
-                _receipt.source["seed_provenance"]="OBSERVED_SUBLEVEL_DESCENT_FROM_ACTUAL_REST"
-                _receipt.source["actual_scout_rest"]=_request.lab_rim_rest
+                _receipt.source["seed_provenance"]="OBSERVED_SUBLEVEL_DESCENT_FROM_GEOMETRIC_SEED" if _request.get("lab_geometric_seed",false) else "OBSERVED_SUBLEVEL_DESCENT_FROM_ACTUAL_REST"
+                _receipt.source["geometric_seed" if _request.get("lab_geometric_seed",false) else "actual_scout_rest"]=_request.lab_rim_rest
                 print("HYD_LAB SURFACE_DESCENT_NOMINATION rest=",_request.lab_rim_rest," bottom=",survey.source_surface," points=",survey.descent_path.size()," physical_route=false")
             else:
-                _receipt.source["seed_provenance"]="ACTUAL_SCOUT_REST"
+                _receipt.source["seed_provenance"]="GEOMETRIC_SEED" if _request.get("lab_geometric_seed",false) else "ACTUAL_SCOUT_REST"
             if _ceiling<=_seed.y:
                 _receipt.source["rim_join_reason"]="RIM_BELOW_FREE_SEED"
                 _stop("INCONCLUSIVE")

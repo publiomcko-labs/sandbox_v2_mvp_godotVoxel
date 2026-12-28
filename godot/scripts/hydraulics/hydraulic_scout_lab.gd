@@ -7,6 +7,7 @@ const JOB := preload("res://scripts/hydraulics/hybrid_scout_job.gd")
 const RIM := preload("res://scripts/hydraulics/hydraulic_lab_rim.gd")
 const REQUEST := preload("res://scripts/hydraulics/hydraulic_procedural_request.gd")
 const IMPLICIT_VIEW := preload("res://scripts/hydraulics/hydraulic_implicit_view.gd")
+const GEOMETRIC_SCOUT := preload("res://scripts/hydraulics/hydraulic_geometric_scout.gd")
 const OVERFLOW := preload("res://scripts/hydraulics/hydraulic_overflow_launch.gd")
 const FIXTURE := preload("res://scripts/hydraulics/hydraulic_network_fixture.gd")
 const MERGE_FIXTURE := preload("res://scripts/hydraulics/hydraulic_network_merge_fixture.gd")
@@ -113,6 +114,9 @@ var _variable_mode:=false
 var _auto_mode:=false
 var _auto: RefCounted
 var _auto_key:=Vector2i(-1,-1)
+var _geometric_job: RefCounted
+var _geometric_candidate:=false
+var _geometric_force_gravity:=false
 var _auto_due:=0
 var _auto_last_log:=0
 var _auto_saved:=false
@@ -643,6 +647,9 @@ func _draw_cells(cells: PackedInt32Array,stride: int = 4) -> bool:
     return true
 
 func _clear_visuals() -> void:
+    _geometric_job=null
+    _geometric_candidate=false
+    _geometric_force_gravity=false
     if is_instance_valid(_auto):
         _auto_archive()
         _auto.close()
@@ -1232,10 +1239,10 @@ func _on_frame() -> void:
         return
     if _mode=="INCONCLUSIVO" and _launch_generation>0 and not _epoch_current() and is_instance_valid(_marker):
         _clear_visuals()
-    if _mode in ["VOO","REPOUSO","DOM","PRONTO","ENCHENDO","PAUSADO","BOCA_PAUSADA","LIMITE_OBSERVADO","IMPLICIT_FINAL_DRAW","IMPLICIT_PRONTO","IMPLICIT_ENCHENDO","IMPLICIT_PAUSADO","IMPLICIT_BOCA_PAUSADA","IMPLICIT_LIMITE","IMPLICIT_FLUXO","IMPLICIT_FLUXO_PAUSADO","IMPLICIT_DESTINO_CHEIO","IMPLICIT_OVERFLOW_RETRY","IMPLICIT_SOBRECARGA","IMPLICIT_BACKWATER","IMPLICIT_DYNAMIC","IMPLICIT_DYNAMIC_FRONTIER"] and not _epoch_current():
+    if _mode in ["GEOMETRIC_SCOUT","VOO","REPOUSO","DOM","PRONTO","ENCHENDO","PAUSADO","BOCA_PAUSADA","LIMITE_OBSERVADO","IMPLICIT_FINAL_DRAW","IMPLICIT_PRONTO","IMPLICIT_ENCHENDO","IMPLICIT_PAUSADO","IMPLICIT_BOCA_PAUSADA","IMPLICIT_LIMITE","IMPLICIT_FLUXO","IMPLICIT_FLUXO_PAUSADO","IMPLICIT_DESTINO_CHEIO","IMPLICIT_OVERFLOW_RETRY","IMPLICIT_SOBRECARGA","IMPLICIT_BACKWATER","IMPLICIT_DYNAMIC","IMPLICIT_DYNAMIC_FRONTIER"] and not _epoch_current():
         _inconclusive("STALE: terreno/streaming mudou",true)
         return
-    if (_mode in ["VOO","REPOUSO","DOM"] or (_implicit_mode and _mode.begins_with("IMPLICIT_"))) and not _camera_moved and is_instance_valid(inspection) and _epoch_current() and camera_changed:
+    if (_mode in ["GEOMETRIC_SCOUT","VOO","REPOUSO","DOM"] or (_implicit_mode and _mode.begins_with("IMPLICIT_"))) and not _camera_moved and is_instance_valid(inspection) and _epoch_current() and camera_changed:
         _camera_moved=true
         print("HYD_LAB CAMERA_FREE PASS scenario=",_scenario," generation=",_launch_generation)
     match _mode:
@@ -1274,6 +1281,8 @@ func _on_frame() -> void:
                 _pause_overflow("Liberacao do Scout expirou")
             elif runtime.geometry_query.ordered_idle() and runtime.hydraulic_preview_idle() and not is_instance_valid(runtime._hybrid_job):
                 _start_overflow_attempt()
+        "GEOMETRIC_SCOUT":
+            _geometric_frame(now)
         "VOO":
             var job: Node=runtime._hybrid_job
             if is_instance_valid(job):
@@ -1362,7 +1371,8 @@ func _on_frame() -> void:
             _show("Repouso candidato; liberando o Scout antes da busca.")
         "REPOUSO":
             if now>_deadline:
-                _inconclusive("Liberacao do Scout expirou")
+                if not _geometric_fallback("RELEASE_TIMEOUT"):
+                    _inconclusive("Liberacao do Scout expirou")
                 return
             if not runtime.geometry_query.ordered_idle():
                 return
@@ -1376,17 +1386,22 @@ func _on_frame() -> void:
                 return
             var nomination:=REQUEST.from_rest(runtime,_rest,_rise_ticks,_radius,material)
             if nomination.get("status")!="NOMINATED":
-                _inconclusive("Busca DOM recusada: "+str(nomination.get("status")))
+                var reason: String="Busca DOM recusada: "+str(nomination.get("status"))
+                if not _geometric_fallback(reason):
+                    _inconclusive(reason)
                 return
             if _implicit_mode:
                 nomination.request["lab_implicit"]=true
+            if _geometric_candidate:
+                nomination.request["lab_geometric_seed"]=true
             if not runtime.hydraulic_preview_begin(nomination.request):
-                _inconclusive("Busca de soleira/DOM recusada")
+                if not _geometric_fallback("DOM_BEGIN_REJECTED"):
+                    _inconclusive("Busca de soleira/DOM recusada")
                 return
             print("HYD_LAB REST_NOMINATION scenario=",_scenario," ",nomination)
             _mode="DOM"
             _last_draw=0
-            _show("Buscando soleira natural a partir do repouso real; sem cota fixa.")
+            _show("Buscando soleira a partir do fundo geometrico; sem cota fixa." if _geometric_candidate else "Buscando soleira natural a partir do repouso real; sem cota fixa.")
         "DOM":
             var result: Dictionary=runtime.hydraulic_preview_result()
             if _implicit_mode:
@@ -1449,7 +1464,7 @@ func _on_frame() -> void:
                 # final exact profile is still visible, not a live animation.
                 print("HYD_LAB SURFACE_COMPLETED_BETWEEN_FRAMES")
             _dom_final=true
-            _surface_relocated=source.get("seed_provenance")=="OBSERVED_SUBLEVEL_DESCENT_FROM_ACTUAL_REST"
+            _surface_relocated=source.get("seed_provenance") in ["OBSERVED_SUBLEVEL_DESCENT_FROM_ACTUAL_REST","OBSERVED_SUBLEVEL_DESCENT_FROM_GEOMETRIC_SEED"]
             if _surface_relocated:
                 print("HYD_LAB SURFACE_SEED observed_only=true physical_rest_at_seed=false")
             print("HYD_LAB DOM_FINAL PASS scenario=",_scenario," capacity_ml=",profile.get("capacity_ml")," cells=",cells.size()/stride," render_boxes=",rendered.size()/render_stride," containment_certified=false")
@@ -1559,11 +1574,15 @@ func _implicit_frame(result: Dictionary,now: int) -> void:
         if _network_current.is_empty() and not _implicit_current_mouth.is_empty():
             _network_current=[_implicit_current_mouth]
         print("HYD_LAB NETWORK_MOUTHS scenario=",_scenario," count=",_network_current.size()," samples=",inventory.get("samples",0)," crest_samples=",inventory.get("crest_samples",0)," partial=",_network_partial," certified=false")
+    if _geometric_candidate and source.get("seed_provenance") not in ["GEOMETRIC_SEED","OBSERVED_SUBLEVEL_DESCENT_FROM_GEOMETRIC_SEED"]:
+        _inconclusive("DOM: proveniencia geometrica ausente",true)
+        return
     if not is_instance_valid(_implicit_current_model):
-        _inconclusive("Modelo de agua implicito indisponivel",true)
+        if not _geometric_fallback("DOM_MODEL_UNAVAILABLE"):
+            _inconclusive("Modelo de agua implicito indisponivel",true)
         return
     _last_total=int(profile.parts)
-    _surface_relocated=source.get("seed_provenance")=="OBSERVED_SUBLEVEL_DESCENT_FROM_ACTUAL_REST"
+    _surface_relocated=source.get("seed_provenance") in ["OBSERVED_SUBLEVEL_DESCENT_FROM_ACTUAL_REST","OBSERVED_SUBLEVEL_DESCENT_FROM_GEOMETRIC_SEED"]
     _draw_surface_scout(source.get("rim_survey",{}).get("descent_path",PackedVector3Array()))
     # Distinct marker for the terrain survey's candidate. Only the joined
     # local rim witness can pause fill and launch the overflow Scout.
@@ -1631,7 +1650,7 @@ func _draw_implicit_final() -> void:
 # Separate read-only real-world mouth lab. It never creates an above-crest
 # water account or transfers a trial discharge into a reservoir.
 func _adaptive_ready() -> void:
-    if not _no_authority() or not _epoch_current() or not _rest_observed or not _dynamics_observed:
+    if not _no_authority() or not _epoch_current() or not ((_rest_observed and _dynamics_observed) or (_auto_mode and _implicit_receiver and _geometric_candidate)):
         _inconclusive("Boca: observacao da bacia incompleta",true)
         return
     _adaptive_mouths.clear()
@@ -2676,6 +2695,8 @@ func _launch_implicit_overflow() -> void:
 # Discard only the provisional receiver. Admitted basin views, marks,
 # routes and the detached ledger retain their identities and stock.
 func _discard_overflow_candidate() -> void:
+    _geometric_job=null
+    _geometric_candidate=false
     if is_instance_valid(_implicit_view) and not _implicit_views.has(_implicit_view):
         _implicit_view.queue_free()
     if is_instance_valid(_selected_mark) and not _implicit_marks.has(_selected_mark):
@@ -2705,7 +2726,8 @@ func _overflow_stock_unchanged() -> bool:
 
 func _pause_overflow(reason: String) -> void:
     if _auto_mode and is_instance_valid(_auto):
-        _auto_abort(reason)
+        if not _geometric_fallback(reason):
+            _auto_abort(reason)
         return
     if _dynamic_search:
         var unchanged:=_overflow_stock_unchanged()
@@ -2744,19 +2766,28 @@ func _start_overflow_attempt() -> void:
     if _overflow_attempt>=_overflow_plans.size() or not _overflow_stock_unchanged():
         _pause_overflow("Tentativas da soleira esgotadas")
         return
-    _overflow_plan=_overflow_plans[_overflow_attempt]
+    _overflow_plan=_overflow_plans[_overflow_attempt].duplicate(true)
     _overflow_attempt+=1
     var start: Vector3=_overflow_plan.start
     var direction: Vector3=_overflow_plan.direction
     var speed: float=_overflow_plan.speed
-    if not runtime.hybrid_submit_seed_observation(runtime.terrain.to_global(start),direction,material,speed):
+    _geometric_job=null
+    _geometric_candidate=false
+    var use_geometry:=_auto_mode and not _fixture and OS.get_environment("HYD_LAB_GEOMETRIC_SCOUT")=="1" and not _geometric_force_gravity and _overflow_plan.has("seed_bed")
+    _geometric_force_gravity=false
+    if use_geometry:
+        _geometric_job=GEOMETRIC_SCOUT.new()
+        if not _geometric_job.begin(runtime.geometry_query,start,_launch_revision,_launch_generation):
+            _geometric_job=null
+            print("HYD_LAB GEOMETRIC_SCOUT_FALLBACK reason=BEGIN_REJECTED basin=",_auto_key.x+1," port=",_auto_key.y+1)
+    if not is_instance_valid(_geometric_job) and not runtime.hybrid_submit_seed_observation(runtime.terrain.to_global(start),direction,material,speed):
         if _auto_mode:
             print("HYD_LAB AUTO_SCOUT_LAUNCH_REJECT basin=",_auto_key.x+1," port=",_auto_key.y+1," attempt=",_overflow_attempt," start=",start," direction=",direction," speed=",speed)
             _retry_overflow("LAUNCH_REJECTED",{"start":start,"direction":direction,"speed":speed})
         else:
             _pause_overflow("Scout de transbordamento recusado na soleira")
         return
-    if _auto_mode:
+    if _auto_mode and not is_instance_valid(_geometric_job):
         print("HYD_LAB AUTO_SCOUT_LAUNCHED basin=",_auto_key.x+1," port=",_auto_key.y+1," early=",_auto.is_early(_auto_key)," attempt=",_overflow_attempt," start=",start," direction=",direction," speed=",speed," cut=",_overflow_plan.get("cut",Vector3.INF)," crest=",_overflow_plan.crest," downstream_bed=",_overflow_plan.get("seed_bed",Vector3.INF)," prefix_samples=",_overflow_plan.get("prefix",PackedVector3Array()).size())
     _implicit_receiver=true
     _selected_mark=null
@@ -2784,11 +2815,77 @@ func _start_overflow_attempt() -> void:
     _marker.position=start
     _trail.mesh=null
     _draw_trace(PackedVector3Array([start]))
-    _mode="VOO"
+    _mode="GEOMETRIC_SCOUT" if is_instance_valid(_geometric_job) else "VOO"
     _scout_started=Time.get_ticks_msec()
     _last_scout_dwell={}
+    if is_instance_valid(_geometric_job):
+        print("HYD_LAB GEOMETRIC_SCOUT_START basin=",_auto_key.x+1," port=",_auto_key.y+1," start=",start," revision=",_launch_revision," generation=",_launch_generation," budget_us=3000")
+        _show("Scout geometrico: descida SDF (roxo), sem simulacao de voo.")
+        return
     print("HYD_LAB IMPLICIT_OVERFLOW_LAUNCH PASS scenario=",_scenario," from_basin=",_network_from+1 if _network else _implicit_views.size()," start=",start," direction=",direction.normalized()," speed=",speed," attempt=",_overflow_attempt)
     _show("Scout antecipado da bacia %d boca %d; agua segue nos links ja observados."%[_auto_key.x+1,_auto_key.y+1] if _auto_mode else "Scout da boca %d em voo; bacias anteriores cheias, sem nova transferencia ate receptor."%_implicit_views.size())
+
+# An unconfirmed geometric candidate never debits the ledger. Retry the
+# identical downstream plan with the original gravity Scout, after draining DOM.
+func _geometric_fallback(reason: String) -> bool:
+    if not (_geometric_candidate or is_instance_valid(_geometric_job)) or not _auto_mode or not _epoch_current() or not _overflow_stock_unchanged():
+        return false
+    print("HYD_LAB GEOMETRIC_SCOUT_FALLBACK basin=",_auto_key.x+1," port=",_auto_key.y+1," attempt=",_overflow_attempt," reason=",reason)
+    runtime.hydraulic_preview_cancel()
+    if is_instance_valid(_surface_marker):
+        _surface_marker.queue_free()
+    if is_instance_valid(_surface_trail):
+        _surface_trail.queue_free()
+    _surface_marker=null
+    _surface_trail=null
+    _surface_path=PackedVector3Array()
+    _discard_overflow_candidate()
+    _overflow_attempt=maxi(0,_overflow_attempt-1)
+    _geometric_force_gravity=true
+    _mode="IMPLICIT_OVERFLOW_RETRY"
+    _deadline=Time.get_ticks_msec()+60000
+    _show("Candidato geometrico nao confirmado; repetindo a mesma boca com Scout gravitacional.")
+    return true
+
+func _geometric_frame(now: int) -> void:
+    if not is_instance_valid(_geometric_job):
+        _auto_abort("GEOMETRIC_JOB_MISSING")
+        return
+    var result: Dictionary=_geometric_job.work(4,3000)
+    if now-_last_draw>=150 or result.status!="PENDING":
+        _last_draw=now
+        _draw_surface_scout(result.get("trace",PackedVector3Array()))
+        _marker.position=result.get("rest",_overflow_plan.start)
+        _show("Scout geometrico | %d avancos | %d amostras SDF | camera livre"%[int(result.get("moves",0)),int(result.get("samples",0))])
+    if result.status=="PENDING":
+        return
+    print("HYD_LAB GEOMETRIC_SCOUT_RESULT status=",result.status," reason=",result.reason," basin=",_auto_key.x+1," port=",_auto_key.y+1," rest=",result.rest," moves=",result.moves," samples=",result.samples," captures=",result.captures," tiles=",result.tiles," elapsed_ms=",result.elapsed_ms," peak_work_us=",result.peak_work_us," physical_route=false")
+    if result.get("physical_route",true) or result.get("authorized",true) or result.get("certified",true) or result.revision!=_launch_revision or result.generation!=_launch_generation or not _epoch_current():
+        _auto_abort("GEOMETRIC_EPOCH_OR_PROVENANCE_REJECTED")
+        return
+    if result.status!="OBSERVED_GEOMETRIC_DESCENT":
+        if not _geometric_fallback(str(result.reason)):
+            _auto_abort("GEOMETRIC_REJECTED")
+        return
+    var points: PackedVector3Array=result.trace
+    var departure: Dictionary=OVERFLOW.departure(_overflow_plan,points,result.rest,_auto.nodes[_auto_key.x].model,_launch_revision,_launch_generation)
+    if not departure.ok:
+        if not _geometric_fallback(str(departure.reason)):
+            _auto_abort(str(departure.reason))
+        return
+    _geometric_candidate=true
+    _geometric_job=null
+    _overflow_plan["scout_method"]="GEOMETRIC"
+    _implicit_route=points
+    _implicit_route_steps=points.size()-1
+    _implicit_route_length=0.0
+    for i in range(1,points.size()):
+        _implicit_route_length+=points[i-1].distance_to(points[i])
+    _rest=result.rest
+    _mode="REPOUSO"
+    _deadline=now+60000
+    print("HYD_LAB GEOMETRIC_DEPARTURE PASS basin=",_auto_key.x+1," port=",_auto_key.y+1," rest=",_rest," path_m=",_implicit_route_length," physical_route=false")
+    _show("Fundo geometrico candidato; aguardando confirmacao DOM.")
 
 # Equal-head return into the already linked predecessor nominates a
 # combined search, even at separate points along a wide or curved sill.
@@ -5137,8 +5234,11 @@ func _auto_admit() -> void:
         _auto.set_search_visible(_show_cubes)
     if not first and _auto.is_early(_auto_key):
         if not _auto.record_early(_auto_key,_overflow_plan,_implicit_route,_rest,_implicit_current_model,_adaptive_mouths,_implicit_view):
-            _auto_abort("EARLY_RECEIVER_REJECTED")
+            if not _geometric_fallback("EARLY_RECEIVER_REJECTED"):
+                _auto_abort("EARLY_RECEIVER_REJECTED")
             return
+        if _geometric_candidate:
+            print("HYD_LAB GEOMETRIC_DOM PASS basin=",_auto_key.x+1," port=",_auto_key.y+1," provisional=true capacity_ml=",_implicit_final_capacity," physical_route=false")
         _implicit_view=null # provisional session owns this blue reference
         _auto_finish_candidate()
         return
@@ -5148,7 +5248,8 @@ func _auto_admit() -> void:
             _auto=null
             _inconclusive("Rede: volume inicial nao admitido",true)
         else:
-            _auto_abort("RECEIVER_OVERLAP_OR_PROFILE")
+            if not _geometric_fallback("RECEIVER_OVERLAP_OR_PROFILE"):
+                _auto_abort("RECEIVER_OVERLAP_OR_PROFILE")
         return
     if not _auto.retain_preview(id,_implicit_view):
         _auto.fault="FINAL_PREVIEW_NOT_RETAINED"
@@ -5160,6 +5261,8 @@ func _auto_admit() -> void:
     if not first and not _auto.connect_receiver(_auto_key,id,_implicit_route,false,_overflow_plan):
         _auto_abort("RECEIVER_LINK")
         return
+    if _geometric_candidate:
+        print("HYD_LAB GEOMETRIC_DOM PASS basin=",id+1," provisional=false capacity_ml=",_implicit_final_capacity," physical_route=false")
     if first and _replay_corridor:
         _auto.arm_replay_source()
     if first and _fixture:
@@ -5171,6 +5274,7 @@ func _auto_admit() -> void:
 
 func _auto_finish_candidate() -> void:
     _discard_overflow_candidate()
+    _geometric_force_gravity=false
     _implicit_receiver=false
     _overflow_plan={}
     _overflow_plans.clear()
@@ -5190,11 +5294,13 @@ func _auto_existing_receiver() -> bool:
     if target==-1:
         return false
     if target<0 or target==_auto_key.x:
-        _auto_abort("AMBIGUOUS_OR_SELF_RECEIVER")
+        if not _geometric_fallback("AMBIGUOUS_OR_SELF_RECEIVER"):
+            _auto_abort("AMBIGUOUS_OR_SELF_RECEIVER")
         return true
     if _auto.is_early(_auto_key):
         if not _auto.record_early(_auto_key,_overflow_plan,_implicit_route,_rest):
-            _auto_abort("EARLY_EXISTING_RECEIVER_REJECTED")
+            if not _geometric_fallback("EARLY_EXISTING_RECEIVER_REJECTED"):
+                _auto_abort("EARLY_EXISTING_RECEIVER_REJECTED")
             return true
         _auto_finish_candidate()
         return true

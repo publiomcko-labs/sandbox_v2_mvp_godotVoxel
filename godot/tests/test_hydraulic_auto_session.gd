@@ -88,7 +88,7 @@ func _downstream_case() -> bool:
 
 # Reproduce a source still in native GEOMETRY after the first local route.
 # With no accepted cut, the dry DOM receipt cannot create stock or a link.
-func _early_case(terrain: Node3D,changed: bool) -> bool:
+func _early_case(terrain: Node3D,changed: bool,geometric: bool=false) -> bool:
     var s:=SESSION.new(Geo.new(),terrain,0,1)
     var empty: Array[Dictionary]=[]
     if s.admit(Model.new(0),empty,Vector3.ZERO)!=0:
@@ -118,7 +118,9 @@ func _early_case(terrain: Node3D,changed: bool) -> bool:
     var plans: Array[Dictionary]=s.plans(key)
     if not s.is_early(key) or plans.is_empty() or s.candidate()!=Vector2i(-1,-1):
         return false
-    var plan: Dictionary=plans[0]
+    var plan: Dictionary=plans[0].duplicate(true)
+    if geometric:
+        plan["scout_method"]="GEOMETRIC"
     var rest:=Vector3(10,0,0)
     var trajectory:=PackedVector3Array([plan.start,Vector3(2,3.5,0),rest])
     var view:=_preview(terrain,10)
@@ -145,7 +147,7 @@ func _early_case(terrain: Node3D,changed: bool) -> bool:
         if s.nodes.size()!=1 or s.ledger.links.size()!=0 or s.candidate()!=key or not view.is_queued_for_deletion():
             return false
     else:
-        if s.nodes.size()!=2 or s.ledger.links.size()!=1 or s.ledger.stocks[1]!=0 or s.nodes[1].preview!=view or view.is_queued_for_deletion() or s.ports[key].state!="LINKED" or s.candidate()!=Vector2i(-1,-1) or s.ledger.links[0].receipt.route[0]!=plan.cut or s.ledger.links[0].receipt.local_prefix_samples!=plan.prefix.size() or s.ledger.links[0].receipt.route[plan.prefix.size()]!=plan.start:
+        if s.nodes.size()!=2 or s.ledger.links.size()!=1 or s.ledger.links[0].receipt.scout_method!=("GEOMETRIC" if geometric else "GRAVITY") or s.ledger.stocks[1]!=0 or s.nodes[1].preview!=view or view.is_queued_for_deletion() or s.ports[key].state!="LINKED" or s.candidate()!=Vector2i(-1,-1) or s.ledger.links[0].receipt.route[0]!=plan.cut or s.ledger.links[0].receipt.local_prefix_samples!=plan.prefix.size() or s.ledger.links[0].receipt.route[plan.prefix.size()]!=plan.start:
             return false
     s.close()
     return true
@@ -327,6 +329,11 @@ func _run() -> void:
         push_error("HYD AUTO ADAPTER FAIL early route reconciliation")
         quit(1)
         return
+    if not _early_case(terrain,false,true) or not _early_case(terrain,true,true):
+        push_error("HYD AUTO ADAPTER FAIL geometric early route reconciliation")
+        quit(1)
+        return
+    print("HYD AUTO GEOMETRIC RECEIVER FOCAL PASS provenance=true canonical_revalidation=true changed_cut_rejected=true dry_before_link=true conserved=true")
     print("HYD AUTO LOCAL CUT VISUAL FOCAL PASS before_native_cut=true profile_line=true filled_vertical_section=true crest_marker=true xray_toggle=true")
     print("HYD AUTO EARLY RECEIVER FOCAL PASS before_native_cut=true no_water_before_cut=true source_return_rejected=true retained_preview=true exact_plan_promoted=true changed_plan_rejected=true")
     var s:=SESSION.new(Geo.new(),terrain,0,1)

@@ -5,9 +5,11 @@ param(
     [switch]$Synthetic,
     [switch]$ReplayLast,
     [switch]$NormalScout,
-    [switch]$ResponsiveScout
+    [switch]$ResponsiveScout,
+    [switch]$GeometricScout
 )
 $ErrorActionPreference='Stop'
+if ($GeometricScout -and $Synthetic) { throw 'GeometricScout requires natural terrain' }
 if ($NormalScout -and $ResponsiveScout) { throw 'Choose one Scout pacing mode' }
 if ($ReplayLast -and ($Synthetic -or $Seed -ne 20261119)) { throw 'ReplayLast requires natural seed 20261119' }
 Set-Location (Join-Path $PSScriptRoot '..')
@@ -45,8 +47,9 @@ Get-FileHash -LiteralPath $dll -Algorithm SHA256 | Out-File "$out/dll.txt"
 'HYD AUTO PRIOR VARIABLE NATIVE AND ENGINE REUSED PASS (no build)' | Tee-Object -FilePath "$out/reuse_verdict.txt"
 foreach ($case in @(
     @{Name='network';Script='test_hydraulic_auto_network.gd';Markers=@('HYD AUTO DIAMOND FOCAL PASS','HYD AUTO CASCADE CHAIN FOCAL PASS','HYD AUTO REVERSIBLE MERGE FOCAL PASS','HYD AUTO REMERGE FOCAL PASS','HYD AUTO INTERFACE FOCAL PASS')},
-    @{Name='adapter';Script='test_hydraulic_auto_session.gd';Markers=@('HYD AUTO ADAPTER FOCAL PASS','HYD AUTO EAGER VISUAL FOCAL PASS','HYD AUTO PACING FOCAL PASS','HYD AUTO EARLY RECEIVER FOCAL PASS','HYD AUTO DOWNSTREAM SEED FOCAL PASS','HYD AUTO LOCAL CUT VISUAL FOCAL PASS','HYD AUTO MICROSCOPIC DELIVERY FOCAL PASS','HYD AUTO SURFACE GUARD FOCAL PASS','HYD AUTO REPLAY CORRIDOR FOCAL PASS','HYD AUTO REPLAY SOURCE FOCAL PASS','HYD AUTO CAPACITY PREFETCH FOCAL PASS','HYD AUTO LINK FLOW FOCAL PASS')},
+    @{Name='adapter';Script='test_hydraulic_auto_session.gd';Markers=@('HYD AUTO ADAPTER FOCAL PASS','HYD AUTO EAGER VISUAL FOCAL PASS','HYD AUTO PACING FOCAL PASS','HYD AUTO EARLY RECEIVER FOCAL PASS','HYD AUTO DOWNSTREAM SEED FOCAL PASS','HYD AUTO LOCAL CUT VISUAL FOCAL PASS','HYD AUTO MICROSCOPIC DELIVERY FOCAL PASS','HYD AUTO SURFACE GUARD FOCAL PASS','HYD AUTO REPLAY CORRIDOR FOCAL PASS','HYD AUTO REPLAY SOURCE FOCAL PASS','HYD AUTO CAPACITY PREFETCH FOCAL PASS','HYD AUTO LINK FLOW FOCAL PASS','HYD AUTO GEOMETRIC RECEIVER FOCAL PASS')},
     @{Name='cut_recovery';Script='test_hydraulic_cut_recovery.gd';Markers=@('HYD AUTO CUT RECOVERY FOCAL PASS')},
+    @{Name='geometric_scout';Script='test_hydraulic_geometric_scout.gd';Markers=@('HYD GEOMETRIC SCOUT VALLEY PASS','HYD GEOMETRIC SCOUT GUARDS PASS')},
     @{Name='scout_batch';Script='test_hydraulic_scout_batch.gd';Markers=@('HYD SCOUT BATCH POLICY FOCAL PASS','HYD SCOUT BATCH MOTION FOCAL PASS','HYD SCOUT COLLIDER WAIT FOCAL PASS')}
 )) {
     $focalLog=Join-Path $out ($case.Name+'.focal.log')
@@ -62,6 +65,7 @@ foreach ($case in @(
 'HYD AUTO NETWORK FOCALS PASS' | Tee-Object -FilePath "$out/focal_verdict.txt"
 $flags=@{
     HYD_LAB_AUTO_NETWORK='1'
+    HYD_LAB_GEOMETRIC_SCOUT=$(if ($GeometricScout) { '1' } else { '0' })
     HYD_LAB_AUTO_HISTORY=(Join-Path $out 'network_history.bin')
     HYD_LAB_BASIN_PRODUCER='implicit'
     HYD_LAB_NETWORK='1'
@@ -100,6 +104,7 @@ try {
     while (-not $p.HasExited -and (Get-Date) -lt $deadline -and -not (Select-String -LiteralPath $log -Pattern '^HYD_LAB READY\s*$' -Quiet)) { Start-Sleep -Milliseconds 500 }
     if (-not $p.HasExited -and -not (Select-String -LiteralPath $log -Pattern '^HYD_LAB READY\s*$' -Quiet)) { $p.Kill(); $p.WaitForExit(); throw 'Auto network lab startup timeout' }
     if (-not $p.HasExited) {
+        if ($GeometricScout) { Write-Host 'HYD AUTO GEOMETRIC: primeiro Scout gravitacional; seguintes geometricos (roxo) com DOM e fallback gravitacional na mesma boca. Compare tempos, destinos, vazoes e conservacao.' }
         if ($Synthetic) { Write-Host 'HYD AUTO SINTETICO: fonte/Scout inicial automaticos; aguarde 4 bacias, 4 links e agua no receptor comum. Feche para salvar.' }
         elseif ($ReplayLast) { Write-Host 'HYD AUTO REPLAY REAL: lancamento inicial automatico, terreno natural seed 20261119, viewer fixo no corredor A-B-C. Nao aperte F9 nem P: a fonte liga automaticamente a 1000 L/s e 10x apos dois links A-B-C admitidos. P pausa/retoma depois; F8 e +/- ajustam. Observe as vazoes no HUD. Aguarde CASCATA A-B-C; feche para salvar.' }
         else { Write-Host 'HYD AUTO REAL: F9 uma vez; Scout antecipado apos o cume observado, perfil rosa e cume amarelo antes do corte final; receptor azul claro candidato. P liga fonte; transferencias so apos aceite; F8 10x, +/- 100 L/s. Scouts em lotes de passos 1/120s, orcamento adaptativo; -ResponsiveScout para priorizar camera; R repete rota pendente; C busca; X raio-X. Edicao de rede ainda bloqueada. Aguarde CASCATA A-B-C no HUD (1 L entregue por cada link); feche para salvar.' }
@@ -114,7 +119,7 @@ New-Item -ItemType File -Path $flowLog -Force | Out-Null
 Get-Content -LiteralPath $log | Where-Object { $_ -match '^HYD_LAB AUTO_LINK_FLOW ' } | Set-Content -LiteralPath $flowLog
 Write-Host "FLOW=$flowLog"
 $summary="$out/runtime_summary.log"
-Get-Content -LiteralPath $log | Where-Object { $_ -match '^(HYD_LAB (WORLD_|LAUNCH PASS|SCOUT_RESULT|SCOUT_SPEED|SCOUT_COST|SCOUT_BATCH_PROGRESS|SCOUT_WATCHDOG_TIMEOUT|SCOUT_COLLIDER_WAIT_TIMEOUT|SCOUT_FAILURE|IMPLICIT_OVERFLOW_LAUNCH|IMPLICIT_OVERFLOW_REJECT|IMPLICIT_OVERFLOW_DEPARTURE|REST_CANDIDATE|IMPLICIT_FINAL|AUTO_(?!LINK_FLOW )|VARIABLE_ROUTE|VARIABLE_CUT_(REJECT|RECONCILED|WITNESS_DETAIL|RECOVERY.*)|INCONCLUSIVE)|V3_RUNTIME_CLEAN_CLOSE_PASS)' } | Select-Object -Last 240 | Tee-Object -FilePath $summary
+Get-Content -LiteralPath $log | Where-Object { $_ -match '^(HYD_LAB (WORLD_|LAUNCH PASS|GEOMETRIC_|SCOUT_RESULT|SCOUT_SPEED|SCOUT_COST|SCOUT_BATCH_PROGRESS|SCOUT_WATCHDOG_TIMEOUT|SCOUT_COLLIDER_WAIT_TIMEOUT|SCOUT_FAILURE|IMPLICIT_OVERFLOW_LAUNCH|IMPLICIT_OVERFLOW_REJECT|IMPLICIT_OVERFLOW_DEPARTURE|REST_CANDIDATE|IMPLICIT_FINAL|AUTO_(?!LINK_FLOW )|VARIABLE_ROUTE|VARIABLE_CUT_(REJECT|RECONCILED|WITNESS_DETAIL|RECOVERY.*)|INCONCLUSIVE)|V3_RUNTIME_CLEAN_CLOSE_PASS)' } | Select-Object -Last 240 | Tee-Object -FilePath $summary
 if (Test-Path -LiteralPath $flowLog) {
     Write-Host 'HYD AUTO LINK FLOW SAMPLES (last 30; full series in FLOW)'
     Get-Content -LiteralPath $flowLog -Tail 30
@@ -130,6 +135,14 @@ $world=if ($Synthetic) { Select-String -LiteralPath $log -Pattern '^HYD_LAB WORL
 $chain=Select-String -LiteralPath $log -Pattern '^HYD_LAB AUTO_CASCADE_CHAIN_CLOSE PASS .*conserved=true' -Quiet
 $verdict=if (-not $ok) {'HYD AUTO RUNTIME FAIL'} elseif (($Synthetic -or $chain) -and $world -and $history -and $session -match '^HYD_LAB AUTO_SESSION PASS .*conserved=true .*no_authority=true') { if ($Synthetic) {'HYD AUTO SYNTHETIC CASCADE VISUAL PASS'} else {'HYD AUTO REAL CASCADE VISUAL PASS'} } else {'HYD AUTO CASCADE INCONCLUSIVE (inspect route/geometry markers)'}
 $verdict | Tee-Object -FilePath "$out/runtime_verdict.txt"
+if ($GeometricScout) {
+    $geometricLinks=@(Select-String -LiteralPath $log -Pattern '^HYD_LAB AUTO_LINK PASS .*scout_method=GEOMETRIC').Count
+    $fallbacks=@(Select-String -LiteralPath $log -Pattern '^HYD_LAB GEOMETRIC_SCOUT_FALLBACK').Count
+    $geoAB=Select-String -LiteralPath $log -Pattern '^HYD_LAB AUTO_LINK PASS .*from=1 to=2 .*scout_method=GEOMETRIC' -Quiet
+    $geoBC=Select-String -LiteralPath $log -Pattern '^HYD_LAB AUTO_LINK PASS .*from=2 to=3 .*scout_method=GEOMETRIC' -Quiet
+    $geoVerdict=if ($ok -and $chain -and $geoAB -and $geoBC) { 'HYD AUTO GEOMETRIC CASCADE OBSERVED' } else { 'HYD AUTO GEOMETRIC CASCADE INCONCLUSIVE' }
+    "$geoVerdict links=$geometricLinks fallbacks=$fallbacks (compare exact A-B-C topology, capacities and timing to R9)" | Tee-Object -FilePath "$out/geometric_verdict.txt"
+}
 if (Select-String -LiteralPath $log -Pattern '^HYD_LAB AUTO_MERGE PASS' -Quiet) { Write-Host 'HYD AUTO RUNTIME MERGE OBSERVED' }
 if (Select-String -LiteralPath $log -Pattern '^HYD_LAB AUTO_SPLIT PASS' -Quiet) { Write-Host 'HYD AUTO RUNTIME SPLIT OBSERVED' }
 'HYD GENERAL NETWORK NOT QUALIFIED (arbitrary edited controls, unmatched reciprocal cuts, long-route remanso and DOM8C authority pending)'
