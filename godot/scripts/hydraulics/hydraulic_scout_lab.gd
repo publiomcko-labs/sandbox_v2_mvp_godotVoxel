@@ -798,8 +798,12 @@ func _start_inspection(relaunch: bool=false) -> void:
         _launch_transform=original_camera.global_transform
         if _variable_mode and not _fixture and _scenario==0 and OS.get_environment("HYD_LAB_VARIABLE_REPLAY_LAST")=="1" and OS.get_environment("V3_WORLD_SEED")=="20261119":
             # Replay the reported natural-world launch, not a synthetic lake.
-            _launch_transform=Transform3D(Basis.looking_at(Vector3(-0.307897,-5.975285,0.448517).normalized(),Vector3.FORWARD),Vector3(-23.99223,22.0,-30.35883))
-            print("HYD_LAB VARIABLE_REPLAY last_reported_launch=true")
+            if _auto_mode:
+                _launch_transform=Transform3D(Basis.looking_at(Vector3(0.381637,-5.975285,-0.387713).normalized(),Vector3.FORWARD),Vector3(34.92336,22.0,-51.77179))
+                print("HYD_LAB AUTO_REPLAY last_reported_launch=true source=hydraulic_network_auto_20261228_123928_842")
+            else:
+                _launch_transform=Transform3D(Basis.looking_at(Vector3(-0.307897,-5.975285,0.448517).normalized(),Vector3.FORWARD),Vector3(-23.99223,22.0,-30.35883))
+                print("HYD_LAB VARIABLE_REPLAY last_reported_launch=true")
         _adaptive_previous={}
         _adaptive_head=0.25
         _adaptive_baseline=false
@@ -2708,7 +2712,7 @@ func _start_overflow_attempt() -> void:
             _pause_overflow("Scout de transbordamento recusado na soleira")
         return
     if _auto_mode:
-        print("HYD_LAB AUTO_SCOUT_LAUNCHED basin=",_auto_key.x+1," port=",_auto_key.y+1," early=",_auto.is_early(_auto_key)," attempt=",_overflow_attempt," start=",start," direction=",direction," speed=",speed)
+        print("HYD_LAB AUTO_SCOUT_LAUNCHED basin=",_auto_key.x+1," port=",_auto_key.y+1," early=",_auto.is_early(_auto_key)," attempt=",_overflow_attempt," start=",start," direction=",direction," speed=",speed," cut=",_overflow_plan.get("cut",Vector3.INF)," crest=",_overflow_plan.crest," downstream_bed=",_overflow_plan.get("seed_bed",Vector3.INF)," prefix_samples=",_overflow_plan.get("prefix",PackedVector3Array()).size())
     _implicit_receiver=true
     _selected_mark=null
     _selected_material=null
@@ -5104,7 +5108,7 @@ func _auto_admit() -> void:
     # The persistent session now owns the final view. Do not let the
     # candidate cleanup destroy it on admission or on the next launch.
     _implicit_view=null
-    if not first and not _auto.connect_receiver(_auto_key,id,_implicit_route,false):
+    if not first and not _auto.connect_receiver(_auto_key,id,_implicit_route,false,_overflow_plan):
         _auto_abort("RECEIVER_LINK")
         return
     if first and _fixture:
@@ -5143,7 +5147,7 @@ func _auto_existing_receiver() -> bool:
             return true
         _auto_finish_candidate()
         return true
-    if not _auto.connect_receiver(_auto_key,target,_implicit_route,true):
+    if not _auto.connect_receiver(_auto_key,target,_implicit_route,true,_overflow_plan):
         _auto_abort("EXISTING_RECEIVER_LINK")
         return true
     _auto_finish_candidate()
@@ -5172,7 +5176,7 @@ func _auto_frame(now: int) -> void:
             _overflow_plans=_auto.plans(next)
             _overflow_attempt=0
             if _overflow_plans.is_empty():
-                _auto_abort("NO_OBSERVED_LAUNCH")
+                _auto_abort("NO_OBSERVED_DESCENT_OUTSIDE_SOURCE")
             else:
                 _mode="IMPLICIT_OVERFLOW_RETRY"
                 _deadline=now+60000

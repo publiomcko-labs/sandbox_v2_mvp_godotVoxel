@@ -36,9 +36,72 @@ static func plans(mouth: Dictionary) -> Array[Dictionary]:
         out.append({"start":crest+Vector3.UP*LIFT,"direction":dir,"speed":SPEEDS[i],"crest":crest,"forward":forward,"min_advance":advance})
     return out
 
+# Automatic network only: a transverse sample is not necessarily the
+# longitudinal crest. Seed on the observed descending side, beyond the
+# last highest sample and the source footprint. Never extrapolate a ray
+# or increase energy to cross an unobserved ridge.
+static func plans_after_crest(section: Dictionary,path: PackedVector3Array,model: RefCounted,revision: int,generation: int) -> Array[Dictionary]:
+    var out: Array[Dictionary]=[]
+    var cut_index:=int(section.get("route_outlet_index",-1))
+    if cut_index<1 or cut_index>=path.size()-1 or not is_instance_valid(model):
+        return out
+    var f: Vector2=section.get("forward",Vector2.ZERO)
+    if f.length_squared()<0.9:
+        return out
+    var crest_index:=0
+    for i in path.size():
+        if not path[i].is_finite():
+            return []
+        if path[i].y>=path[crest_index].y-0.00001:
+            crest_index=i
+    var crest:=path[crest_index]
+    var cut:=path[cut_index]
+    if crest.y>float(section.get("control_m",-INF))+0.0001:
+        return out
+    var forward:=Vector3(f.x,0.0,f.y).normalized()
+    var last_seed:=Vector3.INF
+    for i in range(maxi(cut_index,crest_index)+1,path.size()):
+        var bed:=path[i]
+        var offset:=horizontal(bed-crest)
+        var dir:=horizontal(bed-path[i-1]).normalized()
+        if crest.y-bed.y<0.025 or offset.dot(forward)<0.125 or dir.dot(forward)<0.5 or bed.y>path[i-1].y+0.00001:
+            continue
+        if model.water_covers(revision,generation,bed) or (last_seed.is_finite() and horizontal(bed-last_seed).length()<0.20):
+            continue
+        # Keep the sampled cut-to-seed prefix separate from the actual
+        # collision trace. It is only a local route witness, not motion.
+        var prefix:=path.slice(cut_index,i+1)
+        if prefix.size()<2:
+            continue
+        out.append({"start":bed+Vector3.UP*LIFT,"direction":dir,"speed":SPEEDS[out.size()],"crest":crest,"forward":forward,"min_advance":minf(0.5,offset.dot(forward)),"cut":cut,"seed_bed":bed,"prefix":prefix})
+        last_seed=bed
+        if out.size()>=SPEEDS.size():
+            break
+    # If only a short descending segment was observed, retain the existing
+    # bounded alternative speeds at the last verified seed, not across an
+    # unsampled slope. Prefer distinct downstream positions first.
+    while not out.is_empty() and out.size()<SPEEDS.size():
+        var retry:=out[-1].duplicate(true)
+        retry.speed=SPEEDS[out.size()]
+        out.append(retry)
+    return out
+
+static func transport_path(plan: Dictionary,trace: PackedVector3Array) -> PackedVector3Array:
+    # The ledger's provisional advective length includes the measured
+    # local approach from the cut. Never insert these samples into proof.
+    if not plan.has("prefix"):
+        return trace
+    if trace.size()<2 or not trace[0].is_equal_approx(plan.start):
+        return PackedVector3Array()
+    var path: PackedVector3Array=plan.prefix.duplicate()
+    path.append_array(trace)
+    return path
+
 static func departure(plan: Dictionary, trace: PackedVector3Array, rest: Vector3, model: RefCounted, revision: int, generation: int) -> Dictionary:
     if plan.is_empty() or trace.size()<2 or not is_instance_valid(model) or not rest.is_finite() or not trace[0].is_equal_approx(plan.start) or not trace[-1].is_equal_approx(rest):
         return {"ok":false,"reason":"INCOMPLETE_TRACE"}
+    if plan.has("seed_bed") and model.water_covers(revision,generation,plan.seed_bed):
+        return {"ok":false,"reason":"DOWNSTREAM_SEED_IN_SOURCE"}
     var crest: Vector3=plan.crest
     var forward: Vector3=plan.forward
     var peak:=0.0

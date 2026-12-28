@@ -1,4 +1,5 @@
 extends SceneTree
+const OVERFLOW=preload("res://scripts/hydraulics/hydraulic_overflow_launch.gd")
 const SESSION=preload("res://scripts/hydraulics/hydraulic_auto_session.gd")
 const VIEW=preload("res://scripts/hydraulics/hydraulic_implicit_view.gd")
 const PACING=preload("res://scripts/hydraulics/hydraulic_scout_pacing.gd")
@@ -40,6 +41,36 @@ func _preview(parent: Node3D,at: float) -> Node3D:
         return null
     return view
 
+# A transverse cut before a higher, flat-topped ridge is not a safe seed.
+# Keep the original cut, seed beyond the last peak in the observed descent.
+func _downstream_case() -> bool:
+    var model:=Model.new(0)
+    var section: Dictionary={"route_outlet_index":1,"control_m":4.0,"forward":Vector2.RIGHT}
+    var route:=PackedVector3Array([Vector3(-0.5,3.6,0),Vector3(0,3.8,0),Vector3(0.5,4,0),Vector3(1,4,0),Vector3(1.25,3.96,0),Vector3(1.5,3.90,0),Vector3(2,3.70,0)])
+    var plans:=OVERFLOW.plans_after_crest(section,route,model,0,1)
+    if plans.is_empty():
+        return false
+    for plan in plans:
+        if plan.cut!=route[1] or plan.crest!=route[3] or plan.seed_bed.x<=route[3].x or plan.seed_bed.y>=route[3].y or model.water_covers(0,1,plan.seed_bed) or plan.direction.dot(Vector3.RIGHT)<0.99 or plan.prefix[0]!=route[1] or plan.prefix[-1]!=plan.seed_bed:
+            return false
+    var plan: Dictionary=plans[0]
+    var trace:=PackedVector3Array([plan.start,Vector3(2,3.7,0),Vector3(10,0,0)])
+    var transit:=OVERFLOW.transport_path(plan,trace)
+    if transit[0]!=route[1] or transit.size()!=plan.prefix.size()+trace.size() or not OVERFLOW.departure(plan,trace,trace[-1],model,0,1).ok:
+        return false
+    var back:=PackedVector3Array([plan.start,Vector3.ZERO])
+    if OVERFLOW.departure(plan,back,back[-1],model,0,1).ok:
+        return false
+    var unknown:=route.duplicate()
+    unknown[4]=Vector3.INF
+    if not OVERFLOW.plans_after_crest(section,unknown,model,0,1).is_empty():
+        return false
+    var inside:=PackedVector3Array([Vector3(-0.5,3.6,0),Vector3(0,3.8,0),Vector3(0.25,4,0),Vector3(0.5,3.95,0),Vector3(0.75,3.7,0)])
+    if not OVERFLOW.plans_after_crest(section,inside,model,0,1).is_empty() or not OVERFLOW.plans_after_crest(section,route.slice(0,4),model,0,1).is_empty():
+        return false
+    print("HYD AUTO DOWNSTREAM SEED FOCAL PASS cut=",plan.cut," crest=",plan.crest," seed=",plan.seed_bed," last_peak=true no_inside_seed=true unknown_rejected=true no_return=true prefix_separate=true")
+    return true
+
 # Reproduce a source still in native GEOMETRY after the first local route.
 # With no accepted cut, the dry DOM receipt cannot create stock or a link.
 func _early_case(terrain: Node3D,changed: bool) -> bool:
@@ -49,11 +80,22 @@ func _early_case(terrain: Node3D,changed: bool) -> bool:
         return false
     var section: Dictionary={"anchor":Vector3(0,3.8,0),"forward":Vector2.RIGHT,"normal":Vector2(0,1),"route_outlet_index":1,"control_m":3.8,"level_m":4.0,"native_rating":{"area_m2":0.2,"floor_m":3.8,"strips":PackedFloat64Array([3.8,4.0,0.0,2.0,3.8])},"native_faces":PackedFloat64Array([-1.0,3.8,1.0,4.0,-1.0,4.0,3.8])}
     var route:=PackedVector3Array([Vector3(-1,3.6,0),Vector3(0,3.8,0),Vector3(1,3.7,0),Vector3(2,3.5,0)])
+    section.points=PackedVector3Array([Vector3(0,4.1,-1),Vector3(0,3.8,0),Vector3(0,4.1,1)])
     var c: RefCounted=s.nodes[0].control
     c._candidate.assign([section])
     c._paths.assign([route])
     c.status="GEOMETRY"
     s.nodes[0].mouths=[{}]
+    s._sync_local_visual(0)
+    var marks: Array=s.nodes[0].marks
+    if marks.size()!=6 or not marks[2].visible or not marks[3].visible or marks[2].mesh.get_surface_count()!=1 or marks[3].mesh.get_surface_count()!=1:
+        return false
+    if not marks[4].position.is_equal_approx(route[1]+Vector3.UP*0.12):
+        return false
+    s.set_xray(false)
+    if marks[2].material_override.no_depth_test or marks[3].material_override.no_depth_test:
+        return false
+    s.set_xray(true)
     var key:=s.candidate()
     if key!=Vector2i(0,0) or s.ports.size()!=0 or s.source_on:
         return false
@@ -88,7 +130,7 @@ func _early_case(terrain: Node3D,changed: bool) -> bool:
         if s.nodes.size()!=1 or s.ledger.links.size()!=0 or s.candidate()!=key or not view.is_queued_for_deletion():
             return false
     else:
-        if s.nodes.size()!=2 or s.ledger.links.size()!=1 or s.ledger.stocks[1]!=0 or s.nodes[1].preview!=view or view.is_queued_for_deletion() or s.ports[key].state!="LINKED" or s.candidate()!=Vector2i(-1,-1):
+        if s.nodes.size()!=2 or s.ledger.links.size()!=1 or s.ledger.stocks[1]!=0 or s.nodes[1].preview!=view or view.is_queued_for_deletion() or s.ports[key].state!="LINKED" or s.candidate()!=Vector2i(-1,-1) or s.ledger.links[0].receipt.route[0]!=plan.cut or s.ledger.links[0].receipt.local_prefix_samples!=plan.prefix.size() or s.ledger.links[0].receipt.route[plan.prefix.size()]!=plan.start:
             return false
     s.close()
     return true
@@ -96,10 +138,15 @@ func _early_case(terrain: Node3D,changed: bool) -> bool:
 func _run() -> void:
     var terrain:=Node3D.new()
     root.add_child(terrain)
+    if not _downstream_case():
+        push_error("HYD AUTO ADAPTER FAIL downstream seed")
+        quit(1)
+        return
     if not _early_case(terrain,false) or not _early_case(terrain,true):
         push_error("HYD AUTO ADAPTER FAIL early route reconciliation")
         quit(1)
         return
+    print("HYD AUTO LOCAL CUT VISUAL FOCAL PASS before_native_cut=true profile_line=true filled_vertical_section=true crest_marker=true xray_toggle=true")
     print("HYD AUTO EARLY RECEIVER FOCAL PASS before_native_cut=true no_water_before_cut=true source_return_rejected=true retained_preview=true exact_plan_promoted=true changed_plan_rejected=true")
     var s:=SESSION.new(Geo.new(),terrain,0,1)
     var empty: Array[Dictionary]=[]

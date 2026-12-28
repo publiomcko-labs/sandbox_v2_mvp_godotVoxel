@@ -75,10 +75,12 @@ func _mouth_visuals(id: int) -> void:
     for mark in n.marks:
         mark.queue_free()
     n.marks.clear()
-    var measured: bool=not n.base
-    var sections: Array=n.sections if measured else n.mouths
+    var accepted: bool=not n.base
+    var sections: Array=n.sections if accepted else n.mouths
+    var profiles:=0
     for j in sections.size():
-        var section: Dictionary=sections[j]
+        var section: Dictionary=sections[j] if accepted else n.survey.get(j,sections[j])
+        var measured: bool=accepted or n.survey.has(j)
         if section.has("alias_of"):
             continue
         var at: Vector3=section.get("anchor",section.get("position",Vector3.INF))
@@ -93,11 +95,11 @@ func _mouth_visuals(id: int) -> void:
         mark.mesh=sphere
         mark.position=at+Vector3.UP*0.15
         n.marks.append(mark)
-        var label:=_label(at+Vector3.UP*0.55,"B%d boca %d | %s"%[id+1,j+1,"medida" if measured else "candidata"],color)
+        var label:=_label(at+Vector3.UP*0.55,"B%d boca %d | %s"%[id+1,j+1,"nativa" if accepted else "perfil local (pendente)" if measured else "candidata"],color)
         n.marks.append(label)
         # Draw the actual retained native cross-section, not a guessed rectangle.
         var faces: PackedFloat64Array=section.get("native_faces",PackedFloat64Array())
-        if measured and not faces.is_empty() and faces.size()%7==0:
+        if accepted and not faces.is_empty() and faces.size()%7==0:
             var normal: Vector2=section.normal
             var triangles:=PackedVector3Array()
             for k in range(0,faces.size(),7):
@@ -114,7 +116,87 @@ func _mouth_visuals(id: int) -> void:
             panel.material_override.no_depth_test=xray
             panel.mesh=cut
             n.marks.append(panel)
-    print("HYD_LAB AUTO_MOUTH_VISUAL PASS basin=",id+1," measured=",measured," objects=",n.marks.size())
+        var points: PackedVector3Array=section.get("points",PackedVector3Array())
+        if measured and points.size()>=3:
+            profiles+=1
+            var line:=ImmediateMesh.new()
+            line.surface_begin(Mesh.PRIMITIVE_LINE_STRIP)
+            for point in points:
+                line.surface_add_vertex(point+Vector3.UP*0.035)
+            line.surface_end()
+            var outline:=_mesh(Color(1.0,0.24,0.82))
+            outline.material_override.no_depth_test=xray
+            outline.mesh=line
+            n.marks.append(outline)
+            # Pending profile is a measured vertical SDF section at the
+            # survey cap, not liquid and not yet a native cut receipt.
+            if not accepted:
+                var triangles:=PackedVector3Array()
+                var level:=float(section.level_m)
+                for k in range(points.size()-1):
+                    var a:=points[k]
+                    var b:=points[k+1]
+                    if a.y>=level and b.y>=level:
+                        continue
+                    if a.y>=level:
+                        a=b.lerp(a,(level-b.y)/(a.y-b.y))
+                    if b.y>=level:
+                        b=a.lerp(b,(level-a.y)/(b.y-a.y))
+                    var ta:=Vector3(a.x,level,a.z)
+                    var tb:=Vector3(b.x,level,b.z)
+                    triangles.append_array(PackedVector3Array([a,b,ta,b,tb,ta]))
+                if not triangles.is_empty():
+                    var arrays: Array=[]
+                    arrays.resize(Mesh.ARRAY_MAX)
+                    arrays[Mesh.ARRAY_VERTEX]=triangles
+                    var cut:=ArrayMesh.new()
+                    cut.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+                    var panel:=_mesh(Color(1.0,0.24,0.7,0.58))
+                    panel.material_override.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+                    panel.material_override.no_depth_test=xray
+                    panel.mesh=cut
+                    n.marks.append(panel)
+            var route: PackedVector3Array=PackedVector3Array()
+            if accepted and j<n.routes.size():
+                route=n.routes[j]
+            elif not accepted and j<n.control._paths.size():
+                route=n.control._paths[j]
+            var launches:=_plans_for(Vector2i(id,j),section,route)
+            if not launches.is_empty():
+                var plan: Dictionary=launches[0]
+                var ridge:=_mesh(Color(1.0,0.8,0.1))
+                var ridge_mesh:=SphereMesh.new()
+                ridge_mesh.radius=0.10
+                ridge_mesh.height=0.20
+                ridge.mesh=ridge_mesh
+                ridge.position=plan.crest+Vector3.UP*0.12
+                ridge.material_override.no_depth_test=xray
+                n.marks.append(ridge)
+                n.marks.append(_label(plan.crest+Vector3.UP*0.32,"Cume B%d/%d"%[id+1,j+1],Color(1.0,0.8,0.1)))
+    print("HYD_LAB AUTO_MOUTH_VISUAL PASS basin=",id+1," measured=",accepted," profiles=",profiles," objects=",n.marks.size())
+
+func _sync_local_visual(id: int) -> void:
+    var n:=nodes[id]
+    if not n.base:
+        return
+    var c: RefCounted=n.control
+    var changed:=false
+    for j in c._candidate.size():
+        if n.survey.get(j,{})!=c._candidate[j]:
+            n.survey[j]=c._candidate[j].duplicate(true)
+            changed=true
+            if j<c._paths.size() and not c._paths[j].is_empty():
+                var launches:=_plans_for(Vector2i(id,j),c._candidate[j],c._paths[j])
+                if launches.is_empty():
+                    print("HYD_LAB AUTO_DOWNSTREAM_SEED_PENDING basin=",id+1," port=",j+1," reason=NO_OBSERVED_DESCENT_OUTSIDE_SOURCE")
+                else:
+                    var plan: Dictionary=launches[0]
+                    print("HYD_LAB AUTO_DOWNSTREAM_SEED PASS basin=",id+1," port=",j+1," cut=",plan.cut," crest=",plan.crest," seed=",plan.seed_bed," attempts=",launches.size())
+    if not c._route_section.is_empty() and n.survey.get(c._scan,{})!=c._route_section:
+        n.survey[c._scan]=c._route_section.duplicate(true)
+        changed=true
+    if changed:
+        _mouth_visuals(id)
 
 func retain_preview(id: int,view: Node3D) -> bool:
     # Transfer ownership of the FINAL DOM view before the lab discards the
@@ -168,7 +250,7 @@ func admit(model: RefCounted,mouths: Array[Dictionary],rest: Vector3) -> int:
         return -1
     var ctl:=VARIABLE.new()
     ctl.open(geo,base,mouths,rest,initial,model,3)
-    nodes.append({"model":model,"base":true,"control":ctl,"sections":[],"routes":[],"mouths":mouths.duplicate(true),"surface":_mesh(STORAGE.CURRENT_COLOR),"render_head":NAN,"render_stock":-1,"ready_count":0,"wide_retry":false,"extension_failed":false,"fault":"","history_models":[model],"preview":null,"marks":[],"rest":rest,"label":_label(rest+Vector3.UP*1.0,"Bacia %d | %s"%[id+1,"vazia" if initial==0 else "origem"],Color(0.4,0.85,1.0))})
+    nodes.append({"model":model,"base":true,"control":ctl,"sections":[],"routes":[],"mouths":mouths.duplicate(true),"surface":_mesh(STORAGE.CURRENT_COLOR),"render_head":NAN,"render_stock":-1,"ready_count":0,"wide_retry":false,"extension_failed":false,"fault":"","history_models":[model],"preview":null,"marks":[],"survey":{},"rest":rest,"label":_label(rest+Vector3.UP*1.0,"Bacia %d | %s"%[id+1,"vazia" if initial==0 else "origem"],Color(0.4,0.85,1.0))})
     nodes[id].surface.visible=false
     _mouth_visuals(id)
     print("HYD_LAB AUTO_INITIAL_CONTROL basin=",id+1," requested_ticks=",ctl._requested," wide_limit_ticks=",ctl.initial_wide_limit," status=",ctl.status)
@@ -242,6 +324,7 @@ func work() -> void:
         c.stock_ml=ledger.stocks[i]
         if c.status in ["PORTS","ROUTE","GEOMETRY"]:
             c.work()
+            _sync_local_visual(i)
             _cursor=(i+1)%nodes.size()
             if c.status=="READY" and c.ready_count!=n.ready_count:
                 _publish(i)
@@ -268,18 +351,7 @@ func work() -> void:
             return
 
 func _plans_for(key: Vector2i,section: Dictionary,path: PackedVector3Array) -> Array[Dictionary]:
-    if path.size()<4:
-        return []
-    var k:=int(section.get("route_outlet_index",0))
-    if k<1 or k>=path.size()-1:
-        return []
-    var mouth: Dictionary=nodes[key.x].mouths[key.y].duplicate(true)
-    mouth.position=path[k]
-    mouth.approach=path[0]
-    mouth.downstream=path[-1]
-    mouth.launch_path=path.slice(k)
-    mouth.upstream_contact=false
-    return OVERFLOW.plans(mouth)
+    return OVERFLOW.plans_after_crest(section,path,nodes[key.x].model,revision,generation)
 
 func is_early(key: Vector2i) -> bool:
     return early.has(key.x) and early[key.x].key==key and early[key.x].state=="SCOUT"
@@ -389,7 +461,7 @@ func _drop_early(id: int,why: String) -> void:
     print("HYD_LAB AUTO_EARLY_RETIRED basin=",id+1," reason=",why)
 
 func _same_plan(a: Dictionary,b: Dictionary) -> bool:
-    return Vector3(a.start).is_equal_approx(b.start) and Vector3(a.direction).is_equal_approx(b.direction) and Vector3(a.forward).is_equal_approx(b.forward) and is_equal_approx(float(a.min_advance),float(b.min_advance)) and is_equal_approx(float(a.speed),float(b.speed))
+    return Vector3(a.start).is_equal_approx(b.start) and Vector3(a.direction).is_equal_approx(b.direction) and Vector3(a.forward).is_equal_approx(b.forward) and is_equal_approx(float(a.min_advance),float(b.min_advance)) and is_equal_approx(float(a.speed),float(b.speed)) and a.get("crest")==b.get("crest") and a.get("prefix")==b.get("prefix")
 
 func _reconcile_early(id: int) -> void:
     if not early.has(id):
@@ -435,7 +507,7 @@ func _reconcile_early(id: int) -> void:
             return
         e.preview=null
     ports[match_key].state="SCOUT"
-    if not connect_receiver(match_key,target,e.path,reused):
+    if not connect_receiver(match_key,target,e.path,reused,e.plan):
         reject(match_key,"EARLY_LINK_COMMIT")
         fault="EARLY_LINK_COMMIT"
         _drop_early(id,fault)
@@ -454,7 +526,8 @@ func retry_pending() -> void:
         if nodes[i].base and c.status=="BASE_ONLY":
             c.retry_base()
 
-func connect_receiver(key: Vector2i,b: int,path: PackedVector3Array,reused: bool) -> bool:
+func connect_receiver(key: Vector2i,b: int,trace: PackedVector3Array,reused: bool,plan: Dictionary={}) -> bool:
+    var path:=OVERFLOW.transport_path(plan,trace)
     if not ports.has(key) or ports[key].state!="SCOUT" or key.x==b or b<0 or b>=nodes.size() or path.size()<2:
         return false
     var s: Dictionary=nodes[key.x].sections[key.y]
@@ -468,7 +541,14 @@ func connect_receiver(key: Vector2i,b: int,path: PackedVector3Array,reused: bool
     # Provisional advective delay at 1m/s. Scout frame/CPU speed is not
     # hydraulic speed; no pressure propagation inferred from this delay.
     var delay:=maxi(1,ceili(length/NETWORK.DT))
-    var edge:=ledger.add_link(key.x,b,key.y,float(s.control_m),delay,false,{"section":s.duplicate(true),"route":path.duplicate(),"revision":revision,"generation":generation})
+    var receipt: Dictionary={"section":s.duplicate(true),"route":path.duplicate(),"revision":revision,"generation":generation}
+    if plan.has("prefix"):
+        receipt.local_prefix_samples=plan.prefix.size()
+        receipt.launch_cut=plan.cut
+        receipt.launch_crest=plan.crest
+        receipt.launch_bed=plan.seed_bed
+        receipt.scout_start=plan.start
+    var edge:=ledger.add_link(key.x,b,key.y,float(s.control_m),delay,false,receipt)
     if edge<0:
         return false
     _route_lengths.append(cumulative)
