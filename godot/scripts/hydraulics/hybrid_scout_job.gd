@@ -2,6 +2,7 @@ extends Node
 const SWEPT_GUARD = preload("res://scripts/hydraulics/scout_collider_swept_guard.gd")
 var swept_guard: RefCounted
 const BACKEND = preload("res://scripts/scout_native_backend.gd")
+const PACING = preload("res://scripts/hydraulics/hydraulic_scout_pacing.gd")
 var runtime: Node
 var body: CharacterBody3D
 var request: Dictionary
@@ -27,6 +28,11 @@ var lab_rollover_position := Vector3.ZERO
 var lab_rollover_velocity := Vector3.ZERO
 var lab_rollover_support := Vector3.ZERO
 var lab_profile:=false
+var lab_auto_watch:=false
+var lab_watch: Dictionary={}
+var lab_next_report_ms:=0
+var lab_report_steps:=0
+var lab_report_ms:=0
 var lab_cost:=PackedInt64Array([0,0,0,0,0,0])
 
 func _lab_stage(index: int,from_us: int) -> int:
@@ -113,9 +119,14 @@ func begin(host: Node, spec: Dictionary) -> void:
     body = BACKEND.new()
     body.skin_proxy = _unpublished_motion() and OS.get_environment("HYD_SCOUT_DOM8C_SKIN_PROXY") == "1" and OS.get_environment("HYD_SCOUT_DOM8C_RAW_MOTION") == "1" and OS.get_environment("HYD_SCOUT_DOM8C_COLLIDER_TRACE") == "1" and OS.get_environment("HYD_SCOUT_DOM8C_ORDERED_TRACE") == "1" and OS.get_environment("HYD_SCOUT_DOM8C_CERTIFIED_TRACE") == "1"
     body.lab_seed_proxy = request.get("unpublished_seed",false) and OS.get_environment("HYD_SCOUT_VISUAL_LAB")=="1"
-    lab_profile=body.lab_seed_proxy and OS.get_environment("HYD_SCOUT_PACING")=="turbo"
+    lab_profile=body.lab_seed_proxy and OS.get_environment("HYD_SCOUT_PACING") in ["turbo","batch"]
+    lab_auto_watch=body.lab_seed_proxy and OS.get_environment("HYD_LAB_AUTO_NETWORK")=="1"
+    if lab_auto_watch:
+        lab_report_ms=Time.get_ticks_msec()
+        lab_next_report_ms=lab_report_ms+5000
+        PACING.watchdog(lab_watch,lab_report_ms,0,"START")
     body.lab_lazy_diagnostics=lab_profile
-    body.lab_uncapped_support=body.lab_seed_proxy and OS.get_environment("HYD_SCOUT_PACING") in ["normal","turbo"]
+    body.lab_uncapped_support=body.lab_seed_proxy and OS.get_environment("HYD_SCOUT_PACING") in ["normal","turbo","batch"]
     body.recovery_rest_mode = body.skin_proxy and OS.get_environment("HYD_SCOUT_DOM8C_RECOVERY_SUPPORT") == "1"
     add_child(body)
     body.setup(runtime.terrain, request.start, request.velocity)
@@ -195,7 +206,23 @@ func _physics_process(_delta: float) -> void:
         if not is_instance_valid(observer) or not observer.spill_observation_valid(request.revision, request.generation, request.spill_observation_id):
             finish("STALE")
             return
-    if request.get("spill_observation",false) and Time.get_ticks_msec() > int(request.deadline):
+    if lab_auto_watch:
+        var now:=Time.get_ticks_msec()
+        var phase: String=lab_rollover if not lab_rollover.is_empty() else "FINAL_PROOF" if awaiting_proof else "MOTION"
+        if runtime.geometry_query.ordered_work_pending():
+            phase+=":"+str(runtime.geometry_query._ordered_phase)
+        var reason:=PACING.watchdog(lab_watch,now,steps,phase)
+        if now>=lab_next_report_ms or not reason.is_empty():
+            var rate:=float(steps-lab_report_steps)*1000.0/maxi(1,now-lab_report_ms)
+            print("HYD_LAB SCOUT_BATCH_PROGRESS steps=",steps," sim_s=",float(steps)/120.0," steps_per_real_s=",rate," phase=",phase," budget_us=",runtime._hybrid_turbo_us," peak_completed_per_frame=",runtime._hybrid_lab_peak_steps," elapsed_ms=",now-int(lab_watch.started_ms)," stalled_ms=",now-int(lab_watch.last_progress_ms)," pos=",body.global_position if is_instance_valid(body) else Vector3.INF)
+            lab_report_steps=steps
+            lab_report_ms=now
+            lab_next_report_ms=now+5000
+        if not reason.is_empty():
+            print("HYD_LAB SCOUT_WATCHDOG_TIMEOUT reason=",reason," steps=",steps," phase=",phase," elapsed_ms=",now-int(lab_watch.started_ms))
+            finish("TIMEOUT",{"failure":{"stage":reason,"phase":phase,"steps":steps}})
+            return
+    elif request.get("spill_observation",false) and Time.get_ticks_msec() > int(request.deadline):
         finish("TIMEOUT")
         return
     if _lab_rollover_work():
@@ -291,6 +318,8 @@ func _physics_process(_delta: float) -> void:
         if lab_profile:
             stage_us=_lab_stage(3,stage_us)
         steps += 1
+        if body.lab_seed_proxy:
+            runtime.hybrid_note_completed_step()
         trace.append(segment.to)
         var status := ""
         var extra := {}

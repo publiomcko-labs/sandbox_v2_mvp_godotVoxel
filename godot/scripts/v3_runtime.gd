@@ -832,6 +832,8 @@ var _hybrid_pending_us := 0
 var _hybrid_pending_ops := 0
 var _hybrid_lab_dispatches := 0
 var _hybrid_lab_peak_dispatches := 0
+var _hybrid_lab_completed_steps := 0
+var _hybrid_lab_peak_steps := 0
 var _hybrid_samples: Array[int] = []
 var _hybrid_measure := false
 
@@ -845,7 +847,12 @@ func hybrid_budget_pause(paused: bool) -> void:
 func _hybrid_fast_lab() -> bool:
     return OS.get_environment("HYD_LAB_BASIN_PRODUCER")=="implicit" and OS.get_environment("HYD_SCOUT_VISUAL_LAB")=="1" and is_instance_valid(_hybrid_job) and _hybrid_job.request.get("unpublished_seed",false)
 
+func _hybrid_batch_enabled() -> bool:
+    return OS.get_environment("HYD_LAB_AUTO_NETWORK")=="1" and OS.get_environment("HYD_SCOUT_VISUAL_LAB")=="1" and OS.get_environment("HYD_LAB_BASIN_PRODUCER")=="implicit" and OS.get_environment("HYD_SCOUT_PACING")=="batch"
+
 func _hybrid_lab_dispatch_limit() -> int:
+    if _hybrid_batch_enabled():
+        return SCOUT_PACING.BATCH_MAX_DISPATCHES
     if OS.get_environment("HYD_SCOUT_PACING")=="turbo":
         return SCOUT_PACING.MAX_DISPATCHES
     return 12 if OS.get_environment("HYD_SCOUT_PACING")=="normal" else 1 if OS.get_environment("HYD_SCOUT_PACING")=="slow" else 6
@@ -856,6 +863,10 @@ func hybrid_physics_can_step(reserve: int = 1) -> bool:
     # In this isolated visual lab only, permit a bounded batch of guarded dispatches.
     # The job's fixed 1/120 s physics integration does not change.
     if _hybrid_fast_lab():
+        if _hybrid_batch_enabled():
+            if _hybrid_turbo_started_us==0:
+                _hybrid_turbo_started_us=Time.get_ticks_usec()
+            return SCOUT_PACING.batch_allows(_hybrid_lab_dispatches,_hybrid_pending_us,_hybrid_pending_ops,reserve,Time.get_ticks_usec()-_hybrid_turbo_started_us,_hybrid_turbo_us)
         var limit:=_hybrid_lab_dispatch_limit()
         var budget:=mini(12000,limit*1600)
         if OS.get_environment("HYD_SCOUT_PACING")=="turbo":
@@ -873,6 +884,11 @@ func hybrid_charge_physics(us: int, ops: int = 1) -> void:
         _hybrid_lab_peak_dispatches=maxi(_hybrid_lab_peak_dispatches,_hybrid_lab_dispatches)
     _hybrid_pending_us += maxi(0, us)
     _hybrid_pending_ops += maxi(0, ops)
+
+func hybrid_note_completed_step() -> void:
+    if _hybrid_fast_lab():
+        _hybrid_lab_completed_steps+=1
+        _hybrid_lab_peak_steps=maxi(_hybrid_lab_peak_steps,_hybrid_lab_completed_steps)
 
 func hybrid_budget_report() -> Dictionary:
     var samples := _hybrid_samples.duplicate()
@@ -898,10 +914,13 @@ func _process(_delta: float) -> void:
     var e9_active := _recovery_phase != 0 or _geo7_retained_needs_work() or _session_scan_pending or _session_job_pending or _session_retiring or not _dom_dependency_lease.idle() or _geo7_dom_draining or not _geo7_dom_request.is_empty() or _scout_owner != 0
     var prior_us := _hybrid_pending_us
     var prior_ops := _hybrid_pending_ops
-    if OS.get_environment("HYD_SCOUT_PACING")=="turbo" and _hybrid_fast_lab():
+    var batch_active:=_hybrid_fast_lab() and _hybrid_batch_enabled()
+    if (OS.get_environment("HYD_SCOUT_PACING")=="turbo" and _hybrid_fast_lab()) or batch_active:
         var wall:=Time.get_ticks_usec()
         if _hybrid_turbo_frame_us>0:
-            _hybrid_turbo_us=SCOUT_PACING.adapt(_hybrid_turbo_us,wall-_hybrid_turbo_frame_us,prior_us)
+            _hybrid_turbo_us=SCOUT_PACING.adapt_batch(_hybrid_turbo_us,wall-_hybrid_turbo_frame_us,prior_us) if batch_active else SCOUT_PACING.adapt(_hybrid_turbo_us,wall-_hybrid_turbo_frame_us,prior_us)
+        elif batch_active:
+            _hybrid_turbo_us=SCOUT_PACING.BATCH_INITIAL_US
         _hybrid_turbo_frame_us=wall
     else:
         _hybrid_turbo_frame_us=0
@@ -910,8 +929,12 @@ func _process(_delta: float) -> void:
     _hybrid_pending_us = 0
     _hybrid_pending_ops = 0
     _hybrid_lab_dispatches = 0
+    _hybrid_lab_completed_steps = 0
     e9_active = e9_active or prior_ops > 0 or orphan_spill or not spill_assessment.idle() or geometry_query.ordered_work_pending() or _hydraulic_preview.busy()
-    _geometry_frame_budget.begin_frame(prior_us, prior_ops)
+    # Batch mode is isolated to the massless AUTO lab. Reserve the ordinary
+    # 2 ms/4096 op worker slice in addition to the Scout motion allowance
+    # so epoch invalidation and ordered certificate verification can drain.
+    _geometry_frame_budget.begin_frame(0 if batch_active else prior_us,0 if batch_active else prior_ops)
     if _geo7_enabled:
         if OS.get_environment("HYD_GEO7_PROFILE") == "1":
             var started := Time.get_ticks_usec()
@@ -1411,9 +1434,15 @@ func hybrid_submit_seed_observation(world_start: Vector3, direction: Vector3, ma
         return false
     _hybrid_lab_peak_dispatches=0
     _hybrid_lab_dispatches=0
+    _hybrid_lab_peak_steps=0
+    _hybrid_lab_completed_steps=0
+    if _hybrid_batch_enabled():
+        _hybrid_turbo_us=SCOUT_PACING.BATCH_INITIAL_US
+        _hybrid_turbo_frame_us=0
+        _hybrid_turbo_started_us=0
     _hybrid_job = preload("res://scripts/hydraulics/hybrid_scout_job.gd").new()
     add_child(_hybrid_job)
-    _hybrid_job.begin(self, {"start":terrain.to_local(world_start),"velocity":direction.normalized()*launch_speed,"gravity":9.81,"drag":drag,"revision":revision,"generation":generation,"deadline":Time.get_ticks_msec()+300000,"spill_observation":true,"unpublished_seed":true})
+    _hybrid_job.begin(self, {"start":terrain.to_local(world_start),"velocity":direction.normalized()*launch_speed,"gravity":9.81,"drag":drag,"revision":revision,"generation":generation,"deadline":Time.get_ticks_msec()+(SCOUT_PACING.AUTO_WALL_MAX_MS if OS.get_environment("HYD_LAB_AUTO_NETWORK")=="1" else 300000),"spill_observation":true,"unpublished_seed":true})
     return true
 
 func hybrid_submit_observation(source: int, material: int, start: Vector3, velocity: Vector3, gravity: float, drag: float, lo: Vector3i, hi: Vector3i, ceiling: int, spill_observation: bool = false) -> bool:

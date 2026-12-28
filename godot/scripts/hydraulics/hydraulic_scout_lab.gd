@@ -558,7 +558,7 @@ func _draw_trace(points: PackedVector3Array) -> void:
         return
     var mesh:=ImmediateMesh.new()
     mesh.surface_begin(Mesh.PRIMITIVE_LINE_STRIP)
-    var stride:=maxi(1,ceili(float(points.size())/768.0)) if _auto_mode and _mode=="VOO" and OS.get_environment("HYD_SCOUT_PACING")=="turbo" else 1
+    var stride:=maxi(1,ceili(float(points.size())/768.0)) if _auto_mode and _mode=="VOO" and OS.get_environment("HYD_SCOUT_PACING") in ["turbo","batch"] else 1
     for i in range(0,points.size()-1,stride):
         mesh.surface_add_vertex(points[i])
     mesh.surface_add_vertex(points[-1])
@@ -1241,7 +1241,8 @@ func _on_frame() -> void:
             if is_instance_valid(job):
                 if is_instance_valid(job.body):
                     _marker.position=runtime.terrain.to_local(job.body.global_position)
-                if job.steps!=_last_steps and now-_last_draw>=60:
+                var draw_interval:=150 if _auto_mode and OS.get_environment("HYD_SCOUT_PACING")=="batch" else 60
+                if job.steps!=_last_steps and now-_last_draw>=draw_interval:
                     _last_draw=now
                     _last_steps=job.steps
                     _draw_trace(job.trace)
@@ -1260,14 +1261,14 @@ func _on_frame() -> void:
                 return
             result=runtime.hybrid_take_observation()
             if _implicit_mode:
-                print("HYD_LAB SCOUT_SPEED scenario=",_scenario," target=",runtime._hybrid_lab_dispatch_limit()," peak_dispatches=",runtime._hybrid_lab_peak_dispatches," dt=1/120 mode=",OS.get_environment("HYD_SCOUT_PACING")," elapsed_ms=",now-_scout_started," budget_us=",runtime._hybrid_turbo_us if OS.get_environment("HYD_SCOUT_PACING")=="turbo" else -1)
+                print("HYD_LAB SCOUT_SPEED scenario=",_scenario," target=",runtime._hybrid_lab_dispatch_limit()," peak_dispatches=",runtime._hybrid_lab_peak_dispatches," peak_completed_per_frame=",runtime._hybrid_lab_peak_steps," steps_per_real_s=",float(result.get("steps",0))*1000.0/maxi(1,now-_scout_started)," dt=1/120 mode=",OS.get_environment("HYD_SCOUT_PACING")," elapsed_ms=",now-_scout_started," budget_us=",runtime._hybrid_turbo_us if OS.get_environment("HYD_SCOUT_PACING") in ["turbo","batch"] else -1)
             var points: PackedVector3Array=result.get("trace",PackedVector3Array())
             _draw_trace(points)
             var segment: Dictionary=result.get("segment",{})
             var proof: Dictionary=result.get("route_certificate",{})
             var dynamics: Dictionary=result.get("lab_motion",{})
             var incoming:=float(dynamics.get("first_impact_in_mps",0.0))
-            _dynamics_observed=int(dynamics.get("verified_contacts",0))>0 and incoming>0.0 and float(dynamics.get("first_impact_out_mps",INF))<=incoming*BACKEND.LAB_IMPACT_RETENTION+0.0001 and (OS.get_environment("HYD_SCOUT_PACING") in ["normal","turbo"] or float(dynamics.get("peak_support_mps",INF))<=BACKEND.LAB_SUPPORT_SPEED+0.0001) and int(dynamics.get("uphill_energy_violations",-1))==0 and int(dynamics.get("contact_energy_violations",-1))==0
+            _dynamics_observed=int(dynamics.get("verified_contacts",0))>0 and incoming>0.0 and float(dynamics.get("first_impact_out_mps",INF))<=incoming*BACKEND.LAB_IMPACT_RETENTION+0.0001 and (OS.get_environment("HYD_SCOUT_PACING") in ["normal","turbo","batch"] or float(dynamics.get("peak_support_mps",INF))<=BACKEND.LAB_SUPPORT_SPEED+0.0001) and int(dynamics.get("uphill_energy_violations",-1))==0 and int(dynamics.get("contact_energy_violations",-1))==0
             print("HYD_LAB DYNAMICS scenario=",_scenario," ",dynamics)
             print("HYD_LAB DISSIPATION ", "PASS" if _dynamics_observed else "INCONCLUSIVE"," scenario=",_scenario)
             if result.has("lab_stage_us"):
@@ -5160,9 +5161,8 @@ func _auto_frame(now: int) -> void:
         _mode="AUTO_NETWORK"
         _show("Rede suspensa: revisao/epoch/topologia pendente. Ultima agua azul e estoque preservados. "+_auto.fault)
         return
-    if _auto_key.x>=0 and _mode=="VOO" and _scout_started>0 and now-_scout_started>120000:
-        _auto_abort("SCOUT_WALL_BUDGET")
-        return
+    # The massless job owns a progress-aware watchdog. Do not cancel an
+    # actively advancing Scout after an arbitrary 120 seconds in the HUD.
     var idle: bool=runtime.geometry_query.ordered_idle() and runtime.hydraulic_preview_idle() and not is_instance_valid(runtime._hybrid_job)
     if _auto_key.x<0 and idle and _auto.candidate().x<0:
         _auto.work()
