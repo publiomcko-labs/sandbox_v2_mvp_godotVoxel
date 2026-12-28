@@ -60,3 +60,16 @@ static func watchdog(state: Dictionary,now_ms: int,steps: int,phase: String) -> 
     if now_ms-int(state.last_progress_ms)>=AUTO_STALL_MS:
         return "AUTO_SCOUT_NO_PROGRESS"
     return ""
+
+# Specific to a single unchanged collider request/receipt. This is not
+# a physical rest test and cannot produce a route or water authority.
+const AUTO_COLLIDER_WAIT_MS:=20000
+
+static func collider_wait(state: Dictionary,now_ms: int,steps: int,pending: Dictionary) -> bool:
+    if pending.get("stage") not in ["COLLIDER_REQUEST_NOT_ADMITTED","COLLIDER_RECEIPT_PENDING"]:
+        state.clear()
+        return false
+    if state.is_empty() or state.get("steps")!=steps or state.get("pending")!=pending:
+        state.clear()
+        state.merge({"steps":steps,"pending":pending.duplicate(true),"since_ms":now_ms})
+    return now_ms-int(state.since_ms)>=AUTO_COLLIDER_WAIT_MS

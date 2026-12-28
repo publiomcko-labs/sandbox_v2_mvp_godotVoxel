@@ -30,6 +30,8 @@ var lab_rollover_support := Vector3.ZERO
 var lab_profile:=false
 var lab_auto_watch:=false
 var lab_watch: Dictionary={}
+var lab_collider_watch: Dictionary={}
+var lab_pending: Dictionary={}
 var lab_next_report_ms:=0
 var lab_report_steps:=0
 var lab_report_ms:=0
@@ -214,13 +216,13 @@ func _physics_process(_delta: float) -> void:
         var reason:=PACING.watchdog(lab_watch,now,steps,phase)
         if now>=lab_next_report_ms or not reason.is_empty():
             var rate:=float(steps-lab_report_steps)*1000.0/maxi(1,now-lab_report_ms)
-            print("HYD_LAB SCOUT_BATCH_PROGRESS steps=",steps," sim_s=",float(steps)/120.0," steps_per_real_s=",rate," phase=",phase," budget_us=",runtime._hybrid_turbo_us," peak_completed_per_frame=",runtime._hybrid_lab_peak_steps," elapsed_ms=",now-int(lab_watch.started_ms)," stalled_ms=",now-int(lab_watch.last_progress_ms)," pos=",body.global_position if is_instance_valid(body) else Vector3.INF)
+            print("HYD_LAB SCOUT_BATCH_PROGRESS steps=",steps," sim_s=",float(steps)/120.0," steps_per_real_s=",rate," phase=",phase," budget_us=",runtime._hybrid_turbo_us," peak_completed_per_frame=",runtime._hybrid_lab_peak_steps," elapsed_ms=",now-int(lab_watch.started_ms)," stalled_ms=",now-int(lab_watch.last_progress_ms)," pending=",lab_pending," pos=",body.global_position if is_instance_valid(body) else Vector3.INF)
             lab_report_steps=steps
             lab_report_ms=now
             lab_next_report_ms=now+5000
         if not reason.is_empty():
             print("HYD_LAB SCOUT_WATCHDOG_TIMEOUT reason=",reason," steps=",steps," phase=",phase," elapsed_ms=",now-int(lab_watch.started_ms))
-            finish("TIMEOUT",{"failure":{"stage":reason,"phase":phase,"steps":steps}})
+            finish("TIMEOUT",{"failure":{"stage":reason,"phase":phase,"steps":steps,"pending":lab_pending}})
             return
     elif request.get("spill_observation",false) and Time.get_ticks_msec() > int(request.deadline):
         finish("TIMEOUT")
@@ -279,6 +281,8 @@ func _physics_process(_delta: float) -> void:
             return
         var proof_active: bool = swept_guard != null and swept_guard.proof_owner != 0
         if not runtime.hybrid_physics_can_step(4096 if proof_active else 1):
+            if lab_auto_watch and lab_pending.is_empty():
+                lab_pending={"stage":"DISPATCH_BUDGET"}
             return
         var started := Time.get_ticks_usec()
         var prior_native: int = int(swept_guard.stats.native_ops) if proof_active else 0
@@ -299,6 +303,11 @@ func _physics_process(_delta: float) -> void:
                 runtime.hybrid_charge_physics(Time.get_ticks_usec()-started,1+int(swept_guard.stats.native_ops)-prior_native if proof_active else 1)
                 if prepared.status != "PENDING":
                     finish(prepared.status,{"failure":prepared.get("failure",{"stage":"PREPARE","step":steps+1})})
+                elif lab_auto_watch:
+                    lab_pending=swept_guard.pending_detail.duplicate(true)
+                    if PACING.collider_wait(lab_collider_watch,Time.get_ticks_msec(),steps,lab_pending):
+                        print("HYD_LAB SCOUT_COLLIDER_WAIT_TIMEOUT steps=",steps," pending=",lab_pending," pos=",body.global_position)
+                        finish("TIMEOUT",{"failure":{"stage":"AUTO_SCOUT_COLLIDER_WAIT","steps":steps,"pending":lab_pending}})
                 return
         if lab_profile:
             stage_us=_lab_stage(1,stage_us)
@@ -318,6 +327,9 @@ func _physics_process(_delta: float) -> void:
         if lab_profile:
             stage_us=_lab_stage(3,stage_us)
         steps += 1
+        if lab_auto_watch:
+            lab_pending={}
+            lab_collider_watch.clear()
         if body.lab_seed_proxy:
             runtime.hybrid_note_completed_step()
         trace.append(segment.to)

@@ -28,6 +28,7 @@ var raw_base := Vector3.ZERO
 var raw_tangent := Vector3.ZERO
 var raw_wait_frame := -1
 var last_actual_support := Vector3.ZERO
+var pending_detail: Dictionary={}
 
 # Only actual owned contact or a rejected real preview may steer; neither
 # this helper nor an uncommitted preview can manufacture a support event.
@@ -72,6 +73,10 @@ func _current() -> bool:
 
 func _status(value: String) -> Dictionary:
     return {"status":value,"authorized":false,"certified":false}
+
+func _pending(stage: String, details: Dictionary={}) -> Dictionary:
+    pending_detail={"stage":stage,"details":details}
+    return _status("PENDING")
 
 func _fail(stage: String, value: String, details: Dictionary = {}) -> Dictionary:
     var failure := {"stage":stage,"status":value,"step":int(stats.observed_steps)+1,"frame":Engine.get_physics_frames(),"details":details}
@@ -122,22 +127,22 @@ func _observe(blocks: Array[Vector3i], may_request: bool) -> Dictionary:
             if not may_request or requests.size() >= MAX_RECORDS:
                 return _fail("COLLIDER_REQUEST_LIMIT","RESOURCE_LIMIT",{"block":block,"request_count":requests.size(),"may_request":may_request})
             if last_request_frame == frame:
-                return _status("PENDING")
+                return _pending("REQUEST_FRAME_THROTTLE",{"block":block})
             last_request_frame = frame
             var ask: Dictionary = terrain.geo7_request_collider(block)
             if ask.get("status") != "REQUESTED":
                 # No ticket admitted yet (e.g. async update in flight). Retry
                 # at most once per physics frame, within the original deadline.
-                return _status("PENDING")
+                return _pending("COLLIDER_REQUEST_NOT_ADMITTED",{"block":block,"status":ask.get("status","MISSING")})
             if int(ask.get("request",0)) <= 0:
                 return _fail("COLLIDER_REQUEST_ID","UNKNOWN",{"block":block,"response":ask})
             requests[block] = ask.request
             stats.requests += 1
-            return _status("PENDING")
+            return _pending("COLLIDER_REQUESTED",{"block":block,"request":requests[block]})
         var r: Dictionary = terrain.geo7_observe_collider(block,requests[block])
         if r.get("status") != "CURRENT":
             if r.get("status") == "PENDING" and may_request:
-                return _status("PENDING")
+                return _pending("COLLIDER_RECEIPT_PENDING",{"block":block,"request":requests[block],"receipt_stage":r.get("stage",-1)})
             return _fail("COLLIDER_OBSERVE","STALE" if r.get("status") == "STALE" else "UNKNOWN",{"block":block,"request":requests[block],"response":r,"before_motion":may_request})
         if r.get("request") != requests[block] or r.get("generation") != generation or r.get("physics_frame") != frame or r.get("authorized",true) or r.get("certified",true):
             return _fail("COLLIDER_RECEIPT_IDENTITY","UNKNOWN",{"block":block,"response":r,"expected_generation":generation,"expected_frame":frame})
@@ -153,6 +158,7 @@ static func ordered_step_fits(used: int, recovery_points: int) -> bool:
     return used>=0 and recovery_points>=1 and recovery_points<=5 and used+recovery_points+1<=MAX_ORDERED_PIECES
 
 func prepare(body: CharacterBody3D, motion: Vector3) -> Dictionary:
+    pending_detail={}
     if not _current() or not motion.is_finite():
         return _fail("PREPARE_EPOCH_OR_MOTION","STALE",{"motion":motion})
     var raw_mode: bool = body.raw_ordered_motion
@@ -170,7 +176,7 @@ func prepare(body: CharacterBody3D, motion: Vector3) -> Dictionary:
         elif not motion.is_equal_approx(raw_base):
             return _fail("RAW_RETRY_IDENTITY","UNKNOWN")
         if raw_wait_frame == Engine.get_physics_frames():
-            return _status("PENDING")
+            return _pending("RAW_REPLAN_FRAME",{"retry":raw_retry})
         motion = raw_next
     var start := terrain.to_local(body.global_position)
     var intended := start+motion
@@ -269,7 +275,7 @@ func prepare(body: CharacterBody3D, motion: Vector3) -> Dictionary:
             else:
                 raw_next = motion*0.5
             raw_wait_frame = Engine.get_physics_frames()
-            return _status("PENDING")
+            return _pending("RAW_REPLAN_FRAME",{"retry":raw_retry})
         stats["raw_preclear"] = int(stats.get("raw_preclear",0))+1
     return {"status":"CURRENT","raw_mode":raw_mode,"skin_proxy":skin,"recovery_rest_mode":body.recovery_rest_mode,"proxy_radius":body.collision_proxy_radius(),"pad":pad,"selected_motion":motion if raw_mode else null,"start":start,"intended":intended,"lower":lower,"upper":upper,"blocks":blocks,"records":observed.records,"hit":preview != null,"rid":preview.get_collider_rid() if preview != null else RID(),"contact":preview.get_position() if preview != null else Vector3.ZERO,"normal":preview.get_normal() if preview != null else Vector3.ZERO,"recovery":possible_recovery,"raw_end":raw_end,"projected_end":projected_end,"preview_end":adjusted,"raw_hit":raw_hit,"ordered":ordered}
 

@@ -9,6 +9,8 @@ class Geo extends RefCounted:
         return g==1
 class Model extends RefCounted:
     var id: int
+    var empty_below_head:=0.0
+    var section_status:=""
     func _init(n: int) -> void:
         id=n
     func water_overlaps(other: RefCounted) -> bool:
@@ -23,11 +25,12 @@ class Model extends RefCounted:
             curve.append(k*1000)
         return {"status":"OBSERVED_STORAGE","authorized":false,"certified":false,"revision":0,"generation":1,"origin":Vector3i(0,0,0),"size":Vector3i(2,5,2),"floor_ticks":0,"ceiling_ticks":64,"capacity_samples_ml":curve,"capacity_ml":curve[-1]}
     func storage_section(_r: int,_g: int,h: float) -> Dictionary:
-        return {"status":"OBSERVED_STORAGE_SECTION","vertices":PackedVector3Array([Vector3(id*10,h,0),Vector3(id*10+1,h,0),Vector3(id*10,h,1)])}
+        return {"status":"OBSERVED_STORAGE_SECTION" if section_status.is_empty() else section_status,"vertices":PackedVector3Array() if h<empty_below_head else PackedVector3Array([Vector3(id*10,h,0),Vector3(id*10+1,h,0),Vector3(id*10,h,1)])}
 
     func water_section(r: int,g: int,h: float) -> Dictionary:
         var section:=storage_section(r,g,h)
-        section.status="OBSERVED_WATER_SECTION"
+        if section_status.is_empty():
+            section.status="OBSERVED_WATER_SECTION"
         return section
 
 func _initialize() -> void:
@@ -224,25 +227,59 @@ func _run() -> void:
         quit(1)
         return
     print("HYD AUTO PACING FOCAL PASS max_dispatches=",PACING.MAX_DISPATCHES," max_us=",budget," heavy_frame_backoff=true gradual_recovery=true")
-    s.source_on=true
-    var front_seen:=false
-    for i in 250:
-        if not s.step():
-            push_error("HYD AUTO ADAPTER FAIL balance")
+    # Regression: charge the source, enqueue exactly 1 mL via the real
+    # ledger, let it travel at the real route delay. The mock native section
+    # is legitimately empty below a small visual threshold (both APIs).
+    s.nodes[1].model.empty_below_head=0.015
+    if not s.ledger.step(0,100.0,PackedFloat64Array([0.0])) or not s.ledger.step(0,0.0,PackedFloat64Array([0.01])) or s.ledger.transit_ml()!=1:
+        push_error("HYD AUTO ADAPTER FAIL tiny packet admission")
+        quit(1)
+        return
+    var spans: Dictionary=s._inflight_spans()
+    if not spans.has(0) or spans[0][0].x>0.00001 or spans[0][-1].y>=1.0 or not s.draw() or s.ledger.stocks[1]!=0:
+        push_error("HYD AUTO ADAPTER FAIL first packet visualization")
+        quit(1)
+        return
+    var due: int=s.ledger.packets[0].due
+    while s.ledger.tick<due:
+        if not s.step() or not s.draw():
+            push_error("HYD AUTO ADAPTER FAIL tiny packet arrival")
             quit(1)
             return
-        if not front_seen and s.ledger.transit_ml()>0:
-            var spans: Dictionary=s._inflight_spans()
-            if not spans.has(0) or spans[0][0].x>0.00001 or spans[0][-1].y>=1.0 or not s.draw() or s.ledger.stocks[1]!=0:
-                push_error("HYD AUTO ADAPTER FAIL first packet visualization")
-                quit(1)
-                return
-            front_seen=true
-    if not front_seen or not s.draw() or s.ledger.stocks[1]<=0 or s.ledger.delivered_ml<=0 or not s.ledger.conserved() or s.prelaunches!=2 or s.returned_receivers!=1:
+    if s.ledger.stocks[1]!=1 or s.ledger.delivered_ml!=1 or s.nodes[1].render_state!="SUBRESOLUTION" or s.nodes[1].surface.visible or not s.fault.is_empty() or not s.ledger.conserved():
+        push_error("HYD AUTO ADAPTER FAIL first millilitre")
+        quit(1)
+        return
+    # Same mock profile served by the original base API, which is how
+    # the natural receiver is admitted before native cut reconciliation.
+    s.nodes[1].base=true
+    s.nodes[1].render_head=NAN
+    if not s.draw() or s.nodes[1].render_state!="SUBRESOLUTION" or not s.fault.is_empty():
+        push_error("HYD AUTO ADAPTER FAIL base subresolution")
+        quit(1)
+        return
+    s.nodes[1].base=false
+    s.nodes[1].render_head=NAN
+    s.source_on=true
+    var arrival_tick:=s.ledger.tick
+    for i in 250:
+        if not s.step() or not s.draw():
+            push_error("HYD AUTO ADAPTER FAIL continuing balance/draw")
+            quit(1)
+            return
+    if s.ledger.tick<=arrival_tick or s.nodes[1].render_state!="WET" or not s.nodes[1].surface.visible or s.ledger.stocks[1]<=1 or s.ledger.delivered_ml<=1 or not s.ledger.conserved() or s.prelaunches!=2 or s.returned_receivers!=1:
         push_error("HYD AUTO ADAPTER FAIL delivery")
         quit(1)
         return
+    print("HYD AUTO MICROSCOPIC DELIVERY FOCAL PASS first_ml=1 base_and_expanded=true continue_ticks=",s.ledger.tick-arrival_tick," receiver_ml=",s.ledger.stocks[1]," visible=true conserved=true")
     print("HYD AUTO ADAPTER FOCAL PASS before_spill=true duplicate_guard=true overlap_guard=true receiver_ml=",s.ledger.stocks[1]," transit_ml=",s.ledger.transit_ml()," conserved=true")
+    s.nodes[1].model.section_status="INVALID"
+    s.nodes[1].render_head=NAN
+    if s.draw() or s.fault!="SURFACE_RECEIPT_2_INVALID" or s.step() or not s.ledger.conserved():
+        push_error("HYD AUTO ADAPTER FAIL invalid receipt guard")
+        quit(1)
+        return
+    print("HYD AUTO SURFACE GUARD FOCAL PASS invalid_receipt_rejected=true ledger_preserved=true")
     s.close()
     terrain.queue_free()
     quit(0)

@@ -1279,7 +1279,13 @@ func _on_frame() -> void:
                 print("HYD_LAB SCOUT_FAILURE scenario=",_scenario," status=",result.get("status")," steps=",result.get("steps")," chunks=",result.get("lab_chunks",[]).size()," failure=",result.get("failure",{})," proof_status=",proof.get("status")," blocked=",proof.get("physical_blocked_by_kind")," last=",points[-1] if not points.is_empty() else Vector3.ZERO)
                 var reason: String="Scout: "+str(result.get("status","UNKNOWN"))+" / "+str(result.get("failure",{}).get("stage","sem repouso observado"))
                 if _implicit_mode and _implicit_receiver and not _overflow_plan.is_empty() and _epoch_current():
-                    _pause_overflow(reason)
+                    # An unobserved/stalled attempt cannot define a receiver.
+                    # Retry a different already-observed launch, not a skipped
+                    # collision or a fabricated rest point.
+                    if _auto_mode and result.get("status")=="TIMEOUT" and result.get("failure",{}).get("stage") in ["AUTO_SCOUT_COLLIDER_WAIT","AUTO_SCOUT_NO_PROGRESS"]:
+                        _retry_overflow(reason,result.get("failure",{}))
+                    else:
+                        _pause_overflow(reason)
                 else:
                     _inconclusive(reason)
                 return
@@ -5159,10 +5165,11 @@ func _auto_existing_receiver() -> bool:
 
 func _auto_frame(now: int) -> void:
     if not _auto.current() or not _no_authority() or not _auto.fault.is_empty():
+        var reason: String=_auto.fault if not _auto.fault.is_empty() else "EPOCH_OR_TOPOLOGY_CHANGED"
         if _auto_key.x>=0:
-            _auto_abort("EPOCH_OR_TOPOLOGY_CHANGED")
+            _auto_abort(reason)
         _mode="AUTO_NETWORK"
-        _show("Rede suspensa: revisao/epoch/topologia pendente. Ultima agua azul e estoque preservados. "+_auto.fault)
+        _show("Rede suspensa: "+reason+" | estoque preservado.")
         return
     # The massless job owns a progress-aware watchdog. Do not cancel an
     # actively advancing Scout after an arbitrary 120 seconds in the HUD.
@@ -5192,7 +5199,8 @@ func _auto_frame(now: int) -> void:
                 _auto.fault="BALANCE"
                 return
         if not _auto.draw():
-            _auto.fault="WATER_SECTION"
+            if _auto.fault.is_empty():
+                _auto.fault="WATER_SECTION"
             return
     var l: RefCounted=_auto.ledger
     var pending_text:=""

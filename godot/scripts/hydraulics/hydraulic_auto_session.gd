@@ -251,7 +251,7 @@ func admit(model: RefCounted,mouths: Array[Dictionary],rest: Vector3) -> int:
         return -1
     var ctl:=VARIABLE.new()
     ctl.open(geo,base,mouths,rest,initial,model,3)
-    nodes.append({"model":model,"base":true,"control":ctl,"sections":[],"routes":[],"mouths":mouths.duplicate(true),"surface":_mesh(STORAGE.CURRENT_COLOR),"render_head":NAN,"render_stock":-1,"ready_count":0,"wide_retry":false,"extension_failed":false,"fault":"","history_models":[model],"preview":null,"marks":[],"survey":{},"rest":rest,"label":_label(rest+Vector3.UP*1.0,"Bacia %d | %s"%[id+1,"vazia" if initial==0 else "origem"],Color(0.4,0.85,1.0))})
+    nodes.append({"model":model,"base":true,"control":ctl,"sections":[],"routes":[],"mouths":mouths.duplicate(true),"surface":_mesh(STORAGE.CURRENT_COLOR),"render_head":NAN,"render_stock":-1,"render_state":"","ready_count":0,"wide_retry":false,"extension_failed":false,"fault":"","history_models":[model],"preview":null,"marks":[],"survey":{},"rest":rest,"label":_label(rest+Vector3.UP*1.0,"Bacia %d | %s"%[id+1,"vazia" if initial==0 else "origem"],Color(0.4,0.85,1.0))})
     nodes[id].surface.visible=false
     _mouth_visuals(id)
     print("HYD_LAB AUTO_INITIAL_CONTROL basin=",id+1," requested_ticks=",ctl._requested," wide_limit_ticks=",ctl.initial_wide_limit," status=",ctl.status)
@@ -675,22 +675,43 @@ func _inflight_spans() -> Dictionary:
     return spans
 
 func draw() -> bool:
+    if not current():
+        fault="SURFACE_EPOCH"
+        return false
     for i in nodes.size():
         var n:=nodes[i]
         var h:=ledger.level(i)
-        if n.render_head==h and n.render_stock==ledger.stocks[i]:
+        var stock: int=ledger.stocks[i]
+        if n.render_head==h and n.render_stock==stock:
             continue
         var vertices:=PackedVector3Array()
-        if ledger.stocks[i]>0:
+        var state:="DRY"
+        if stock>0:
             var section: Dictionary=n.model.storage_section(revision,generation,h) if n.base else n.model.water_section(revision,generation,h)
-            if section.get("status") not in ["OBSERVED_STORAGE_SECTION","OBSERVED_WATER_SECTION"]:
+            var expected: String="OBSERVED_STORAGE_SECTION" if n.base else "OBSERVED_WATER_SECTION"
+            if section.get("status")!=expected or not section.has("vertices") or not section.vertices is PackedVector3Array:
+                fault="SURFACE_RECEIPT_"+str(i+1)+"_"+str(section.get("status","MISSING"))
+                print("HYD_LAB AUTO_SURFACE_REJECT basin=",i+1," reason=",fault," stock_ml=",stock," head_m=",h," tick=",ledger.tick)
                 return false
-            vertices=section.get("vertices",PackedVector3Array())
-        if not STORAGE.commit_surface(n.surface,vertices,ledger.stocks[i]):
+            vertices=section.vertices
+            state="SUBRESOLUTION" if vertices.is_empty() else "WET"
+        # A valid section can have no triangles at tiny positive volume.
+        # The curve/ledger is the stock authority, not the render mesh.
+        # Do not create fake water, clamp volume or freeze other basins.
+        if state=="SUBRESOLUTION":
+            n.surface.visible=false
+            if n.render_state!=state:
+                print("HYD_LAB AUTO_SURFACE_SUBRESOLUTION basin=",i+1," stock_ml=",stock," head_m=",h," tick=",ledger.tick," conserved=",ledger.conserved())
+        elif not STORAGE.commit_surface(n.surface,vertices,stock):
+            fault="SURFACE_MESH_"+str(i+1)
+            print("HYD_LAB AUTO_SURFACE_REJECT basin=",i+1," reason=",fault," stock_ml=",stock," head_m=",h," tick=",ledger.tick)
             return false
+        elif state=="WET" and n.render_state=="SUBRESOLUTION":
+            print("HYD_LAB AUTO_SURFACE_RESOLVED PASS basin=",i+1," stock_ml=",stock," vertices=",vertices.size()," tick=",ledger.tick," conserved=",ledger.conserved())
+        n.render_state=state
         n.render_head=h
-        n.render_stock=ledger.stocks[i]
-        n.label.text="Bacia %d | %s"%[i+1,"vazia, pronta" if ledger.stocks[i]==0 else "%.3f L"%[ledger.stocks[i]/1000.0]]
+        n.render_stock=stock
+        n.label.text="Bacia %d | %s"%[i+1,"vazia, pronta" if stock==0 else "%.3f L%s"%[stock," (superficie sub-resolucao)" if state=="SUBRESOLUTION" else ""]]
         n.label.position=Vector3(n.rest.x,maxf(n.rest.y,h)+0.8,n.rest.z)
     # The blue segments are an indication of actual in-flight ledger
     # packets along the observed route, not a second water account.

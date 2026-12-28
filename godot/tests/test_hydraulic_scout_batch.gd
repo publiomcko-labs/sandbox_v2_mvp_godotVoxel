@@ -39,6 +39,16 @@ func _policy() -> bool:
     PACING.watchdog(watch,0,0,"MOTION")
     if PACING.watchdog(watch,PACING.AUTO_WALL_MAX_MS,19999,"MOTION")!="AUTO_SCOUT_WALL_LIMIT":
         return false
+    var wait: Dictionary={}
+    var pending: Dictionary={"stage":"COLLIDER_RECEIPT_PENDING","details":{"block":Vector3i(1,2,3),"request":12,"receipt_stage":1}}
+    if PACING.collider_wait(wait,0,679,pending) or PACING.collider_wait(wait,19999,679,pending) or not PACING.collider_wait(wait,20000,679,pending):
+        return false
+    pending.details.receipt_stage=2
+    if PACING.collider_wait(wait,20001,679,pending) or PACING.collider_wait(wait,40000,679,pending) or not PACING.collider_wait(wait,40001,679,pending):
+        return false
+    if PACING.collider_wait(wait,40002,680,pending) or PACING.collider_wait(wait,60002,680,{"stage":"RAW_REPLAN_FRAME"}) or not wait.is_empty():
+        return false
+    print("HYD SCOUT COLLIDER WAIT FOCAL PASS unchanged_20s=true receipt_progress_resets=true motion_progress_resets=true replan_excluded=true")
     print("HYD SCOUT BATCH POLICY FOCAL PASS example_steps=",count," budget_us=",PACING.BATCH_INITIAL_US," overload_backoff=true op_guard=true wall_guard=true progressing_past_120s=true stalled_guard=true absolute_guard=true")
     return true
 
