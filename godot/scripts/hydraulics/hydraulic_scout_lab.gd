@@ -456,10 +456,10 @@ func _show(message: String) -> void:
             _more_button.disabled=not source_ready or _variable.source_lps>=100000.0
     if _auto_mode:
         if is_instance_valid(_auto):
-            _fill_button.disabled=false
-            _fill_button.text="Desligar fonte (P)" if _auto.source_on else "Ligar fonte (P)"
-            _less_button.disabled=_auto.source_lps<=0
-            _more_button.disabled=_auto.source_lps>=100000
+            _fill_button.disabled=_auto.replay_source_pending
+            _fill_button.text="Fonte: aguardando A-B-C" if _auto.replay_source_pending else "Desligar fonte (P)" if _auto.source_on else "Ligar fonte (P)"
+            _less_button.disabled=_auto.replay_source_pending or _auto.source_lps<=0
+            _more_button.disabled=_auto.replay_source_pending or _auto.source_lps>=100000
         var discovery: String=_auto.status_line()+"\n" if is_instance_valid(_auto) else ""
         _hud.text="SCOUT + REDE AUTOMATICA | PROVISORIA | "+_mode+"\n"+discovery+message+"\nF9 Scout inicial | F10 voltar | WASD/EQ + mouse | Esc cursor\nP fonte liga/desliga | +/- 100 L/s | F8 1x/10x | R repetir bocas pendentes\nAzul claro = bacia definida; escuro = agua; rosa = boca medida. C busca | X raio-X."
         return
@@ -969,11 +969,12 @@ func _on_input(event: InputEvent) -> void:
         if _auto_mode and is_instance_valid(_auto) and event.keycode in [KEY_P,KEY_EQUAL,KEY_PLUS,KEY_KP_ADD,KEY_MINUS,KEY_KP_SUBTRACT,KEY_F8,KEY_R,KEY_J,KEY_K,KEY_N]:
             match event.keycode:
                 KEY_P:
-                    _auto.source_on=not _auto.source_on
+                    _auto.toggle_source()
                 KEY_EQUAL,KEY_PLUS,KEY_KP_ADD,KEY_MINUS,KEY_KP_SUBTRACT:
-                    _auto.source_lps=clampf(_auto.source_lps+(100.0 if event.keycode in [KEY_EQUAL,KEY_PLUS,KEY_KP_ADD] else -100.0),0.0,100000.0)
+                    _adjust_dose(100 if event.keycode in [KEY_EQUAL,KEY_PLUS,KEY_KP_ADD] else -100)
                 KEY_F8:
-                    _auto.speed=10 if _auto.speed==1 else 1
+                    if not _auto.replay_source_pending:
+                        _auto.speed=10 if _auto.speed==1 else 1
                 KEY_R:
                     if _auto_key.x<0:
                         _auto.retry_pending()
@@ -3223,7 +3224,8 @@ func _fill_state_ok(state: Dictionary) -> bool:
 
 func _adjust_dose(change: int) -> void:
     if _auto_mode and is_instance_valid(_auto):
-        _auto.source_lps=clampf(_auto.source_lps+float(change),0.0,100000.0)
+        if not _auto.replay_source_pending:
+            _auto.source_lps=clampf(_auto.source_lps+float(change),0.0,100000.0)
         return
     if _variable_mode and is_instance_valid(_variable):
         _variable.source_lps=clampf(_variable.source_lps+float(change),0.0,100000.0)
@@ -3242,7 +3244,7 @@ func _adjust_dose(change: int) -> void:
 
 func _toggle_fill() -> void:
     if _auto_mode and is_instance_valid(_auto):
-        _auto.source_on=not _auto.source_on
+        _auto.toggle_source()
         return
     if _variable_mode and is_instance_valid(_variable):
         _variable_toggle_source()
@@ -3379,7 +3381,7 @@ func _session_summary() -> void:
         var chain: Dictionary=l.cascade_chain()
         var criterion: bool=cascaded and diamond if _fixture else not chain.is_empty()
         print("HYD_LAB AUTO_CASCADE_CHAIN_CLOSE ", "PASS" if not chain.is_empty() else "INCONCLUSIVE"," distinct_forward_chain=",chain," minimum_per_edge_ml=1000"," conserved=",l.conserved())
-        print("HYD_LAB AUTO_SESSION ", "PASS" if criterion and _auto.prelaunches>0 and l.conserved() and _auto.fault.is_empty() and _no_authority() and (not _fixture or diamond) else "INCONCLUSIVE"," diamond=",diamond," basins=",l.profiles.size()," links=",l.links.size()," groups=",l.groups()," input_ml=",l.input_ml," transit_ml=",l.transit_ml()," delivered_ml=",l.delivered_ml," prelaunches=",_auto.prelaunches," reused=",_auto.returned_receivers," history=",l.history.size()," conserved=",l.conserved()," no_authority=",_no_authority())
+        print("HYD_LAB AUTO_SESSION ", "PASS" if criterion and _auto.prelaunches>0 and l.conserved() and _auto.fault.is_empty() and _no_authority() and (not _fixture or diamond) else "INCONCLUSIVE"," diamond=",diamond," basins=",l.profiles.size()," links=",l.links.size()," groups=",l.groups()," input_ml=",l.input_ml," transit_ml=",l.transit_ml()," delivered_ml=",l.delivered_ml," prelaunches=",_auto.prelaunches," reused=",_auto.returned_receivers," history=",l.history.size()," source_on=",_auto.source_on," source_lps=",_auto.source_lps," replay_wait=",_auto.replay_source_pending," replay_started=",_auto.replay_source_started," conserved=",l.conserved()," no_authority=",_no_authority())
         return
     if _mode=="VOO" and not _last_scout_dwell.is_empty():
         print("HYD_LAB SCOUT_REST_AT_CLOSE scenario=",_scenario," ",_last_scout_dwell)
@@ -5158,6 +5160,8 @@ func _auto_admit() -> void:
     if not first and not _auto.connect_receiver(_auto_key,id,_implicit_route,false,_overflow_plan):
         _auto_abort("RECEIVER_LINK")
         return
+    if first and _replay_corridor:
+        _auto.arm_replay_source()
     if first and _fixture:
         _auto.source_on=true
         _auto.source_lps=5000.0
@@ -5229,6 +5233,7 @@ func _auto_frame(now: int) -> void:
                 _deadline=now+60000
                 if runtime.geometry_query.ordered_idle() and runtime.hydraulic_preview_idle() and not is_instance_valid(runtime._hybrid_job):
                     _start_overflow_attempt()
+    _auto.try_replay_source()
     if now>=_auto_due:
         _auto_due=now+100
         for i in _auto.speed:
@@ -5250,7 +5255,7 @@ func _auto_frame(now: int) -> void:
         stock+=amount
     if l.tick-_auto_last_log>=100:
         _auto_last_log=l.tick
-        print("HYD_LAB AUTO_PROGRESS tick=",l.tick," basins=",l.profiles.size()," links=",l.links.size()," groups=",l.groups()," stock_ml=",stock," input_ml=",l.input_ml," transit_ml=",l.transit_ml()," delivered_ml=",l.delivered_ml," blocked_ml=",l.blocked_ml," conserved=",l.conserved())
+        print("HYD_LAB AUTO_PROGRESS tick=",l.tick," basins=",l.profiles.size()," links=",l.links.size()," groups=",l.groups()," stock_ml=",stock," input_ml=",l.input_ml," transit_ml=",l.transit_ml()," delivered_ml=",l.delivered_ml," blocked_ml=",l.blocked_ml," source_on=",_auto.source_on," source_lps=",_auto.source_lps," source_stock_ml=",l.stocks[0]," source_head_m=",l.level(0)," replay_wait=",_auto.replay_source_pending," conserved=",l.conserved())
     if _mode!="AUTO_NETWORK":
         return
     if pending_text.is_empty():

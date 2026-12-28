@@ -19,6 +19,8 @@ var terrain: Node3D
 var source_on:=false
 var source_lps:=1000.0
 var speed:=1
+var replay_source_pending:=false
+var replay_source_started:=false
 var fault:=""
 var _cursor:=0
 var _history_seen:=0
@@ -42,6 +44,46 @@ func _init(g: RefCounted,t: Node3D,r: int,gen: int) -> void:
 
 func current() -> bool:
     return is_instance_valid(geo) and geo.revision==revision and geo._generation_matches(generation)
+
+# Replay-only dry preparation. A candidate preview, self/return link or
+# unresolved reciprocal interface cannot authorize the automatic source.
+# The real cascade PASS still requires actual >=1 L delivered on each edge.
+func arm_replay_source() -> void:
+    if replay_source_started or replay_source_pending:
+        return
+    replay_source_pending=true
+    source_on=false
+    print("HYD_LAB AUTO_REPLAY_SOURCE_ARMED tick=",ledger.tick," policy=WAIT_DISTINCT_FORWARD_CHAIN source_on=false")
+
+func toggle_source() -> void:
+    if replay_source_pending:
+        print("HYD_LAB AUTO_SOURCE_COMMAND tick=",ledger.tick," enabled=false reason=REPLAY_WAIT_CHAIN")
+        return
+    source_on=not source_on
+    print("HYD_LAB AUTO_SOURCE_COMMAND tick=",ledger.tick," enabled=",source_on," source_lps=",source_lps," stock_ml=",ledger.stocks[0] if not ledger.stocks.is_empty() else 0)
+
+func _prepared_forward(e: Dictionary) -> bool:
+    return not e.reciprocal and not e.internal and not e.get("reciprocal_pending",false) and not nodes[e.a].base and e.port<nodes[e.a].sections.size()
+
+func try_replay_source() -> bool:
+    if not replay_source_pending or not current() or not fault.is_empty() or not ledger.conserved():
+        return false
+    for i in ledger.links.size():
+        var a:=ledger.links[i]
+        if a.a!=0 or not _prepared_forward(a):
+            continue
+        for j in ledger.links.size():
+            var b:=ledger.links[j]
+            if b.a!=a.b or b.b==0 or b.b==b.a or not _prepared_forward(b):
+                continue
+            replay_source_pending=false
+            replay_source_started=true
+            source_on=true
+            source_lps=1000.0
+            speed=10
+            print("HYD_LAB AUTO_REPLAY_SOURCE_STARTED PASS basins=",[1,int(a.b)+1,int(b.b)+1]," edges=",[i+1,j+1]," tick=",ledger.tick," source_lps=",source_lps," speed=",speed," stock_ml=",ledger.stocks[0]," input_ml=",ledger.input_ml)
+            return true
+    return false
 
 func _disjoint(model: RefCounted,except: int=-1) -> bool:
     if not is_instance_valid(model):
@@ -677,6 +719,8 @@ func status_line() -> String:
     var eta:="sem pacotes" if first_due<0 else "proxima chegada em %.1f s sim."%[maxi(0,first_due-ledger.tick)*NETWORK.DT]
     if _cascade_reported:
         eta+=" | cascata observada"
+    if replay_source_pending:
+        eta+=" | fonte automatica aguarda links A-B-C"
     return "%d bacias (%d vazias) | %d receptores candidatos | %d bocas na fila, %d Scout | %s"%[nodes.size(),dry,provisional,queued,scouting,eta]
 
 func _inflight_spans() -> Dictionary:

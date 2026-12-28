@@ -168,6 +168,52 @@ func _replay_case(terrain: Node3D) -> bool:
 
 # Two observed heads on one identical native rating, dry receiver and
 # no competing link. Verify requested rate vs actual integer-ledger dose.
+func _replay_source_case(terrain: Node3D) -> bool:
+    var s:=SESSION.new(Geo.new(),terrain,0,1)
+    var empty: Array[Dictionary]=[]
+    for i in 3:
+        if s.admit(Model.new(i),empty,Vector3(i*10,0,0))!=i:
+            return false
+    var section: Dictionary={"control_m":3.8,"level_m":4.0,"native_rating":{"area_m2":0.02,"floor_m":3.8,"strips":PackedFloat64Array([3.8,4.0,0.0,0.2,3.8])}}
+    s.nodes[0].sections=[section]
+    s.nodes[1].sections=[section,section]
+    s.nodes[0].base=false
+    s.nodes[1].base=false
+    var initial: int=s.ledger.input_ml
+    s.arm_replay_source()
+    s.toggle_source()
+    if s.source_on or s.try_replay_source() or not s.replay_source_pending or s.ledger.input_ml!=initial:
+        return false
+    if s.ledger.add_link(0,1,0,3.8,108)!=0 or s.try_replay_source():
+        return false
+    # A reverse route is not the required distinct A-B-C path.
+    if s.ledger.add_link(1,0,0,3.8,108)!=1 or s.try_replay_source():
+        return false
+    if s.ledger.add_link(1,2,1,3.8,108)!=2:
+        return false
+    s.ledger.links[2].reciprocal_pending=true
+    if s.try_replay_source():
+        return false
+    s.ledger.links[2].erase("reciprocal_pending")
+    s.geo.revision=1
+    if s.try_replay_source():
+        return false
+    s.geo.revision=0
+    if not s.try_replay_source() or not s.source_on or s.replay_source_pending or not s.replay_source_started or s.speed!=10 or s.source_lps!=1000.0 or s.ledger.input_ml!=initial or not s.ledger.cascade_chain().is_empty():
+        return false
+    if not s.step() or s.ledger.input_ml<=initial or not s.ledger.conserved():
+        return false
+    s.toggle_source()
+    var paused: int=s.ledger.input_ml
+    if s.source_on or s.try_replay_source() or not s.step() or s.ledger.input_ml!=paused:
+        return false
+    s.toggle_source()
+    if not s.source_on or s.try_replay_source():
+        return false
+    s.close()
+    print("HYD AUTO REPLAY SOURCE FOCAL PASS dry_chain=true return_guard=true pending_guard=true stale_guard=true starts_once=true manual_pause_resume=true no_fake_delivery=true conserved=true")
+    return true
+
 func _flow_case(terrain: Node3D,target_ml: int) -> Dictionary:
     var s:=SESSION.new(Geo.new(),terrain,0,1)
     var empty: Array[Dictionary]=[]
@@ -193,6 +239,10 @@ func _run() -> void:
     root.add_child(terrain)
     if not _replay_case(terrain):
         push_error("HYD AUTO ADAPTER FAIL replay corridor")
+        quit(1)
+        return
+    if not _replay_source_case(terrain):
+        push_error("HYD AUTO ADAPTER FAIL replay source")
         quit(1)
         return
     var low:=_flow_case(terrain,61600)
