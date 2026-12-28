@@ -30,6 +30,8 @@ var xray:=true
 var _first_deliveries: Dictionary={}
 var _cascade_reported:=false
 var _route_lengths: Array[PackedFloat64Array]=[]
+var last_flow_samples: Array[Dictionary]=[]
+const FLOW_SAMPLE_TICKS:=100
 
 
 func _init(g: RefCounted,t: Node3D,r: int,gen: int) -> void:
@@ -594,19 +596,45 @@ func step() -> bool:
     if not current() or not fault.is_empty():
         return false
     var rates:=PackedFloat64Array()
+    # Same pre-step heads and rating used by hydraulic allocation. Sampling
+    # at 10 simulated seconds is independent of frame rate and F8 speed.
+    var sample_now: bool=(ledger.tick+1)%FLOW_SAMPLE_TICKS==0
+    var samples: Array[Dictionary]=[]
     for e in ledger.links:
         var s: Dictionary=nodes[e.a].sections[e.port]
         var a:=ledger.level(e.a)
         var b:=ledger.level(e.b)
         var q:=0.0
+        var free: Dictionary={}
         if not e.internal and e.reciprocal:
             q=INTERFACE.local_rate(s,a,b)
         elif not e.internal and not e.get("reciprocal_pending",false) and b<float(e.sill):
-            q=float(VARIABLE.port_rate(s,a).get("free_lps",0.0))
+            free=VARIABLE.port_rate(s,a)
+            q=float(free.get("free_lps",0.0))
         rates.append(q)
+        if sample_now:
+            if free.is_empty():
+                free=VARIABLE.port_rate(s,a)
+            var dest: int=e.a if q<0.0 else e.b
+            samples.append({"a":e.a,"b":e.b,"head_m":a,"receiver_head_m":b,"sill_m":e.sill,"cap_m":s.level_m,"free_lps":free.get("free_lps",-1.0),"rating_status":free.get("status","INCONCLUSIVE"),"area_m2":free.get("area_m2",-1.0),"requested_lps":q,"sent_before_ml":e.sent_ml,"source_stock_ml":ledger.stocks[e.a],"receiver_stock_ml":ledger.stocks[e.b],"receiver_room_ml":ledger.room(dest),"reciprocal":e.reciprocal,"internal":e.internal,"reciprocal_pending":e.get("reciprocal_pending",false)})
     if not ledger.step(0,source_lps if source_on else 0.0,rates):
         fault="LEDGER"
         return false
+    if sample_now:
+        last_flow_samples.clear()
+        for i in samples.size():
+            var receipt:=samples[i]
+            var e:=ledger.links[i]
+            # Derive the actual dose from the integer ledger; q_lps may
+            # have been reset by a topology transition in this same tick.
+            receipt["tick"]=ledger.tick
+            receipt["edge"]=i+1
+            receipt["sent_lps"]=float(int(e.sent_ml)-int(receipt.sent_before_ml))*signf(float(receipt.requested_lps))/(NETWORK.DT*1000.0)
+            receipt["sent_total_ml"]=e.sent_ml
+            receipt["delivered_total_ml"]=e.delivered_ml
+            receipt["conserved"]=ledger.conserved()
+            last_flow_samples.append(receipt)
+            print("HYD_LAB AUTO_LINK_FLOW tick=",receipt.tick," edge=",receipt.edge," from=",int(receipt.a)+1," to=",int(receipt.b)+1," head_m=",receipt.head_m," receiver_head_m=",receipt.receiver_head_m," sill_m=",receipt.sill_m," cap_m=",receipt.cap_m," free_lps=",receipt.free_lps," area_m2=",receipt.area_m2," requested_lps=",receipt.requested_lps," sent_lps=",receipt.sent_lps," sent_total_ml=",receipt.sent_total_ml," delivered_total_ml=",receipt.delivered_total_ml," source_stock_ml=",receipt.source_stock_ml," receiver_stock_ml=",receipt.receiver_stock_ml," receiver_room_ml=",receipt.receiver_room_ml," reciprocal=",receipt.reciprocal," internal=",receipt.internal," reciprocal_pending=",receipt.reciprocal_pending," rating_status=",receipt.rating_status," conserved=",receipt.conserved)
     for i in ledger.links.size():
         var e:=ledger.links[i]
         if int(e.delivered_ml)>0 and not _first_deliveries.has(i):

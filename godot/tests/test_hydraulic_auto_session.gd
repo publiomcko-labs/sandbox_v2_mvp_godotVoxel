@@ -3,6 +3,7 @@ const OVERFLOW=preload("res://scripts/hydraulics/hydraulic_overflow_launch.gd")
 const SESSION=preload("res://scripts/hydraulics/hydraulic_auto_session.gd")
 const VIEW=preload("res://scripts/hydraulics/hydraulic_implicit_view.gd")
 const PACING=preload("res://scripts/hydraulics/hydraulic_scout_pacing.gd")
+const REPLAY=preload("res://scripts/hydraulics/hydraulic_auto_replay.gd")
 class Geo extends RefCounted:
     var revision:=0
     func _generation_matches(g: int) -> bool:
@@ -138,9 +139,69 @@ func _early_case(terrain: Node3D,changed: bool) -> bool:
     s.close()
     return true
 
+# Validate the mapping and fixed streaming anchor independently of the
+# custom Voxel engine. The Windows replay still has to observe real colliders.
+func _replay_case(terrain: Node3D) -> bool:
+    if not REPLAY.enabled(true,false,0,"20261119","1") or REPLAY.enabled(false,false,0,"20261119","1") or REPLAY.enabled(true,true,0,"20261119","1") or REPLAY.enabled(true,false,1,"20261119","1") or REPLAY.enabled(true,false,0,"20261120","1") or REPLAY.enabled(true,false,0,"20261119","0"):
+        return false
+    var launch:=REPLAY.launch_transform()
+    if launch.origin!=Vector3(34.92336,22.0,-51.77179) or not (-launch.basis.z*6.0).is_equal_approx(REPLAY.VELOCITY):
+        return false
+    var parent:=Node3D.new()
+    terrain.add_child(parent)
+    parent.position=Vector3(5,22,18)
+    parent.rotation.y=0.5
+    var viewer:=Node3D.new()
+    var camera:=Node3D.new()
+    parent.add_child(viewer)
+    parent.add_child(camera)
+    var old:=viewer.transform
+    var camera_before:=camera.global_transform
+    if not REPLAY.anchor(terrain,viewer) or not terrain.to_local(viewer.global_position).is_equal_approx(REPLAY.VIEWER_ANCHOR) or camera.global_transform!=camera_before:
+        return false
+    viewer.transform=old
+    if viewer.transform!=old:
+        return false
+    parent.queue_free()
+    print("HYD AUTO REPLAY CORRIDOR FOCAL PASS original_launch=true fixed_viewer=true camera_independent=true restore=true seed_and_mode_guard=true")
+    return true
+
+# Two observed heads on one identical native rating, dry receiver and
+# no competing link. Verify requested rate vs actual integer-ledger dose.
+func _flow_case(terrain: Node3D,target_ml: int) -> Dictionary:
+    var s:=SESSION.new(Geo.new(),terrain,0,1)
+    var empty: Array[Dictionary]=[]
+    if s.admit(Model.new(0),empty,Vector3.ZERO)!=0 or s.admit(Model.new(1),empty,Vector3(10,0,0))!=1:
+        return {}
+    var section: Dictionary={"control_m":3.8,"level_m":4.0,"native_rating":{"area_m2":0.02,"floor_m":3.8,"strips":PackedFloat64Array([3.8,4.0,0.0,0.2,3.8])}}
+    s.nodes[0].sections=[section]
+    if not s.ledger.step(0,float(target_ml-s.ledger.stocks[0])/100.0,PackedFloat64Array()):
+        return {}
+    for i in 98:
+        if not s.step():
+            return {}
+    if s.ledger.add_link(0,1,0,3.8,108)!=0 or not s.step() or s.last_flow_samples.size()!=1 or not s.ledger.conserved():
+        return {}
+    var receipt: Dictionary=s.last_flow_samples[0]
+    if receipt.tick!=100 or receipt.rating_status!="OBSERVED_LOCAL_ESTIMATE" or receipt.receiver_stock_ml!=0 or receipt.requested_lps!=receipt.free_lps or absf(receipt.sent_lps-receipt.requested_lps)>0.010001 or receipt.sent_total_ml!=s.ledger.transit_ml() or not receipt.conserved:
+        return {}
+    s.close()
+    return receipt
+
 func _run() -> void:
     var terrain:=Node3D.new()
     root.add_child(terrain)
+    if not _replay_case(terrain):
+        push_error("HYD AUTO ADAPTER FAIL replay corridor")
+        quit(1)
+        return
+    var low:=_flow_case(terrain,61600)
+    var high:=_flow_case(terrain,63200)
+    if low.is_empty() or high.is_empty() or high.head_m<=low.head_m or high.free_lps<=low.free_lps or high.sent_lps<=low.sent_lps:
+        push_error("HYD AUTO ADAPTER FAIL variable head flow telemetry")
+        quit(1)
+        return
+    print("HYD AUTO LINK FLOW FOCAL PASS low_m=",low.head_m," high_m=",high.head_m," low_lps=",low.sent_lps," high_lps=",high.sent_lps," same_cut=true exact_integer_dose=true conserved=true")
     if not _downstream_case():
         push_error("HYD AUTO ADAPTER FAIL downstream seed")
         quit(1)
@@ -262,16 +323,21 @@ func _run() -> void:
     s.nodes[1].render_head=NAN
     s.source_on=true
     var arrival_tick:=s.ledger.tick
+    var reserved_block_seen:=false
     for i in 250:
         if not s.step() or not s.draw():
             push_error("HYD AUTO ADAPTER FAIL continuing balance/draw")
             quit(1)
             return
-    if s.ledger.tick<=arrival_tick or s.nodes[1].render_state!="WET" or not s.nodes[1].surface.visible or s.ledger.stocks[1]<=1 or s.ledger.delivered_ml<=1 or not s.ledger.conserved() or s.prelaunches!=2 or s.returned_receivers!=1:
+        if s.ledger.tick%SESSION.FLOW_SAMPLE_TICKS==0 and s.last_flow_samples.size()==1:
+            var sample: Dictionary=s.last_flow_samples[0]
+            if sample.requested_lps>0.0 and sample.receiver_room_ml==0 and sample.sent_lps==0.0:
+                reserved_block_seen=true
+    if not reserved_block_seen or s.ledger.tick<=arrival_tick or s.nodes[1].render_state!="WET" or not s.nodes[1].surface.visible or s.ledger.stocks[1]<=1 or s.ledger.delivered_ml<=1 or not s.ledger.conserved() or s.prelaunches!=2 or s.returned_receivers!=1:
         push_error("HYD AUTO ADAPTER FAIL delivery")
         quit(1)
         return
-    print("HYD AUTO MICROSCOPIC DELIVERY FOCAL PASS first_ml=1 base_and_expanded=true continue_ticks=",s.ledger.tick-arrival_tick," receiver_ml=",s.ledger.stocks[1]," visible=true conserved=true")
+    print("HYD AUTO MICROSCOPIC DELIVERY FOCAL PASS first_ml=1 base_and_expanded=true continue_ticks=",s.ledger.tick-arrival_tick," receiver_ml=",s.ledger.stocks[1]," visible=true conserved=true reserved_capacity_telemetry=true")
     print("HYD AUTO ADAPTER FOCAL PASS before_spill=true duplicate_guard=true overlap_guard=true receiver_ml=",s.ledger.stocks[1]," transit_ml=",s.ledger.transit_ml()," conserved=true")
     s.nodes[1].model.section_status="INVALID"
     s.nodes[1].render_head=NAN

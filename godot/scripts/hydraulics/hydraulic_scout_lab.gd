@@ -23,6 +23,7 @@ const HEAD_SWEEP := preload("res://scripts/hydraulics/hydraulic_head_sweep.gd")
 const RATING := preload("res://scripts/hydraulics/hydraulic_mouth_rating.gd")
 const VARIABLE := preload("res://scripts/hydraulics/hydraulic_variable_discharge.gd")
 const AUTO_SESSION := preload("res://scripts/hydraulics/hydraulic_auto_session.gd")
+const AUTO_REPLAY := preload("res://scripts/hydraulics/hydraulic_auto_replay.gd")
 const STORAGE_CONTROL := preload("res://scripts/hydraulics/hydraulic_storage_control.gd")
 const LOCAL_MOUTH := preload("res://scripts/hydraulics/hydraulic_local_mouth.gd")
 const ADAPTIVE_MOUTH := preload("res://scripts/hydraulics/hydraulic_adaptive_mouth.gd")
@@ -40,6 +41,7 @@ var _surface_path := PackedVector3Array()
 var _hud: Label
 var _crosshair: Control
 var _player_locked := false
+var _replay_corridor:=false
 var _saved: Dictionary={}
 var _stable_generation := 0
 var _stable_since := 0
@@ -373,7 +375,11 @@ func _start() -> void:
     if _network:
         print("HYD_LAB NETWORK_MODE PROVISIONAL")
     print("HYD_LAB READY")
-    _show("Explore, mire na direcao desejada e lance com F9.")
+    if AUTO_REPLAY.enabled(_auto_mode,_fixture,_scenario,OS.get_environment("V3_WORLD_SEED"),OS.get_environment("HYD_LAB_VARIABLE_REPLAY_LAST")):
+        # Auto-start once, with ordinary controls for source and free camera.
+        _start_inspection()
+    else:
+        _show("Explore, mire na direcao desejada e lance com F9.")
 
 func _build_hud() -> void:
     var layer:=CanvasLayer.new()
@@ -497,6 +503,11 @@ func _unlock_player() -> void:
     if not _player_locked:
         return
     var p: Node=runtime.player
+    if _saved.has("replay_viewer_transform"):
+        var viewer:=p.get_node_or_null("VoxelViewer") as Node3D
+        if is_instance_valid(viewer):
+            viewer.transform=_saved.replay_viewer_transform
+        _replay_corridor=false
     p.set_process(bool(_saved.player_process))
     p.set_physics_process(bool(_saved.player_physics))
     p.set_process_unhandled_input(bool(_saved.player_input))
@@ -796,11 +807,12 @@ func _clear_visuals() -> void:
 func _start_inspection(relaunch: bool=false) -> void:
     if not relaunch:
         _launch_transform=original_camera.global_transform
+        _replay_corridor=AUTO_REPLAY.enabled(_auto_mode,_fixture,_scenario,OS.get_environment("V3_WORLD_SEED"),OS.get_environment("HYD_LAB_VARIABLE_REPLAY_LAST"))
         if _variable_mode and not _fixture and _scenario==0 and OS.get_environment("HYD_LAB_VARIABLE_REPLAY_LAST")=="1" and OS.get_environment("V3_WORLD_SEED")=="20261119":
             # Replay the reported natural-world launch, not a synthetic lake.
             if _auto_mode:
-                _launch_transform=Transform3D(Basis.looking_at(Vector3(0.381637,-5.975285,-0.387713).normalized(),Vector3.FORWARD),Vector3(34.92336,22.0,-51.77179))
-                print("HYD_LAB AUTO_REPLAY last_reported_launch=true source=hydraulic_network_auto_20261228_123928_842")
+                _launch_transform=AUTO_REPLAY.launch_transform()
+                print("HYD_LAB AUTO_REPLAY last_reported_launch=true source=",AUTO_REPLAY.SOURCE," automatic=true origin=",AUTO_REPLAY.ORIGIN," velocity=",AUTO_REPLAY.VELOCITY)
             else:
                 _launch_transform=Transform3D(Basis.looking_at(Vector3(-0.307897,-5.975285,0.448517).normalized(),Vector3.FORWARD),Vector3(-23.99223,22.0,-30.35883))
                 print("HYD_LAB VARIABLE_REPLAY last_reported_launch=true")
@@ -821,6 +833,22 @@ func _start_inspection(relaunch: bool=false) -> void:
         _fixture_camera=false
         _fixture_ids.clear()
     _lock_player()
+    if _replay_corridor and not relaunch:
+        var viewer:=runtime.player.get_node_or_null("VoxelViewer") as Node3D
+        if not is_instance_valid(viewer):
+            _unlock_player()
+            _replay_corridor=false
+            _show("Replay indisponivel: VoxelViewer nao encontrado.")
+            print("HYD_LAB AUTO_REPLAY_STREAM INCONCLUSIVE reason=MISSING_VIEWER")
+            return
+        _saved["replay_viewer_transform"]=viewer.transform
+        var previous:=viewer.global_position
+        if not AUTO_REPLAY.anchor(runtime.terrain,viewer):
+            _unlock_player()
+            _show("Replay indisponivel: ancora de streaming recusada.")
+            print("HYD_LAB AUTO_REPLAY_STREAM INCONCLUSIVE reason=ANCHOR")
+            return
+        print("HYD_LAB AUTO_REPLAY_STREAM PASS previous=",previous," viewer=",viewer.global_position," anchor_local=",AUTO_REPLAY.VIEWER_ANCHOR," lod_distance=",runtime.terrain.get("lod_distance")," fixed_before_epoch=true")
     if not relaunch:
         inspection=Camera3D.new()
         root.add_child(inspection)
@@ -903,7 +931,7 @@ func _start_inspection(relaunch: bool=false) -> void:
     _launch_revision=-1
     _launch_generation=0
     _mode="ESTABILIZAR"
-    _show("Aguardando dados atuais; camera ja livre. Lancamento fixado no instante F9.")
+    _show("Replay automatico: carregando corredor A-B-C; camera livre." if _replay_corridor else "Aguardando dados atuais; camera ja livre. Lancamento fixado no instante F9.")
 
 func _free_camera(delta: float) -> void:
     if not is_instance_valid(inspection) or Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED:
@@ -1219,8 +1247,17 @@ func _on_frame() -> void:
                 _stable_generation=generation
                 _stable_since=now
                 return
-            if now-_stable_since<250:
+            if now-_stable_since<(AUTO_REPLAY.STABLE_MS if _replay_corridor else 250):
                 return
+            if _replay_corridor:
+                var viewer:=runtime.player.get_node_or_null("VoxelViewer") as Node3D
+                if not is_instance_valid(viewer) or not viewer.global_position.is_equal_approx(runtime.terrain.to_global(AUTO_REPLAY.VIEWER_ANCHOR)):
+                    _inconclusive("Replay: ancora de streaming mudou")
+                    return
+                if int(runtime.geometry_query.sample(_launch_transform.origin).get("state",0))!=2:
+                    # Remain in the bounded stabilization phase, do not submit
+                    # an observation until the real starting data is available.
+                    return
             _launch_revision=runtime.geometry_query.revision
             _launch_generation=generation
             if not runtime.hybrid_submit_seed_observation(_launch_transform.origin,-_launch_transform.basis.z,material):
@@ -5223,7 +5260,8 @@ func _auto_frame(now: int) -> void:
                 break
     if _auto._cascade_reported:
         pending_text+=" | Cascata A-B-C observada (>=1 L por link)"
-    _show("%d bacias | %d grupos | %d links | %d eventos merge/split\nOrigem %.3f m | estoque total %.1f L | transito %.1f L\nFonte %s %.0f L/s | %dx | entregue %.1f L\n%s"%[l.profiles.size(),l.groups(),l.links.size(),l.history.size(),l.level(0),stock/1000.0,l.transit_ml()/1000.0,"ligada" if _auto.source_on else "desligada",_auto.source_lps,_auto.speed,l.delivered_ml/1000.0,pending_text])
+    var first_flow: String=" | A->B %.1f L/s"%float(l.links[0].q_lps) if not l.links.is_empty() else ""
+    _show("%d bacias | %d grupos | %d links | %d eventos merge/split\nOrigem %.3f m | estoque total %.1f L | transito %.1f L\nFonte %s %.0f L/s | %dx | entregue %.1f L%s\n%s"%[l.profiles.size(),l.groups(),l.links.size(),l.history.size(),l.level(0),stock/1000.0,l.transit_ml()/1000.0,"ligada" if _auto.source_on else "desligada",_auto.source_lps,_auto.speed,l.delivered_ml/1000.0,first_flow,pending_text])
 
 func _auto_archive() -> void:
     if not is_instance_valid(_auto) or _auto_saved:
