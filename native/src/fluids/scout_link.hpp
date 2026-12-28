@@ -587,6 +587,7 @@ public:
     const std::map<Id, Link>& links() const { return links_; }
     const std::map<Id, Mouth>& mouths() const { return mouths_; }
     // Mouths whose scout landed inside their own source basin (the exit leads back into the same body).
+    void set_self_policy(std::function<bool(const Id&)> f) { self_policy_ = std::move(f); }
     std::vector<Id> take_self_spills() { std::vector<Id> v; v.swap(self_spills_); return v; }
     std::size_t pending_scouts() const { return pending_.size(); }
     std::size_t sdf_queries() const { return queries_; }
@@ -677,7 +678,9 @@ private:
             case ScoutState::ClosedMouth: make_link(mouth, r, "", false, LinkState::Closed); break;
             case ScoutState::Unresolved: make_link(mouth, r, "", false, LinkState::Unresolved); break;
             case ScoutState::Pit: {
-                if (const auto own = receiver_at(r.end + Vec3{0, 0.01, 0}, ""); own && !own->sink && own->id == p.source) {
+                const auto own = receiver_at(r.end + Vec3{0, 0.01, 0}, "");
+                const bool self = own && !own->sink && own->id == p.source;
+                if (self && (!self_policy_ || self_policy_(mouth))) {
                     self_spills_.push_back(mouth);  // same body: no twin basin, the owner decides how to extend it
                     make_link(mouth, r, "", false, LinkState::Closed);
                 } else if (const auto h = receiver_at(r.end + Vec3{0, 0.01, 0}, p.source)) {
@@ -789,6 +792,7 @@ private:
     std::map<Id, Link> links_;
     std::map<Id, Id> mouth_link_;
     std::vector<Id> self_spills_;
+    std::function<bool(const Id&)> self_policy_;  // true: close the mouth (owner extends the body); false: treat as a normal exit
     std::map<Id, Pending> pending_;
     Litres injected_ = 0;
     std::size_t queries_ = 0, scout_steps_ = 0, link_seq_ = 0;

@@ -1068,6 +1068,16 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
             BasinFactory factory;
             if (tw.pits_enabled) factory = [&tw](Vec3 pit) { return make_scout_basin(tw, pit); };
             tw.graph = std::make_unique<Graph>(tw.terrain->view(), gp, factory);
+            tw.graph->set_self_policy([&tw](const std::string& mid) {
+                const auto m = tw.graph->mouths().find(mid);
+                if (m == tw.graph->mouths().end() || tw.blocked_rims.size() >= 16) return false;
+                if (near_edit(tw, m->second.position)) return false;  // an edit hole is a real exit
+                for (const Vec3& b : tw.blocked_rims)
+                    if (std::abs(b.x - m->second.position.x) < 1.0 && std::abs(b.z - m->second.position.z) < 1.0 &&
+                        std::abs(b.y - m->second.position.y) < 1.5)
+                        return false;  // already walled once and still self-landing: let it fall to a normal exit
+                return true;
+            });
             const BridgeReport br = load_rpl(*tw.graph, basins, openings, true);
             {
                 std::vector<std::pair<std::string, std::function<bool(Vec3)>>> made;
