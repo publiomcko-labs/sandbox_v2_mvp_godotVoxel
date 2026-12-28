@@ -34,6 +34,17 @@ class Model extends RefCounted:
             section.status="OBSERVED_WATER_SECTION"
         return section
 
+class PrefetchControl extends RefCounted:
+    var stock_ml:=0
+    var status:="READY"
+    var ready_count:=0
+    var calls:=0
+    var _requested:=72
+    func expand() -> bool:
+        calls+=1
+        status="PORTS"
+        return true
+
 func _initialize() -> void:
     call_deferred("_run")
 
@@ -234,11 +245,67 @@ func _flow_case(terrain: Node3D,target_ml: int) -> Dictionary:
     s.close()
     return receipt
 
+func _prefetch_case(terrain: Node3D) -> bool:
+    var s:=SESSION.new(Geo.new(),terrain,0,1)
+    var empty: Array[Dictionary]=[]
+    if s.admit(Model.new(0),empty,Vector3.ZERO)!=0 or s.admit(Model.new(1),empty,Vector3(10,0,0))!=1:
+        return false
+    if s.ledger.add_link(0,1,0,0.5,1000)!=0:
+        return false
+    s.speed=10
+    s._forecast_net_lps=PackedFloat64Array([0.0,0.06])
+    # Forecast alone is not sufficient when there is ample capacity.
+    if not s._growth_need(1).is_empty():
+        return false
+    # Actual integer-mL packet reservation, receiver still visually dry.
+    if not s.ledger.step(0,0.0,PackedFloat64Array([300.0])) or s.ledger.stocks[1]!=0 or s.ledger.transit_ml()!=30000:
+        return false
+    var need:=s._growth_need(1)
+    if need.is_empty() or need.reason!="COMMITTED_LOOKAHEAD" or need.room_ml!=34000 or need.reserved_ml!=30000 or need.head_m!=0.0:
+        return false
+    s.speed=1
+    if not s._growth_need(1).is_empty():
+        return false
+    s.speed=10
+    s.geo.revision=1
+    if not s._growth_need(1).is_empty():
+        return false
+    s.geo.revision=0
+    s._update_growth_forecast(PackedFloat64Array([300.0]))
+    if not is_equal_approx(s._forecast_net_lps[1],300.0) or not is_equal_approx(s._forecast_net_lps[0],-300.0):
+        return false
+    # No prefetch in the settled case, even with reserved packets.
+    s._forecast_net_lps.fill(0.0)
+    if not s._growth_need(1).is_empty():
+        return false
+    s._forecast_net_lps[1]=0.06
+    var before: int=s.ledger.input_ml
+    var cap: int=s.ledger.profiles[1].capacity_ml
+    var control:=PrefetchControl.new()
+    s.nodes[0].extension_failed=true
+    s.nodes[1].base=false
+    s.nodes[1].control=control
+    s.work()
+    if control.calls!=1 or control.status!="PORTS" or s.ledger.input_ml!=before or s.ledger.profiles[1].capacity_ml!=cap or s.ledger.transit_ml()!=30000 or not s.ledger.conserved():
+        return false
+    # Even at the artificial cap, forecast never grants extra room.
+    # The ledger must refuse further unreserved packets until geometric
+    # publication; the forecast is not a bypass of the original guard.
+    if not s.ledger.step(0,1000.0,PackedFloat64Array([1000.0])) or not s.ledger.step(0,1000.0,PackedFloat64Array([1000.0])) or s.ledger.room(1)!=0 or s.ledger.transit_ml()!=cap or not s.ledger.conserved():
+        return false
+    print("HYD AUTO CAPACITY PREFETCH FOCAL PASS early_dry_receiver=true reserved_ml=",need.reserved_ml," room_ml=",need.room_ml," speed_scaled=true stale_guard=true zero_net_guard=true observed_capacity_guard=true conserved=true")
+    s.close()
+    return true
+
 func _run() -> void:
     var terrain:=Node3D.new()
     root.add_child(terrain)
     if not _replay_case(terrain):
         push_error("HYD AUTO ADAPTER FAIL replay corridor")
+        quit(1)
+        return
+    if not _prefetch_case(terrain):
+        push_error("HYD AUTO ADAPTER FAIL capacity prefetch")
         quit(1)
         return
     if not _replay_source_case(terrain):

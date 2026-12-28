@@ -34,6 +34,11 @@ var _cascade_reported:=false
 var _route_lengths: Array[PackedFloat64Array]=[]
 var last_flow_samples: Array[Dictionary]=[]
 const FLOW_SAMPLE_TICKS:=100
+# Geometry is asynchronous in wall time. At 10x, 60 real seconds
+# correspond to 600 simulated seconds of potential incoming water.
+# This is a bounded observation lookahead, not a hydraulic time step.
+const GEOMETRY_LOOKAHEAD_REAL_S:=60.0
+var _forecast_net_lps:=PackedFloat64Array()
 
 
 func _init(g: RefCounted,t: Node3D,r: int,gen: int) -> void:
@@ -355,6 +360,49 @@ func _publish(id: int) -> bool:
     _reconcile_early(id)
     return true
 
+# Use committed volume (stock + packets already reserved) and net
+# prospective inflow, not only the visible water height. Demand is the
+# pre-allocation rate: once reservation fills, admitted inflow alone
+# would misleadingly report zero. Outgoing actual dose frees capacity.
+func _update_growth_forecast(rates: PackedFloat64Array) -> void:
+    _forecast_net_lps.resize(nodes.size())
+    _forecast_net_lps.fill(0.0)
+    for i in rates.size():
+        var e:=ledger.links[i]
+        if e.internal or e.get("reciprocal_pending",false):
+            continue
+        var demand:=rates[i]
+        var actual: float=e.q_lps
+        if demand>0.0:
+            _forecast_net_lps[e.b]+=demand
+        elif demand<0.0:
+            _forecast_net_lps[e.a]-=demand
+        if actual>0.0:
+            _forecast_net_lps[e.a]-=actual
+        elif actual<0.0:
+            _forecast_net_lps[e.b]+=actual
+
+func _growth_need(i: int) -> Dictionary:
+    if not current() or ledger.members(i).size()!=1:
+        return {}
+    var cap:=float(ledger.profiles[i].ceiling_ticks)/16.0
+    var head:=ledger.level(i)
+    var net:=_forecast_net_lps[i] if i<_forecast_net_lps.size() else 0.0
+    if i==0 and source_on:
+        net+=source_lps
+    var horizon:=GEOMETRY_LOOKAHEAD_REAL_S*float(speed)
+    var near: bool=ledger.stocks[i]>0 and head>=cap-0.015
+    # Preserve the old physical-level fallback; forecast does not allow
+    # unobserved capacity or manufacture mass. No expansion from a dry,
+    # un-fed receiver or from a settled zero-net-flow condition.
+    if not near and net<=0.0:
+        return {}
+    var room_ml:=ledger.room(i)
+    if not near and float(room_ml)>net*1000.0*horizon:
+        return {}
+    var reserved_ml:=int(ledger.profiles[i].capacity_ml)-ledger.stocks[i]-room_ml
+    return {"reason":"NEAR_CAP" if near else "COMMITTED_LOOKAHEAD","head_m":head,"cap_m":cap,"stock_ml":ledger.stocks[i],"reserved_ml":reserved_ml,"room_ml":room_ml,"net_lps":net,"horizon_sim_s":horizon}
+
 func work() -> void:
     if not current() or nodes.is_empty():
         return
@@ -390,10 +438,13 @@ func work() -> void:
                 n.fault=c.reason
                 print("HYD_LAB AUTO_CONTROL_PENDING basin=",i+1," reason=",n.fault," stock_ml=",ledger.stocks[i])
             continue
-        if c.status=="READY" and ledger.members(i).size()==1 and ledger.level(i)>=float(ledger.profiles[i].ceiling_ticks)/16.0-0.015 and ledger.stocks[i]>0:
-            c.expand()
-            _cursor=(i+1)%nodes.size()
-            return
+        if c.status=="READY":
+            var need:=_growth_need(i)
+            if not need.is_empty():
+                if c.expand():
+                    print("HYD_LAB AUTO_CONTROL_PREFETCH basin=",i+1," tick=",ledger.tick," reason=",need.reason," head_m=",need.head_m," cap_m=",need.cap_m," stock_ml=",need.stock_ml," reserved_ml=",need.reserved_ml," room_ml=",need.room_ml," net_lps=",need.net_lps," horizon_sim_s=",need.horizon_sim_s," requested_ticks=",c._requested)
+                _cursor=(i+1)%nodes.size()
+                return
 
 func _plans_for(key: Vector2i,section: Dictionary,path: PackedVector3Array) -> Array[Dictionary]:
     return OVERFLOW.plans_after_crest(section,path,nodes[key.x].model,revision,generation)
@@ -662,6 +713,7 @@ func step() -> bool:
     if not ledger.step(0,source_lps if source_on else 0.0,rates):
         fault="LEDGER"
         return false
+    _update_growth_forecast(rates)
     if sample_now:
         last_flow_samples.clear()
         for i in samples.size():
