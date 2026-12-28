@@ -387,7 +387,9 @@ inline std::optional<Certified> make_scout_basin(Twin& tw, Vec3 pit, const std::
             if (lit != tw.scout_landings.end())
                 for (const Vec3& q : lit->second)
                     self = self || (std::abs(q.x - pit.x) < 1.5 && std::abs(q.z - pit.z) < 1.5 && std::abs(q.y - pit.y) < 1.5);
-            if (self && tw.blocked_rims.size() < 16) {
+            const auto pst = tw.pits.find(id);
+            const bool breach = pst != tw.pits.end() && pst->second.reason.rfind("breach", 0) == 0;  // an edit hole is a real exit
+            if (self && !breach && tw.blocked_rims.size() < 16) {
                 for (const auto& [mid, m] : tw.graph->mouths()) {
                     if (m.basin != id) continue;
                     bool dup = false;
