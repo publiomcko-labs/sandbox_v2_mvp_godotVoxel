@@ -158,6 +158,13 @@ inline bool box_hit(Vec3 alo, Vec3 ahi, Vec3 blo, Vec3 bhi, double m) {
            alo.z - m <= bhi.z && ahi.z + m >= blo.z;
 }
 
+// A rim next to a player edit is a real exit (the hole the edit dug), never a false rim to wall off.
+inline bool near_edit(const Twin& tw, Vec3 p, double m = 3.0) {
+    for (const auto& e : tw.edits)
+        if (box_hit(e.lo, e.hi, p, p, m)) return true;
+    return false;
+}
+
 inline void ext_bounds(const PitExtension& e, Vec3& lo, Vec3& hi) {
     lo = {1e30, e.floor_y, 1e30};
     hi = {-1e30, e.knots.empty() ? e.floor_y : e.knots.back().level_y, -1e30};
@@ -395,7 +402,7 @@ inline std::optional<Certified> make_scout_basin(Twin& tw, Vec3 pit, const std::
                     bool dup = false;
                     for (const Vec3& b : tw.blocked_rims)
                         dup = dup || (std::abs(b.x - m.position.x) < 1.0 && std::abs(b.z - m.position.z) < 1.0 && std::abs(b.y - m.position.y) < 1.5);
-                    if (dup) continue;
+                    if (dup || near_edit(tw, m.position)) continue;
                     tw.blocked_rims.push_back(m.position);
                     tw.bodies.clear();
                     tw.force_rebuild = true;
@@ -896,7 +903,7 @@ inline void detect_merges(Twin& tw) {
                 bool dup = false;
                 for (const Vec3& b : tw.blocked_rims)
                     dup = dup || (std::abs(b.x - m->second.position.x) < 1.0 && std::abs(b.z - m->second.position.z) < 1.0 && std::abs(b.y - m->second.position.y) < 1.5);
-                if (dup) continue;
+                if (dup || near_edit(tw, m->second.position)) continue;
                 tw.blocked_rims.push_back(m->second.position);
                 tw.last_block_s = tw.last_sim_s;
                 tw.bodies.clear();
