@@ -30,8 +30,17 @@ var _unknown:=0
 var _ridges:=0
 var _rays:=0
 var _limit:=0.0
+# Only used after a native cut rejects the preferred route. Alternatives
+# are independently sampled on the same locked section and epoch.
+var _collect_all:=false
+var _ray_first: Dictionary={}
+var _ray_last: Dictionary={}
+var _side_routes: Array[Dictionary]=[]
+var _alternatives_up: Array[Dictionary]=[]
+var _alternatives: Array[Dictionary]=[]
 
-func begin(job: RefCounted,section: Dictionary,mouth: Dictionary) -> bool:
+func begin(job: RefCounted,section: Dictionary,mouth: Dictionary,collect_all: bool=false) -> bool:
+    _collect_all=collect_all
     _job=job
     _s=section
     _mouth=mouth
@@ -82,6 +91,7 @@ func _begin_side() -> void:
     _directions.clear()
     _direction_index=0
     _best_side={}
+    _side_routes.clear()
     var start: Dictionary=_starts[_start_index]
     var f: Vector2=_s.forward
     var forward:=f*float(_side)
@@ -103,6 +113,8 @@ func _begin_side() -> void:
 
 func _begin_ray() -> void:
     _sample_index=1
+    _ray_first={}
+    _ray_last={}
     var start: Dictionary=_starts[_start_index]
     _peak=start.bed
     var point: Vector2=start.point
@@ -118,6 +130,8 @@ func _finish() -> void:
     result["ridges"]=_ridges
     result["rays"]=_rays
     result["starts"]=_starts.size()
+    if _collect_all:
+        result["alternatives"]=_alternatives
 
 func _next_start() -> void:
     _start_index+=1
@@ -128,14 +142,31 @@ func _next_start() -> void:
     _sides={}
     _begin_side()
 
+func _joined(upstream: Dictionary,downstream: Dictionary) -> Dictionary:
+    var up: PackedVector3Array=upstream.path.duplicate()
+    up.reverse()
+    var outlet_index:=up.size()-1
+    var down: PackedVector3Array=downstream.path
+    up.append_array(down.slice(1))
+    return {"control_m":maxf(float(upstream.peak),float(downstream.peak)),"path":up,"outlet_index":outlet_index,"offset_m":_starts[_start_index].offset}
+
 func _finish_ray(success: bool) -> void:
     _rays+=1
-    if success:
-        var candidate: Dictionary={"peak":_peak,"path":_path.duplicate()}
-        if _best_side.is_empty() or _peak<float(_best_side.peak)-0.0000001:
-            _best_side=candidate
-    # If the path never rose above the start, its barrier cannot improve.
-    if not _best_side.is_empty() and float(_best_side.peak)<=float(_starts[_start_index].bed)+0.0000001:
+    var candidate: Dictionary={}
+    if _collect_all:
+        # Never extend across a ridge or unknown column. Retain the first
+        # valid descent AND the longest actually observed descending end.
+        candidate=_ray_first
+        if not candidate.is_empty():
+            _side_routes.append(candidate)
+            if _ray_last!=candidate:
+                _side_routes.append(_ray_last)
+    elif success:
+        candidate={"peak":_peak,"path":_path.duplicate()}
+    if not candidate.is_empty() and (_best_side.is_empty() or float(candidate.peak)<float(_best_side.peak)-0.0000001):
+        _best_side=candidate
+    # Preserve the fast original nomination policy except on recovery.
+    if not _collect_all and not _best_side.is_empty() and float(_best_side.peak)<=float(_starts[_start_index].bed)+0.0000001:
         _direction_index=_directions.size()
     else:
         _direction_index+=1
@@ -147,18 +178,23 @@ func _finish_ray(success: bool) -> void:
         return
     _sides[_side]=_best_side.duplicate(true)
     if _side<0:
+        if _collect_all:
+            _alternatives_up.assign(_side_routes)
         _side=1
         _begin_side()
         return
-    var up: PackedVector3Array=_sides[-1].path.duplicate()
-    up.reverse()
-    var outlet_index:=up.size()-1
-    var down: PackedVector3Array=_sides[1].path
-    up.append_array(down.slice(1))
-    var control:=maxf(float(_sides[-1].peak),float(_sides[1].peak))
-    if _best.is_empty() or control<float(_best.control_m)-0.0000001:
-        _best={"control_m":control,"path":up,"outlet_index":outlet_index,"offset_m":_starts[_start_index].offset}
-    if control<=float(_s.sill_m)+0.0000001:
+    var joined:=_joined(_sides[-1],_sides[1])
+    if _best.is_empty() or float(joined.control_m)<float(_best.control_m)-0.0000001:
+        _best=joined
+    if _collect_all:
+        # A cut crossing is on one side of the locked mouth; pair each
+        # observed side with the lowest-barrier opposite side. No Cartesian
+        # explosion and no interpolation between different start samples.
+        for up in _alternatives_up:
+            _alternatives.append(_joined(up,_sides[1]))
+        for down in _side_routes:
+            _alternatives.append(_joined(_sides[-1],down))
+    if not _collect_all and float(joined.control_m)<=float(_s.sill_m)+0.0000001:
         _finish()
     else:
         _next_start()
@@ -198,8 +234,14 @@ func work(budget: int=24,time_us: int=2000) -> bool:
         # demanding a drop at exactly 1 m upstream and 2 m downstream.
         var minimum_length:=1.0 if _side<0 else 2.0
         if distance>=minimum_length and bed<=float(start.bed)-MIN_DROP:
-            _finish_ray(true)
-        elif distance>=MAX_LENGTH:
+            if not _collect_all:
+                _finish_ray(true)
+                continue
+            var receipt: Dictionary={"peak":_peak,"path":_path.duplicate()}
+            if _ray_first.is_empty():
+                _ray_first=receipt
+            _ray_last=receipt
+        if distance>=MAX_LENGTH:
             _finish_ray(false)
         else:
             _sample_index+=1

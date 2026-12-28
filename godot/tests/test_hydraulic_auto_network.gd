@@ -34,6 +34,27 @@ func _initialize() -> void:
             return
     if not check(n.links[2].delivered_ml>0 and n.links[3].delivered_ml>0 and n.transit_ml()>0 and n.stocks[3]>0 and n.groups()==4,"convergence not merge"):
         return
+    if not check(not n.cascade_chain().is_empty() and n.cascade_chain().basins.size()==3,"three distinct delivered leaves"):
+        return
+    var back:=NETWORK.new()
+    back.add_basin(p,32000)
+    back.add_basin(p)
+    back.add_basin(p)
+    back.add_link(0,1,0,1.0,1)
+    back.add_link(1,0,0,0.1,1)
+    back.add_link(1,2,1,0.1,1)
+    # A real return flow alone does not certify A -> B -> C.
+    for i in 50:
+        if not check(back.step(0,0.0,PackedFloat64Array([1.0,1.0,0.0])),"return"):
+            return
+    if not check(back.links[0].delivered_ml>=1000 and back.links[1].delivered_ml>=1000 and back.cascade_chain().is_empty(),"reject two-basin return"):
+        return
+    for i in 60:
+        if not check(back.step(0,0.0,PackedFloat64Array([1.0,0.0,1.0])),"third receiver"):
+            return
+    if not check(back.cascade_chain().basins==[1,2,3] and back.conserved(),"distinct forward cascade"):
+        return
+    print("HYD AUTO CASCADE CHAIN FOCAL PASS three_distinct=true return_rejected=true delivered_ml=",back.cascade_chain().delivered_ml," conserved=true")
     print("HYD AUTO DIAMOND FOCAL PASS input_ml=",n.input_ml," transit_ml=",n.transit_ml()," delivered_ml=",n.delivered_ml," conserved=",n.conserved())
     var m:=NETWORK.new()
     m.add_basin(p,0)

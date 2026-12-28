@@ -5,6 +5,7 @@ const CURVE=preload("res://scripts/hydraulics/hydraulic_backwater_control.gd")
 const DT:=0.1
 const HEAD_EPS:=0.002
 const LIMIT:=9000000000000000
+const CASCADE_MIN_DELIVERED_ML:=1000
 var profiles: Array[Dictionary]=[]
 var stocks:=PackedInt64Array()
 var links: Array[Dictionary]=[]
@@ -41,6 +42,23 @@ func add_link(a: int,b: int,port: int,sill: float,delay: int,reciprocal: bool=fa
             return -1
     links.append({"a":a,"b":b,"port":port,"sill":sill,"delay":delay,"reciprocal":reciprocal,"internal":false,"q_lps":0.0,"sent_ml":0,"delivered_ml":0,"remainder":0.0,"receipt":receipt.duplicate(true)})
     return links.size()-1
+
+# Qualification, not a simulation rule: require two actual forward
+# deliveries A -> B -> C across three distinct leaf IDs. A return to A,
+# empty preview, packets in flight or reciprocal aggregate counters alone
+# cannot certify the real cascade. One litre per edge avoids a 1 mL pass.
+func cascade_chain(source: int=0,minimum_ml: int=CASCADE_MIN_DELIVERED_ML) -> Dictionary:
+    var reached: Dictionary={}
+    for i in links.size():
+        var e:=links[i]
+        if e.a==source and not e.reciprocal and e.delivered_ml>=minimum_ml:
+            reached[e.b]=i
+    for i in links.size():
+        var e:=links[i]
+        if not e.reciprocal and reached.has(e.a) and e.b!=source and e.b!=e.a and e.delivered_ml>=minimum_ml:
+            var first: int=reached[e.a]
+            return {"basins":[source+1,int(e.a)+1,int(e.b)+1],"edges":[first+1,i+1],"delivered_ml":[links[first].delivered_ml,e.delivered_ml]}
+    return {}
 
 func transit_ml() -> int:
     var total:=0

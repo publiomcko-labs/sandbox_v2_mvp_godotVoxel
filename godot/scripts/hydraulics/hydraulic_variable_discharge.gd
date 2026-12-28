@@ -23,6 +23,12 @@ var _groups: Array=[]
 var _group_choice: Array[int]=[]
 var _active: Array[int]=[]
 var _attempts:=0
+var _cut_recovery_reason:=""
+var _recovery_scanning:=false
+var _recovery_scan:=0
+var _route_options: Array=[]
+var _recovery_plans: Array=[]
+var _recovery_trial:=-1
 var _route_job: RefCounted
 var _route_section: Dictionary={}
 var _probe: RefCounted
@@ -153,6 +159,12 @@ func _request(wanted: int) -> bool:
     _group_choice.clear()
     _active.clear()
     _attempts=0
+    _cut_recovery_reason=""
+    _recovery_scanning=false
+    _recovery_scan=0
+    _route_options.clear()
+    _recovery_plans.clear()
+    _recovery_trial=-1
     _route_job=null
     _route_section={}
     _scan=0
@@ -233,8 +245,11 @@ func _choose_cuts() -> void:
 
 func _retry_cuts(why: String) -> bool:
     print("HYD_LAB VARIABLE_CUT_REJECT reason=",why," active=",_active)
-    # At most eight bounded hypotheses. Only swap proven aliases, never
-    # drop a separate outlet to make a trial pass.
+    if _recovery_trial>=0:
+        return _next_recovery_trial(why)
+    if why.begins_with("PORT_NATIVE_CUT_WITNESS_") or why.begins_with("PORT_NATIVE_CUT_OCCLUDED_"):
+        _cut_recovery_reason=why
+    # Preserve the fast original representative search first.
     if _attempts<7:
         for k in _groups.size():
             _group_choice[k]+=1
@@ -244,7 +259,51 @@ func _retry_cuts(why: String) -> bool:
                 _choose_cuts()
                 return _capture()
             _group_choice[k]=0
+    # A second, bounded observation of the same locked cuts. No new
+    # geometry authority, no Scout, no change to accepted storage.
+    if not _cut_recovery_reason.is_empty() and not _recovery_scanning:
+        _probe=null
+        _recovery_scanning=true
+        _route_options.clear()
+        for i in _candidate.size():
+            var s: Dictionary=_candidate[i]
+            var opts: Array[Dictionary]=[]
+            if not _paths[i].is_empty():
+                opts.append({"path":_paths[i],"control_m":s.control_m,"outlet_index":s.route_outlet_index})
+            _route_options.append(opts)
+        _recovery_scan=0
+        print("HYD_LAB VARIABLE_CUT_RECOVERY_BEGIN reason=",_cut_recovery_reason," mouths=",_candidate.size()," revision=",revision," generation=",generation)
+        return _begin_recovery_route()
     return _fail(why)
+
+func _begin_recovery_route() -> bool:
+    if _recovery_scan>=_candidate.size():
+        _recovery_scanning=false
+        _route_job=null
+        _recovery_plans=PARTITION.recovery_hypotheses(_candidate,_route_options,_groups)
+        _recovery_trial=-1
+        print("HYD_LAB VARIABLE_CUT_RECOVERY_PLANS count=",_recovery_plans.size()," plans=",_recovery_plans)
+        return _next_recovery_trial(_cut_recovery_reason)
+    _route_job=ROUTE.new()
+    if not _route_job.begin(jobs[_recovery_scan],_candidate[_recovery_scan],_mouths[_recovery_scan],true):
+        return _fail("PORT_RECOVERY_ROUTE_START_"+str(_recovery_scan+1))
+    status="ROUTE"
+    return true
+
+func _next_recovery_trial(why: String) -> bool:
+    _recovery_trial+=1
+    if _recovery_trial>=_recovery_plans.size():
+        print("HYD_LAB VARIABLE_CUT_RECOVERY_PENDING reason=",why," trials=",_recovery_plans.size())
+        return _fail(why)
+    _groups=_recovery_plans[_recovery_trial].duplicate(true)
+    _group_choice.resize(_groups.size())
+    _group_choice.fill(0)
+    _active.clear()
+    for group: Array in _groups:
+        _active.append(int(group[0]))
+    _expansions=0
+    print("HYD_LAB VARIABLE_CUT_RECOVERY_TRIAL trial=",_recovery_trial+1," groups=",_groups," active=",_active)
+    return _capture()
 
 func canonical_index(index: int) -> int:
     return int(sections[index].get("alias_of",index)) if index>=0 and index<sections.size() else index
@@ -303,6 +362,16 @@ func work() -> bool:
         if not _route_job.work(24,2000):
             return false
         var route: Dictionary=_route_job.result
+        if _recovery_scanning:
+            var opts: Array=_route_options[_recovery_scan]
+            # The originally observed witness is always tried first so a
+            # completed eager Scout can be retained when its plan still fits.
+            for alternative: Dictionary in route.get("alternatives",[]):
+                if not opts.has(alternative):
+                    opts.append(alternative)
+            print("HYD_LAB VARIABLE_CUT_RECOVERY_ROUTE mouth=",_recovery_scan+1," status=",route.status," alternatives=",opts.size()," samples=",route.get("samples",0)," unknown=",route.get("unknown",0))
+            _recovery_scan+=1
+            return _begin_recovery_route()
         print("HYD_LAB VARIABLE_ROUTE ",route.status," mouth=",_scan+1," revision=",revision," anchor=",_route_section.anchor," sill_m=",_route_section.sill_m," control_m=",route.get("control_m",NAN)," reason=",route.get("reason","")," samples=",route.get("samples",0)," unknown=",route.get("unknown",0)," ridges=",route.get("ridges",0)," rays=",route.get("rays",0)," starts=",route.get("starts",0)," offset_m=",route.get("offset_m",0.0))
         if route.status not in ["OBSERVED","CLOSED"]:
             return _fail("PORT_LONGITUDINAL_WITNESS_"+str(_scan+1))
@@ -356,56 +425,66 @@ func work() -> bool:
     if expanded.get("status")!="OBSERVED_PROFILE" or not expanded.get("partitioned_control",false) or expanded.get("authorized",true) or not is_instance_valid(candidate_model) or areas.size()!=_active.size() or faces.size()!=_active.size():
         return _retry_cuts("SOURCE_PROFILE_OR_NATIVE_CUT_RECEIPT")
     var accepted: Array[Dictionary]=_candidate.duplicate(true)
-    var occluded: Array[int]=[]
-    for i in _active.size():
-        var index:=_active[i]
-        var s: Dictionary=accepted[index]
-        var q:=STORAGE.rate(s,float(_requested)/16.0)
-        var rating:=NATIVE_RATING.prepare(faces[i],areas[i])
-        if rating.is_empty():
-            return _retry_cuts("PORT_NATIVE_CUT_INCONSISTENT_"+str(index+1))
-        var cap:=float(_requested)/16.0
-        if areas[i]<=0.000001:
-            if float(s.sill_m)<cap:
-                occluded.append(i)
-        else:
-            var witness:=PARTITION.crossing(s,_paths[index])
-            if witness.is_empty() or not NATIVE_RATING.supports(faces[i],witness.u,witness.bed,cap):
-                return _retry_cuts("PORT_NATIVE_CUT_WITNESS_"+str(index+1))
-            s.control_m=maxf(float(s.control_m),float(rating.floor_m))
-        s.native_rating=rating
-        s.native_faces=faces[i].duplicate()
-        print("HYD_LAB VARIABLE_CUT_RECONCILED mouth=",index+1," native_area_m2=",areas[i]," survey_area_m2=",q.area_m2," control_m=",s.control_m," native_floor_m=",rating.floor_m)
-        for alias in _groups[i]:
-            if alias!=index:
-                accepted[alias].alias_of=index
-    # A completely occluded nomination contributes no native boundary.
-    # It is allowed only if its own observed runoff traverses a real
-    # retained cut at the same local control. Never hide a blocked but
-    # independent candidate, or assign positive discharge to zero area.
-    for i in occluded:
-        var index:=_active[i]
-        var owner: int=-1
-        var s: Dictionary=accepted[index]
-        for j in _active.size():
-            if j==i or areas[j]<=0.000001:
-                continue
-            var other:=_active[j]
-            var target: Dictionary=accepted[other]
-            var a: Vector3=s.anchor
-            var b: Vector3=target.anchor
-            var f: Vector2=s.forward
-            if Vector2(a.x-b.x,a.z-b.z).length()>PARTITION.MAX_ANCHOR_DISTANCE or f.dot(target.forward)<0.7071 or absf(float(s.control_m)-float(target.control_m))>PARTITION.MAX_CONTROL_DELTA:
-                continue
-            var witness:=PARTITION.crossing(target,_paths[index])
-            if not witness.is_empty() and NATIVE_RATING.supports(faces[j],witness.u,witness.bed,float(_requested)/16.0):
-                owner=other
-                break
-        if owner<0:
-            return _retry_cuts("PORT_NATIVE_CUT_OCCLUDED_"+str(index+1))
-        for alias in _groups[i]:
-            accepted[alias].alias_of=owner
-        print("HYD_LAB VARIABLE_CUT_OCCLUDED_ALIAS mouth=",index+1," owner=",owner+1," native_area_m2=",areas[i])
+    var accepted_paths: Array[PackedVector3Array]=_paths.duplicate()
+    var recovered: Dictionary={}
+    if _recovery_trial>=0:
+        recovered=PARTITION.reconcile(_candidate,_route_options,_groups,_active,areas,faces)
+        if not recovered.ok:
+            return _retry_cuts(str(recovered.reason))
+        accepted.assign(recovered.sections)
+        accepted_paths.assign(recovered.routes)
+    else:
+        var occluded: Array[int]=[]
+        for i in _active.size():
+            var index:=_active[i]
+            var s: Dictionary=accepted[index]
+            var q:=STORAGE.rate(s,float(_requested)/16.0)
+            var rating:=NATIVE_RATING.prepare(faces[i],areas[i])
+            if rating.is_empty():
+                return _retry_cuts("PORT_NATIVE_CUT_INCONSISTENT_"+str(index+1))
+            var cap:=float(_requested)/16.0
+            if areas[i]<=0.000001:
+                if float(s.sill_m)<cap:
+                    occluded.append(i)
+            else:
+                var witness:=PARTITION.crossing(s,_paths[index])
+                if witness.is_empty() or not NATIVE_RATING.supports(faces[i],witness.u,witness.bed,cap):
+                    print("HYD_LAB VARIABLE_CUT_WITNESS_DETAIL mouth=",index+1," witness=",witness," native_area_m2=",areas[i]," native_rating_floor=",rating.floor_m," cap_m=",cap)
+                    return _retry_cuts("PORT_NATIVE_CUT_WITNESS_"+str(index+1))
+                s.control_m=maxf(float(s.control_m),float(rating.floor_m))
+            s.native_rating=rating
+            s.native_faces=faces[i].duplicate()
+            print("HYD_LAB VARIABLE_CUT_RECONCILED mouth=",index+1," native_area_m2=",areas[i]," survey_area_m2=",q.area_m2," control_m=",s.control_m," native_floor_m=",rating.floor_m)
+            for alias in _groups[i]:
+                if alias!=index:
+                    accepted[alias].alias_of=index
+        # A completely occluded nomination contributes no native boundary.
+        # It is allowed only if its own observed runoff traverses a real
+        # retained cut at the same local control. Never hide a blocked but
+        # independent candidate, or assign positive discharge to zero area.
+        for i in occluded:
+            var index:=_active[i]
+            var owner: int=-1
+            var s: Dictionary=accepted[index]
+            for j in _active.size():
+                if j==i or areas[j]<=0.000001:
+                    continue
+                var other:=_active[j]
+                var target: Dictionary=accepted[other]
+                var a: Vector3=s.anchor
+                var b: Vector3=target.anchor
+                var f: Vector2=s.forward
+                if Vector2(a.x-b.x,a.z-b.z).length()>PARTITION.MAX_ANCHOR_DISTANCE or f.dot(target.forward)<0.7071 or absf(float(s.control_m)-float(target.control_m))>PARTITION.MAX_CONTROL_DELTA:
+                    continue
+                var witness:=PARTITION.crossing(target,_paths[index])
+                if not witness.is_empty() and NATIVE_RATING.supports(faces[j],witness.u,witness.bed,float(_requested)/16.0):
+                    owner=other
+                    break
+            if owner<0:
+                return _retry_cuts("PORT_NATIVE_CUT_OCCLUDED_"+str(index+1))
+            for alias in _groups[i]:
+                accepted[alias].alias_of=owner
+            print("HYD_LAB VARIABLE_CUT_OCCLUDED_ALIAS mouth=",index+1," owner=",owner+1," native_area_m2=",areas[i])
     var next:=expanded.duplicate(true)
     next.status="OBSERVED_STORAGE"
     next.origin=_lo
@@ -430,7 +509,9 @@ func work() -> bool:
     origin=_lo
     upper=_hi
     sections=accepted
-    routes=_paths.duplicate(true)
+    routes=accepted_paths
+    if not recovered.is_empty():
+        print("HYD_LAB VARIABLE_CUT_RECOVERY PASS trial=",_recovery_trial+1," owners=",recovered.owners," ports=",distinct_cuts()," prefix_or_wet_connection=true stock_ml=",stock_ml," revision=",revision," generation=",generation)
     _probe=null
     _same_epoch_extension=false
     status="READY"

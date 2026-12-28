@@ -44,8 +44,9 @@ Get-FileHash -LiteralPath $godot -Algorithm SHA256 | Out-File "$out/engine.txt"
 Get-FileHash -LiteralPath $dll -Algorithm SHA256 | Out-File "$out/dll.txt"
 'HYD AUTO PRIOR VARIABLE NATIVE AND ENGINE REUSED PASS (no build)' | Tee-Object -FilePath "$out/reuse_verdict.txt"
 foreach ($case in @(
-    @{Name='network';Script='test_hydraulic_auto_network.gd';Markers=@('HYD AUTO DIAMOND FOCAL PASS','HYD AUTO REVERSIBLE MERGE FOCAL PASS','HYD AUTO REMERGE FOCAL PASS','HYD AUTO INTERFACE FOCAL PASS')},
+    @{Name='network';Script='test_hydraulic_auto_network.gd';Markers=@('HYD AUTO DIAMOND FOCAL PASS','HYD AUTO CASCADE CHAIN FOCAL PASS','HYD AUTO REVERSIBLE MERGE FOCAL PASS','HYD AUTO REMERGE FOCAL PASS','HYD AUTO INTERFACE FOCAL PASS')},
     @{Name='adapter';Script='test_hydraulic_auto_session.gd';Markers=@('HYD AUTO ADAPTER FOCAL PASS','HYD AUTO EAGER VISUAL FOCAL PASS','HYD AUTO PACING FOCAL PASS','HYD AUTO EARLY RECEIVER FOCAL PASS','HYD AUTO DOWNSTREAM SEED FOCAL PASS','HYD AUTO LOCAL CUT VISUAL FOCAL PASS')},
+    @{Name='cut_recovery';Script='test_hydraulic_cut_recovery.gd';Markers=@('HYD AUTO CUT RECOVERY FOCAL PASS')},
     @{Name='scout_batch';Script='test_hydraulic_scout_batch.gd';Markers=@('HYD SCOUT BATCH POLICY FOCAL PASS','HYD SCOUT BATCH MOTION FOCAL PASS')}
 )) {
     $focalLog=Join-Path $out ($case.Name+'.focal.log')
@@ -100,7 +101,7 @@ try {
     if (-not $p.HasExited -and -not (Select-String -LiteralPath $log -Pattern '^HYD_LAB READY\s*$' -Quiet)) { $p.Kill(); $p.WaitForExit(); throw 'Auto network lab startup timeout' }
     if (-not $p.HasExited) {
         if ($Synthetic) { Write-Host 'HYD AUTO SINTETICO: fonte/Scout inicial automaticos; aguarde 4 bacias, 4 links e agua no receptor comum. Feche para salvar.' }
-        else { Write-Host 'HYD AUTO REAL: F9 uma vez; Scout antecipado apos o cume observado, perfil rosa e cume amarelo antes do corte final; receptor azul claro candidato. P liga fonte; transferencias so apos aceite; F8 10x, +/- 100 L/s. Scouts em lotes de passos 1/120s, orcamento adaptativo; -ResponsiveScout para priorizar camera; R repete rota pendente; C busca; X raio-X. Edicao de rede ainda bloqueada. Feche apos observar cascata.' }
+        else { Write-Host 'HYD AUTO REAL: F9 uma vez; Scout antecipado apos o cume observado, perfil rosa e cume amarelo antes do corte final; receptor azul claro candidato. P liga fonte; transferencias so apos aceite; F8 10x, +/- 100 L/s. Scouts em lotes de passos 1/120s, orcamento adaptativo; -ResponsiveScout para priorizar camera; R repete rota pendente; C busca; X raio-X. Edicao de rede ainda bloqueada. Aguarde CASCATA A-B-C no HUD (1 L entregue por cada link); feche para salvar.' }
         $p.WaitForExit()
     }
     $run=$p.ExitCode
@@ -108,7 +109,7 @@ try {
     foreach ($name in $flags.Keys) { [Environment]::SetEnvironmentVariable($name,$old[$name],'Process') }
 }
 $summary="$out/runtime_summary.log"
-Get-Content -LiteralPath $log | Where-Object { $_ -match '^(HYD_LAB (WORLD_|LAUNCH PASS|SCOUT_RESULT|SCOUT_SPEED|SCOUT_COST|SCOUT_BATCH_PROGRESS|SCOUT_WATCHDOG_TIMEOUT|SCOUT_FAILURE|IMPLICIT_OVERFLOW_LAUNCH|IMPLICIT_OVERFLOW_REJECT|IMPLICIT_OVERFLOW_DEPARTURE|REST_CANDIDATE|IMPLICIT_FINAL|AUTO_|VARIABLE_ROUTE|VARIABLE_CUT_REJECT|INCONCLUSIVE)|V3_RUNTIME_CLEAN_CLOSE_PASS)' } | Select-Object -Last 240 | Tee-Object -FilePath $summary
+Get-Content -LiteralPath $log | Where-Object { $_ -match '^(HYD_LAB (WORLD_|LAUNCH PASS|SCOUT_RESULT|SCOUT_SPEED|SCOUT_COST|SCOUT_BATCH_PROGRESS|SCOUT_WATCHDOG_TIMEOUT|SCOUT_FAILURE|IMPLICIT_OVERFLOW_LAUNCH|IMPLICIT_OVERFLOW_REJECT|IMPLICIT_OVERFLOW_DEPARTURE|REST_CANDIDATE|IMPLICIT_FINAL|AUTO_|VARIABLE_ROUTE|VARIABLE_CUT_(REJECT|RECONCILED|WITNESS_DETAIL|RECOVERY.*)|INCONCLUSIVE)|V3_RUNTIME_CLEAN_CLOSE_PASS)' } | Select-Object -Last 240 | Tee-Object -FilePath $summary
 Write-Host "SUMMARY=$summary"
 Write-Host "FULL_LOG=$log"
 Write-Host "STDERR=$err"
@@ -117,7 +118,8 @@ $ok=$run -eq 0 -and (Select-String -LiteralPath $log -Pattern '^V3_RUNTIME_CLEAN
 $session=Get-Content -LiteralPath $log | Where-Object { $_ -match '^HYD_LAB AUTO_SESSION ' } | Select-Object -Last 1
 $history=Select-String -LiteralPath $log -Pattern '^HYD_LAB AUTO_HISTORY PASS .*conserved=true' -Quiet
 $world=if ($Synthetic) { Select-String -LiteralPath $log -Pattern '^HYD_LAB WORLD_SYNTHETIC PASS fixture=DIAMOND' -Quiet } else { Select-String -LiteralPath $log -Pattern '^HYD_LAB WORLD_NORMAL PASS .*fixture=0' -Quiet }
-$verdict=if (-not $ok) {'HYD AUTO RUNTIME FAIL'} elseif ($world -and $history -and $session -match '^HYD_LAB AUTO_SESSION PASS .*conserved=true .*no_authority=true') { if ($Synthetic) {'HYD AUTO SYNTHETIC CASCADE VISUAL PASS'} else {'HYD AUTO REAL CASCADE VISUAL PASS'} } else {'HYD AUTO CASCADE INCONCLUSIVE (inspect route/geometry markers)'}
+$chain=Select-String -LiteralPath $log -Pattern '^HYD_LAB AUTO_CASCADE_CHAIN_CLOSE PASS .*conserved=true' -Quiet
+$verdict=if (-not $ok) {'HYD AUTO RUNTIME FAIL'} elseif (($Synthetic -or $chain) -and $world -and $history -and $session -match '^HYD_LAB AUTO_SESSION PASS .*conserved=true .*no_authority=true') { if ($Synthetic) {'HYD AUTO SYNTHETIC CASCADE VISUAL PASS'} else {'HYD AUTO REAL CASCADE VISUAL PASS'} } else {'HYD AUTO CASCADE INCONCLUSIVE (inspect route/geometry markers)'}
 $verdict | Tee-Object -FilePath "$out/runtime_verdict.txt"
 if (Select-String -LiteralPath $log -Pattern '^HYD_LAB AUTO_MERGE PASS' -Quiet) { Write-Host 'HYD AUTO RUNTIME MERGE OBSERVED' }
 if (Select-String -LiteralPath $log -Pattern '^HYD_LAB AUTO_SPLIT PASS' -Quiet) { Write-Host 'HYD AUTO RUNTIME SPLIT OBSERVED' }

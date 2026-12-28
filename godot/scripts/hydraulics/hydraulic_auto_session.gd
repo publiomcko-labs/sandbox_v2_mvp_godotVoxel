@@ -28,6 +28,7 @@ var returned_receivers:=0
 var search_visible:=true
 var xray:=true
 var _first_deliveries: Dictionary={}
+var _cascade_reported:=false
 var _route_lengths: Array[PackedFloat64Array]=[]
 
 
@@ -611,6 +612,11 @@ func step() -> bool:
         if int(e.delivered_ml)>0 and not _first_deliveries.has(i):
             _first_deliveries[i]=true
             print("HYD_LAB AUTO_FIRST_DELIVERY PASS edge=",i+1," from=",e.a+1," to=",e.b+1," delivered_ml=",e.delivered_ml," receiver_stock_ml=",ledger.stocks[e.b]," tick=",ledger.tick)
+    if not _cascade_reported:
+        var chain:=ledger.cascade_chain()
+        if not chain.is_empty():
+            _cascade_reported=true
+            print("HYD_LAB AUTO_CASCADE_CHAIN PASS basins=",chain.basins," edges=",chain.edges," delivered_ml=",chain.delivered_ml," tick=",ledger.tick," conserved=",ledger.conserved())
     for i in range(_history_seen,ledger.history.size()):
         var event: Dictionary=ledger.history[i]
         print("HYD_LAB AUTO_",event.kind," PASS event=",event.id," members=",event.members," edge=",event.edge+1," head_m=",event.head_m," stock_ml=",event.stock_ml," conserved=",ledger.conserved())
@@ -641,6 +647,8 @@ func status_line() -> String:
         if first_due<0 or int(packet.due)<first_due:
             first_due=int(packet.due)
     var eta:="sem pacotes" if first_due<0 else "proxima chegada em %.1f s sim."%[maxi(0,first_due-ledger.tick)*NETWORK.DT]
+    if _cascade_reported:
+        eta+=" | cascata observada"
     return "%d bacias (%d vazias) | %d receptores candidatos | %d bocas na fila, %d Scout | %s"%[nodes.size(),dry,provisional,queued,scouting,eta]
 
 func _inflight_spans() -> Dictionary:

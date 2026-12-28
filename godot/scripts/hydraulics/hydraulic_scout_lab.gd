@@ -3333,7 +3333,10 @@ func _session_summary() -> void:
             for eb: Dictionary in l.links:
                 if ea.a!=eb.a and branches.has(ea.a) and branches.has(eb.a) and ea.b==eb.b and ea.b!=0 and ea.delivered_ml>0 and eb.delivered_ml>0:
                     diamond=true
-        print("HYD_LAB AUTO_SESSION ", "PASS" if cascaded and _auto.prelaunches>0 and l.conserved() and _auto.fault.is_empty() and _no_authority() and (not _fixture or diamond) else "INCONCLUSIVE"," diamond=",diamond," basins=",l.profiles.size()," links=",l.links.size()," groups=",l.groups()," input_ml=",l.input_ml," transit_ml=",l.transit_ml()," delivered_ml=",l.delivered_ml," prelaunches=",_auto.prelaunches," reused=",_auto.returned_receivers," history=",l.history.size()," conserved=",l.conserved()," no_authority=",_no_authority())
+        var chain: Dictionary=l.cascade_chain()
+        var criterion: bool=cascaded and diamond if _fixture else not chain.is_empty()
+        print("HYD_LAB AUTO_CASCADE_CHAIN_CLOSE ", "PASS" if not chain.is_empty() else "INCONCLUSIVE"," distinct_forward_chain=",chain," minimum_per_edge_ml=1000"," conserved=",l.conserved())
+        print("HYD_LAB AUTO_SESSION ", "PASS" if criterion and _auto.prelaunches>0 and l.conserved() and _auto.fault.is_empty() and _no_authority() and (not _fixture or diamond) else "INCONCLUSIVE"," diamond=",diamond," basins=",l.profiles.size()," links=",l.links.size()," groups=",l.groups()," input_ml=",l.input_ml," transit_ml=",l.transit_ml()," delivered_ml=",l.delivered_ml," prelaunches=",_auto.prelaunches," reused=",_auto.returned_receivers," history=",l.history.size()," conserved=",l.conserved()," no_authority=",_no_authority())
         return
     if _mode=="VOO" and not _last_scout_dwell.is_empty():
         print("HYD_LAB SCOUT_REST_AT_CLOSE scenario=",_scenario," ",_last_scout_dwell)
@@ -5210,6 +5213,8 @@ func _auto_frame(now: int) -> void:
             if is_instance_valid(n.control) and n.control.status in ["PORTS","ROUTE","GEOMETRY"]:
                 pending_text="Validando boca / volume: "+n.control.status
                 break
+    if _auto._cascade_reported:
+        pending_text+=" | Cascata A-B-C observada (>=1 L por link)"
     _show("%d bacias | %d grupos | %d links | %d eventos merge/split\nOrigem %.3f m | estoque total %.1f L | transito %.1f L\nFonte %s %.0f L/s | %dx | entregue %.1f L\n%s"%[l.profiles.size(),l.groups(),l.links.size(),l.history.size(),l.level(0),stock/1000.0,l.transit_ml()/1000.0,"ligada" if _auto.source_on else "desligada",_auto.source_lps,_auto.speed,l.delivered_ml/1000.0,pending_text])
 
 func _auto_archive() -> void:
