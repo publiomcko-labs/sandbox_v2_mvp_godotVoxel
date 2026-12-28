@@ -1,0 +1,121 @@
+param(
+    [Parameter(Mandatory=$true)][string]$GodotExe,
+    [string]$ReuseEvidence=".\worlds\scout_certifications\hydraulic_variable_discharge_20261227_160829_158",
+    [int]$Seed=20261119,
+    [switch]$Synthetic,
+    [switch]$ReplayLast
+)
+$ErrorActionPreference='Stop'
+if ($ReplayLast -and ($Synthetic -or $Seed -ne 20261119)) { throw 'ReplayLast requires natural seed 20261119' }
+Set-Location (Join-Path $PSScriptRoot '..')
+$root=$PWD.Path
+$godot=(Resolve-Path -LiteralPath $GodotExe).Path
+$prior=(Resolve-Path -LiteralPath $ReuseEvidence).Path
+$base='3e84256e12448590af5fdcbe081cf7393e1137ef'
+if (@(git status --porcelain --untracked-files=no).Count -ne 0 -or $LASTEXITCODE -ne 0) { throw 'Tracked source is not clean' }
+$head=(git rev-parse HEAD).Trim()
+if ((Get-Content -LiteralPath "$prior/source.txt" -First 1).Trim() -ne $base) { throw 'Wrong prior variable-discharge receipt source' }
+git merge-base --is-ancestor $base HEAD
+if ($LASTEXITCODE -ne 0) { throw 'Prior receipt not ancestral' }
+$changed=@(git diff --name-only $base HEAD -- native third_party godot/bin godot/project.godot)
+if ($LASTEXITCODE -ne 0 -or $changed.Count -ne 0) { throw 'Native/engine project inputs changed; prior DLL cannot be reused' }
+foreach ($entry in @(
+    @{File='core_verdict.txt';Pattern='^HYD VARIABLE CORE PASS'},
+    @{File='native_verdict.txt';Pattern='^HYD VARIABLE NATIVE INCREMENTAL BUILD PASS'},
+    @{File='native_focal_verdict.txt';Pattern='^HYD VARIABLE NATIVE FOCAL PASS'},
+    @{File='variable.focal.log';Pattern='^HYD VARIABLE NATIVE CUT RATING PASS'}
+)) {
+    if (-not (Select-String -LiteralPath (Join-Path $prior $entry.File) -Pattern $entry.Pattern -Quiet)) { throw "Missing prior marker $($entry.File)" }
+}
+$dll=Join-Path $root 'godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+foreach ($item in @(@{Name='engine';Path=$godot},@{Name='dll';Path=$dll})) {
+    $hash=[regex]::Matches((Get-Content -Raw -LiteralPath "$prior/$($item.Name).txt"),'(?i)\b[0-9a-f]{64}\b')
+    if ($hash.Count -ne 1 -or (Get-FileHash -LiteralPath $item.Path -Algorithm SHA256).Hash -ne $hash[0].Value.ToUpperInvariant()) { throw "Prior $($item.Name) hash mismatch" }
+}
+$out=Join-Path $root ("worlds/scout_certifications/hydraulic_network_auto_"+(Get-Date -Format 'yyyyMMdd_HHmmss_fff'))
+New-Item -ItemType Directory -Path $out -Force | Out-Null
+Write-Host "EVIDENCE=$out"
+$head | Set-Content "$out/source.txt"
+$prior | Set-Content "$out/reuse_fixture.txt"
+Get-FileHash -LiteralPath $godot -Algorithm SHA256 | Out-File "$out/engine.txt"
+Get-FileHash -LiteralPath $dll -Algorithm SHA256 | Out-File "$out/dll.txt"
+'HYD AUTO PRIOR VARIABLE NATIVE AND ENGINE REUSED PASS (no build)' | Tee-Object -FilePath "$out/reuse_verdict.txt"
+foreach ($case in @(
+    @{Name='network';Script='test_hydraulic_auto_network.gd';Markers=@('HYD AUTO DIAMOND FOCAL PASS','HYD AUTO REVERSIBLE MERGE FOCAL PASS','HYD AUTO REMERGE FOCAL PASS','HYD AUTO INTERFACE FOCAL PASS')},
+    @{Name='adapter';Script='test_hydraulic_auto_session.gd';Markers=@('HYD AUTO ADAPTER FOCAL PASS')}
+)) {
+    $focalLog=Join-Path $out ($case.Name+'.focal.log')
+    $focalErr=Join-Path $out ($case.Name+'.focal.stderr.log')
+    $f=Start-Process -FilePath $godot -ArgumentList @('--headless','--path','godot','--script',('res://tests/'+$case.Script)) -WorkingDirectory $root -RedirectStandardOutput $focalLog -RedirectStandardError $focalErr -PassThru
+    if (-not $f.WaitForExit(60000)) { $f.Kill(); $f.WaitForExit(); throw "Auto focal timeout: $($case.Name)" }
+    Get-Content -LiteralPath $focalLog
+    if ($f.ExitCode -ne 0 -or (Select-String -LiteralPath $focalErr -Pattern 'SCRIPT ERROR|Parse Error|HYD AUTO .*FAIL' -Quiet)) { Get-Content -LiteralPath $focalErr; throw "Auto focal failed: $($case.Name)" }
+    foreach ($marker in $case.Markers) {
+        if (-not (Select-String -LiteralPath $focalLog -Pattern "^$marker" -Quiet)) { throw "Missing auto focal marker: $marker" }
+    }
+}
+'HYD AUTO NETWORK FOCALS PASS' | Tee-Object -FilePath "$out/focal_verdict.txt"
+$flags=@{
+    HYD_LAB_AUTO_NETWORK='1'
+    HYD_LAB_AUTO_HISTORY=(Join-Path $out 'network_history.bin')
+    HYD_LAB_BASIN_PRODUCER='implicit'
+    HYD_LAB_NETWORK='1'
+    HYD_LAB_ADAPTIVE_MOUTH='0'
+    HYD_LAB_LOCAL_MOUTH='0'
+    HYD_LAB_STORAGE_REVISION='1'
+    HYD_LAB_VARIABLE_DISCHARGE='1'
+    HYD_LAB_VARIABLE_REPLAY_LAST=$(if ($ReplayLast) { '1' } else { '0' })
+    HYD_SCOUT_PACING='normal'
+    HYD_LAB_PHYSICAL_RATING='0'
+    HYD_LAB_PHYSICAL_SURCHARGE='0'
+    HYD_LAB_PHYSICAL_NETWORK='0'
+    HYD_LAB_PHYSICAL_HEAD_SWEEP='0'
+    HYD_LAB_EXPANDED_SHORELINE='0'
+    HYD_LAB_BACKWATER='0'
+    HYD_LAB_DYNAMIC_NETWORK='0'
+    HYD_LAB_NETWORK_FIXTURE=$(if ($Synthetic) { '1' } else { '0' })
+    HYD_LAB_NETWORK_MERGE_FIXTURE='0'
+    HYD_LAB_NETWORK_MULTILINK_FIXTURE='0'
+    HYD_LAB_NETWORK_AUTORUN=$(if ($Synthetic) { '1' } else { '0' })
+    HYD_LAB_FOCAL='0'
+    HYD_IMPLICIT_VIEW_ONLY='0'
+    HYD_PROCEDURAL_WORLD_SEED="$Seed"
+}
+$old=@{}
+foreach ($name in $flags.Keys) {
+    $old[$name]=[Environment]::GetEnvironmentVariable($name,'Process')
+    [Environment]::SetEnvironmentVariable($name,$flags[$name],'Process')
+}
+$log="$out/runtime.log"
+$err="$out/runtime.stderr.log"
+$run=-1
+try {
+    $p=Start-Process -FilePath $godot -ArgumentList @('--rendering-method','gl_compatibility','--resolution','1280x800','--path','godot','--script','res://scripts/hydraulics/hydraulic_scout_lab.gd') -WorkingDirectory $root -RedirectStandardOutput $log -RedirectStandardError $err -PassThru
+    $deadline=(Get-Date).AddSeconds(90)
+    while (-not $p.HasExited -and (Get-Date) -lt $deadline -and -not (Select-String -LiteralPath $log -Pattern '^HYD_LAB READY\s*$' -Quiet)) { Start-Sleep -Milliseconds 500 }
+    if (-not $p.HasExited -and -not (Select-String -LiteralPath $log -Pattern '^HYD_LAB READY\s*$' -Quiet)) { $p.Kill(); $p.WaitForExit(); throw 'Auto network lab startup timeout' }
+    if (-not $p.HasExited) {
+        if ($Synthetic) { Write-Host 'HYD AUTO SINTETICO: fonte/Scout inicial automaticos; aguarde 4 bacias, 4 links e agua no receptor comum. Feche para salvar.' }
+        else { Write-Host 'HYD AUTO REAL: F9 uma vez, P liga a fonte; F8 10x, +/- 100 L/s. Scouts/DOM/transferencia seguintes automaticos; R repete rota pendente. Edicao de rede ainda bloqueada. Feche apos observar cascata.' }
+        $p.WaitForExit()
+    }
+    $run=$p.ExitCode
+} finally {
+    foreach ($name in $flags.Keys) { [Environment]::SetEnvironmentVariable($name,$old[$name],'Process') }
+}
+$summary="$out/runtime_summary.log"
+Get-Content -LiteralPath $log | Where-Object { $_ -match '^(HYD_LAB (WORLD_|LAUNCH PASS|SCOUT_RESULT|SCOUT_FAILURE|REST_CANDIDATE|IMPLICIT_FINAL|AUTO_|VARIABLE_ROUTE|VARIABLE_CUT_REJECT|INCONCLUSIVE)|V3_RUNTIME_CLEAN_CLOSE_PASS)' } | Select-Object -Last 240 | Tee-Object -FilePath $summary
+Write-Host "SUMMARY=$summary"
+Write-Host "FULL_LOG=$log"
+Write-Host "STDERR=$err"
+Write-Host "HISTORY=$out/network_history.bin"
+$ok=$run -eq 0 -and (Select-String -LiteralPath $log -Pattern '^V3_RUNTIME_CLEAN_CLOSE_PASS' -Quiet) -and (-not (Select-String -LiteralPath $err -Pattern 'SCRIPT ERROR|Parse Error|V3_RUNTIME_FAIL' -Quiet))
+$session=Get-Content -LiteralPath $log | Where-Object { $_ -match '^HYD_LAB AUTO_SESSION ' } | Select-Object -Last 1
+$history=Select-String -LiteralPath $log -Pattern '^HYD_LAB AUTO_HISTORY PASS .*conserved=true' -Quiet
+$world=if ($Synthetic) { Select-String -LiteralPath $log -Pattern '^HYD_LAB WORLD_SYNTHETIC PASS fixture=DIAMOND' -Quiet } else { Select-String -LiteralPath $log -Pattern '^HYD_LAB WORLD_NORMAL PASS .*fixture=0' -Quiet }
+$verdict=if (-not $ok) {'HYD AUTO RUNTIME FAIL'} elseif ($world -and $history -and $session -match '^HYD_LAB AUTO_SESSION PASS .*conserved=true .*no_authority=true') { if ($Synthetic) {'HYD AUTO SYNTHETIC CASCADE VISUAL PASS'} else {'HYD AUTO REAL CASCADE VISUAL PASS'} } else {'HYD AUTO CASCADE INCONCLUSIVE (inspect route/geometry markers)'}
+$verdict | Tee-Object -FilePath "$out/runtime_verdict.txt"
+if (Select-String -LiteralPath $log -Pattern '^HYD_LAB AUTO_MERGE PASS' -Quiet) { Write-Host 'HYD AUTO RUNTIME MERGE OBSERVED' }
+if (Select-String -LiteralPath $log -Pattern '^HYD_LAB AUTO_SPLIT PASS' -Quiet) { Write-Host 'HYD AUTO RUNTIME SPLIT OBSERVED' }
+'HYD GENERAL NETWORK NOT QUALIFIED (arbitrary edited controls, unmatched reciprocal cuts, long-route remanso and DOM8C authority pending)'
+if (-not $ok) { Get-Content -LiteralPath $err -Tail 60 }

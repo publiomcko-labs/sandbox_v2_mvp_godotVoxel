@@ -367,6 +367,7 @@ func work() -> bool:
                 return _retry_cuts("PORT_NATIVE_CUT_WITNESS_"+str(index+1))
             s.control_m=maxf(float(s.control_m),float(rating.floor_m))
         s.native_rating=rating
+        s.native_faces=faces[i].duplicate()
         print("HYD_LAB VARIABLE_CUT_RECONCILED mouth=",index+1," native_area_m2=",areas[i]," survey_area_m2=",q.area_m2," control_m=",s.control_m," native_floor_m=",rating.floor_m)
         for alias in _groups[i]:
             if alias!=index:

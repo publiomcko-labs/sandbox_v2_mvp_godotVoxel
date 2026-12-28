@@ -25,7 +25,14 @@ $allowed=@(
     'godot/scripts/hydraulics/hydraulic_scout_lab.gd',
     'godot/tests/test_hydraulic_scout_spatial_rest.gd',
     'godot/tests/test_hydraulic_scout_camera.gd',
-    'scripts/hydraulic-variable-discharge.ps1'
+    'scripts/hydraulic-variable-discharge.ps1',
+    'godot/scripts/hydraulics/hydraulic_variable_discharge.gd',
+    'godot/scripts/hydraulics/hydraulic_auto_network.gd',
+    'godot/scripts/hydraulics/hydraulic_auto_interface.gd',
+    'godot/scripts/hydraulics/hydraulic_auto_session.gd',
+    'godot/tests/test_hydraulic_auto_network.gd',
+    'godot/tests/test_hydraulic_auto_session.gd',
+    'scripts/hydraulic-network-auto.ps1'
 )
 $diff=@(git diff --name-only $base HEAD)
 if ($LASTEXITCODE -ne 0 -or @($diff | Where-Object { $_ -notin $allowed }).Count -ne 0) { throw 'Unexpected source changes since prior variable receipt' }
@@ -85,6 +92,7 @@ $flags=@{
     HYD_LAB_LOCAL_MOUTH='0'
     HYD_LAB_STORAGE_REVISION='1'
     HYD_LAB_VARIABLE_DISCHARGE='1'
+    HYD_LAB_AUTO_NETWORK='0'
     HYD_LAB_VARIABLE_REPLAY_LAST=$(if ($ReplayLast) { '1' } else { '0' })
     HYD_SCOUT_PACING=$(if ($SlowScout) { 'slow' } else { 'normal' })
     HYD_LAB_PHYSICAL_RATING='0'

@@ -22,6 +22,7 @@ const BACKWATER_CONTROL := preload("res://scripts/hydraulics/hydraulic_backwater
 const HEAD_SWEEP := preload("res://scripts/hydraulics/hydraulic_head_sweep.gd")
 const RATING := preload("res://scripts/hydraulics/hydraulic_mouth_rating.gd")
 const VARIABLE := preload("res://scripts/hydraulics/hydraulic_variable_discharge.gd")
+const AUTO_SESSION := preload("res://scripts/hydraulics/hydraulic_auto_session.gd")
 const STORAGE_CONTROL := preload("res://scripts/hydraulics/hydraulic_storage_control.gd")
 const LOCAL_MOUTH := preload("res://scripts/hydraulics/hydraulic_local_mouth.gd")
 const ADAPTIVE_MOUTH := preload("res://scripts/hydraulics/hydraulic_adaptive_mouth.gd")
@@ -107,6 +108,12 @@ var _fixture_merge:=false
 var _fixture_multilink:=false
 var _rating_mode:=false
 var _variable_mode:=false
+var _auto_mode:=false
+var _auto: RefCounted
+var _auto_key:=Vector2i(-1,-1)
+var _auto_due:=0
+var _auto_last_log:=0
+var _auto_saved:=false
 var _variable: RefCounted
 var _variable_streams: Array[MeshInstance3D]=[]
 var _variable_seen:=0
@@ -296,6 +303,7 @@ func _start() -> void:
     _implicit_mode=OS.get_environment("HYD_LAB_BASIN_PRODUCER")=="implicit"
     _network=_implicit_mode and OS.get_environment("HYD_LAB_NETWORK")=="1"
     _variable_mode=_network and OS.get_environment("HYD_LAB_VARIABLE_DISCHARGE")=="1"
+    _auto_mode=_variable_mode and OS.get_environment("HYD_LAB_AUTO_NETWORK")=="1"
     _storage_mode=_network and (_variable_mode or OS.get_environment("HYD_LAB_STORAGE_REVISION")=="1")
     _local_mode=_network and (_storage_mode or OS.get_environment("HYD_LAB_LOCAL_MOUTH")=="1")
     _adaptive_mode=_network and (_local_mode or OS.get_environment("HYD_LAB_ADAPTIVE_MOUTH")=="1")
@@ -440,6 +448,14 @@ func _show(message: String) -> void:
             _fill_button.text="Desligar fonte (P)" if _variable.source_on else "Ligar fonte (P)"
             _less_button.disabled=not source_ready or _variable.source_lps<=0.0
             _more_button.disabled=not source_ready or _variable.source_lps>=100000.0
+    if _auto_mode:
+        if is_instance_valid(_auto):
+            _fill_button.disabled=false
+            _fill_button.text="Desligar fonte (P)" if _auto.source_on else "Ligar fonte (P)"
+            _less_button.disabled=_auto.source_lps<=0
+            _more_button.disabled=_auto.source_lps>=100000
+        _hud.text="SCOUT + REDE AUTOMATICA | PROVISORIA | "+_mode+"\n"+message+"\nF9 Scout inicial | F10 voltar | WASD/EQ + mouse | Esc cursor\nP fonte liga/desliga | +/- 100 L/s | F8 1x/10x | R repetir bocas pendentes\nAzul = agua contabilizada; amarelo = Scout. Edicoes de rede ainda bloqueadas."
+        return
     if _variable_mode:
         _hud.text="SCOUT + DESCARGA VARIAVEL | SAIDA LIVRE | "+_mode+"\n"+message+"\nF9 Scout | F10 voltar | WASD/EQ + mouse | Esc cursor\nP fonte liga/desliga | +/- 100 L/s | F8 1x/10x | N boca | R remede\nJ/K escava/eleva boca | LMB/RMB mira na boca\nAzul escuro = estoque; filete azul = descarga local contabilizada."
         return
@@ -613,6 +629,14 @@ func _draw_cells(cells: PackedInt32Array,stride: int = 4) -> bool:
     return true
 
 func _clear_visuals() -> void:
+    if is_instance_valid(_auto):
+        _auto_archive()
+        _auto.close()
+    _auto=null
+    _auto_key=Vector2i(-1,-1)
+    _auto_due=0
+    _auto_last_log=0
+    _auto_saved=false
     for stream in _variable_streams:
         if is_instance_valid(stream):
             stream.queue_free()
@@ -896,6 +920,10 @@ func _on_input(event: InputEvent) -> void:
         root.set_input_as_handled()
         return
     if _adaptive_mode and is_instance_valid(inspection) and event is InputEventMouseButton and event.pressed and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED and event.button_index in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT]:
+        if _auto_mode and is_instance_valid(_auto):
+            _show("Edicao de rede requer revalidacao de topologia; estoque preservado.")
+            root.set_input_as_handled()
+            return
         if _mode=="IMPLICIT_ADAPTIVE_READY" or (_local_mode and _mode=="IMPLICIT_ADAPTIVE_UNAVAILABLE"):
             _adaptive_edit_aim(event.button_index==MOUSE_BUTTON_RIGHT)
         root.set_input_as_handled()
@@ -903,6 +931,23 @@ func _on_input(event: InputEvent) -> void:
     if not event is InputEventKey or not event.pressed or event.echo:
         return
     if is_instance_valid(inspection):
+        if _auto_mode and is_instance_valid(_auto) and event.keycode in [KEY_P,KEY_EQUAL,KEY_PLUS,KEY_KP_ADD,KEY_MINUS,KEY_KP_SUBTRACT,KEY_F8,KEY_R,KEY_J,KEY_K,KEY_N]:
+            match event.keycode:
+                KEY_P:
+                    _auto.source_on=not _auto.source_on
+                KEY_EQUAL,KEY_PLUS,KEY_KP_ADD,KEY_MINUS,KEY_KP_SUBTRACT:
+                    _auto.source_lps=clampf(_auto.source_lps+(100.0 if event.keycode in [KEY_EQUAL,KEY_PLUS,KEY_KP_ADD] else -100.0),0.0,100000.0)
+                KEY_F8:
+                    _auto.speed=10 if _auto.speed==1 else 1
+                KEY_R:
+                    if _auto_key.x<0:
+                        for key: Vector2i in _auto.ports:
+                            if _auto.ports[key].state=="BLOCKED":
+                                _auto.ports[key]={"state":"UNSEEN"}
+                KEY_J,KEY_K:
+                    _show("Edicao de rede ainda nao integrada; use o laboratorio de boca/estoque para editar.")
+            root.set_input_as_handled()
+            return
         if _variable_mode and is_instance_valid(_variable) and event.keycode in [KEY_C,KEY_N,KEY_EQUAL,KEY_PLUS,KEY_KP_ADD,KEY_MINUS,KEY_KP_SUBTRACT,KEY_J,KEY_K,KEY_R,KEY_P,KEY_F8]:
             match event.keycode:
                 KEY_N:
@@ -1100,6 +1145,14 @@ func _retire() -> void:
     _show("Cancelando e drenando; camera continua livre.")
 
 func _inconclusive(reason: String, hide: bool=false) -> void:
+    if _auto_mode and is_instance_valid(_auto):
+        if _auto_key.x>=0:
+            _auto_abort(reason)
+        else:
+            _auto.fault=reason
+            _mode="AUTO_NETWORK"
+            _show("Rede suspensa: "+reason+" | estoque preservado")
+        return
     if hide:
         _clear_visuals()
         _dom_final=false
@@ -1129,6 +1182,10 @@ func _on_frame() -> void:
     if is_instance_valid(inspection):
         camera_changed=not inspection.global_transform.is_equal_approx(_previous_camera)
         _previous_camera=inspection.global_transform
+    if _auto_mode and is_instance_valid(_auto):
+        _auto_frame(now)
+        if _mode=="AUTO_NETWORK":
+            return
     if _local_mode and _mode in ["IMPLICIT_ADAPTIVE_READY","IMPLICIT_ADAPTIVE_SCAN","IMPLICIT_ADAPTIVE_UNAVAILABLE"]:
         _local_frame(now)
         return
@@ -1230,7 +1287,11 @@ func _on_frame() -> void:
                 if _implicit_route_steps<=0 or points.size()!=_implicit_route_steps+1 or _implicit_route_length<=0.0:
                     _pause_overflow("Rota de transbordamento incompleta")
                     return
-                var departure_model: RefCounted=_backwater_models[0] if _dynamic_search else _implicit_models[_network_from if _network else _implicit_models.size()-1]
+                var departure_model: RefCounted
+                if _auto_mode and is_instance_valid(_auto) and _auto_key.x>=0:
+                    departure_model=_auto.nodes[_auto_key.x].model
+                else:
+                    departure_model=_backwater_models[0] if _dynamic_search else _implicit_models[_network_from if _network else _implicit_models.size()-1]
                 var departure: Dictionary=OVERFLOW.departure(_overflow_plan,points,segment.to,departure_model,_launch_revision,_launch_generation)
                 if not departure.ok:
                     _retry_overflow(str(departure.reason),departure)
@@ -1252,7 +1313,10 @@ func _on_frame() -> void:
             if _backwater_mode and not _dynamic_mode and _implicit_receiver:
                 _backwater_receiver_ready(now)
                 return
-            if _network and _implicit_receiver and not _dynamic_mode and _network_existing_receiver():
+            if _auto_mode and is_instance_valid(_auto) and _auto_key.x>=0:
+                if _auto_existing_receiver():
+                    return
+            elif _network and _implicit_receiver and not _dynamic_mode and _network_existing_receiver():
                 return
             var nomination:=REQUEST.from_rest(runtime,_rest,_rise_ticks,_radius,material)
             if nomination.get("status")!="NOMINATED":
@@ -1522,6 +1586,9 @@ func _adaptive_ready() -> void:
         _inconclusive("Nenhuma soleira local observada; tente outra bacia.")
         return
     print("HYD_LAB ADAPTIVE_INVENTORY scenario=",_scenario," mouths=",_adaptive_mouths.size()," partial=",_network_partial," revision=",_launch_revision," generation=",_launch_generation)
+    if _auto_mode:
+        _auto_admit()
+        return
     if _variable_mode:
         var profile: Dictionary=_implicit_current_model.storage_profile(_launch_revision,_launch_generation)
         _storage_initial=roundi(float(profile.get("capacity_ml",0))*0.85)
@@ -1730,6 +1797,9 @@ func _local_draw_water() -> void:
     _local_water.visible=true
 
 func _local_on_edit(bounds: AABB,revision: int,command: int) -> void:
+    if _auto_mode and is_instance_valid(_auto):
+        _auto.fault="EDIT_REVALIDATION_REQUIRED"
+        return
     if _variable_mode and is_instance_valid(_variable):
         if _variable.status=="READY":
             _variable_before={"stock":_variable.stock_ml,"level":_variable.level(),"section":_variable.sections[_adaptive_index].duplicate(true),"index":_adaptive_index,"revision":_variable.revision}
@@ -2567,6 +2637,9 @@ func _discard_overflow_candidate() -> void:
     _implicit_cursor=0
 
 func _overflow_stock_unchanged() -> bool:
+    if _auto_mode and is_instance_valid(_auto):
+        # The network remains live while the massless scout is running.
+        return _auto_key.x>=0 and _auto.current() and _auto.ledger.conserved() and _no_authority()
     if _dynamic_search:
         return _epoch_current() and _no_authority() and is_instance_valid(_dynamic_control) and not _dynamic_before.is_empty() and _dynamic_control.state()==_dynamic_before
     if not _epoch_current() or not is_instance_valid(_implicit_flow) or not _no_authority():
@@ -2575,6 +2648,9 @@ func _overflow_stock_unchanged() -> bool:
     return (OVERFLOW.same_idle_stock(_overflow_before,state) if _network else OVERFLOW.same_full_stock(_overflow_before,state)) and int(state.get("link_count",-1))==_implicit_routes.size() and state.get("basins",[]).size()==_implicit_views.size()
 
 func _pause_overflow(reason: String) -> void:
+    if _auto_mode and is_instance_valid(_auto):
+        _auto_abort(reason)
+        return
     if _dynamic_search:
         var unchanged:=_overflow_stock_unchanged()
         _discard_overflow_candidate()
@@ -2647,6 +2723,8 @@ func _start_overflow_attempt() -> void:
     _trail.mesh=null
     _draw_trace(PackedVector3Array([start]))
     _mode="VOO"
+    _scout_started=Time.get_ticks_msec()
+    _last_scout_dwell={}
     print("HYD_LAB IMPLICIT_OVERFLOW_LAUNCH PASS scenario=",_scenario," from_basin=",_network_from+1 if _network else _implicit_views.size()," start=",start," direction=",direction.normalized()," speed=",speed," attempt=",_overflow_attempt)
     _show("Scout da boca %d em voo; bacias anteriores cheias, sem nova transferencia ate receptor."%_implicit_views.size())
 
@@ -3083,6 +3161,9 @@ func _fill_state_ok(state: Dictionary) -> bool:
     return _no_authority() and state.get("status")=="EXPERIMENTAL" and state.get("source_only",false) and not state.get("authorized",true) and not state.get("certified",true) and not state.get("transfer_authorized",true) and state.get("conserved",false) and state.get("source_ml",-1)>=0 and state.get("source_ml",_fill_limit+1)<=_fill_limit and state.get("source_ml") == state.get("total_ml") and state.get("total_ml")==state.get("input_ml") and state.get("pending_ml",-1)==0 and state.get("output_ml",-1)==0 and state.get("destination_ml",-1)==0 and state.get("transit_ml",-1)==0
 
 func _adjust_dose(change: int) -> void:
+    if _auto_mode and is_instance_valid(_auto):
+        _auto.source_lps=clampf(_auto.source_lps+float(change),0.0,100000.0)
+        return
     if _variable_mode and is_instance_valid(_variable):
         _variable.source_lps=clampf(_variable.source_lps+float(change),0.0,100000.0)
         _variable_equil_ticks=0
@@ -3099,6 +3180,9 @@ func _adjust_dose(change: int) -> void:
     _fill_hud()
 
 func _toggle_fill() -> void:
+    if _auto_mode and is_instance_valid(_auto):
+        _auto.source_on=not _auto.source_on
+        return
     if _variable_mode and is_instance_valid(_variable):
         _variable_toggle_source()
         return
@@ -3215,6 +3299,24 @@ func _report() -> void:
         print("HYD_LAB SCENARIO ", "PASS" if _stage1_pass else "INCONCLUSIVE"," scenario=",_scenario," camera=",_camera_moved," motion=",_motion_observed," dynamics=",_dynamics_observed," rest=",_rest_observed," live_cells=",_dom_progress," profile=",_dom_final," no_authority=",no_authority)
 
 func _session_summary() -> void:
+    if _auto_mode and is_instance_valid(_auto):
+        _auto_archive()
+        var l: RefCounted=_auto.ledger
+        var cascaded:=false
+        for e in l.links:
+            if e.a!=0 and e.delivered_ml>0:
+                cascaded=true
+        var diamond:=false
+        var branches: Array[int]=[]
+        for e: Dictionary in l.links:
+            if e.a==0 and e.delivered_ml>0 and not branches.has(e.b):
+                branches.append(e.b)
+        for ea: Dictionary in l.links:
+            for eb: Dictionary in l.links:
+                if ea.a!=eb.a and branches.has(ea.a) and branches.has(eb.a) and ea.b==eb.b and ea.b!=0 and ea.delivered_ml>0 and eb.delivered_ml>0:
+                    diamond=true
+        print("HYD_LAB AUTO_SESSION ", "PASS" if cascaded and _auto.prelaunches>0 and l.conserved() and _auto.fault.is_empty() and _no_authority() and (not _fixture or diamond) else "INCONCLUSIVE"," diamond=",diamond," basins=",l.profiles.size()," links=",l.links.size()," groups=",l.groups()," input_ml=",l.input_ml," transit_ml=",l.transit_ml()," delivered_ml=",l.delivered_ml," prelaunches=",_auto.prelaunches," reused=",_auto.returned_receivers," history=",l.history.size()," conserved=",l.conserved()," no_authority=",_no_authority())
+        return
     if _mode=="VOO" and not _last_scout_dwell.is_empty():
         print("HYD_LAB SCOUT_REST_AT_CLOSE scenario=",_scenario," ",_last_scout_dwell)
     if _variable_mode:
@@ -4717,6 +4819,8 @@ func _advance_dynamic(now: int) -> void:
     _dynamic_hud(state)
 
 func _fixture_drive(now: int) -> void:
+    if _auto_mode and is_instance_valid(_auto):
+        return
     if _fixture_result or not _fixture_auto:
         return
     if now-_fixture_started>600000:
@@ -4956,3 +5060,140 @@ func _variable_frame(now: int) -> void:
         _variable_log_tick=_variable.ticks
         print("HYD_LAB VARIABLE_BALANCE scenario=",_scenario," tick=",_variable.ticks," level_m=",_variable.level()," qin_lps=",_variable.source_lps if _variable.source_on else 0.0," qout_lps=",total_q," ports=",_variable.actual_lps," stock_ml=",_variable.stock_ml," input_ml=",_variable.input_ml," export_ml=",_variable.export_ml," conserved=",_variable.conserved())
     _show("Bacia 1 | rev %d | nivel %.3f m | estoque %.1f L\nEntrada %.1f L/s (%s) | saida total %.2f L/s | boca %d/%d %.2f L/s\nExportado %.1f L | massa conservada | %dx | equilibrio %s"%[_variable.revision,_variable.level(),_variable.stock_ml/1000.0,_variable.source_lps,"ligada" if _variable.source_on else "desligada",total_q,_adaptive_index+1,_variable.sections.size(),_variable.actual_lps[_adaptive_index],_variable.export_ml/1000.0,_variable_speed,"observado" if _variable_equil_ticks>=30 else "em busca"])
+
+# Autonomously route the existing Scout/DOM discoveries into disjoint
+# editable-control geometry, with no P pause or infinite outfall debit.
+func _auto_admit() -> void:
+    var first:=not is_instance_valid(_auto)
+    if first:
+        _auto=AUTO_SESSION.new(runtime.geometry_query,runtime.terrain,_launch_revision,_launch_generation)
+    var id: int=_auto.admit(_implicit_current_model,_adaptive_mouths,_rest)
+    if id<0:
+        if first:
+            _auto=null
+            _inconclusive("Rede: volume inicial nao admitido",true)
+        else:
+            _auto_abort("RECEIVER_OVERLAP_OR_PROFILE")
+        return
+    if not first and not _auto.connect_receiver(_auto_key,id,_implicit_route,false):
+        _auto_abort("RECEIVER_LINK")
+        return
+    if first and _fixture:
+        _auto.source_on=true
+        _auto.source_lps=5000.0
+        _auto.speed=10
+    _auto_finish_candidate()
+    _auto_due=Time.get_ticks_msec()
+
+func _auto_finish_candidate() -> void:
+    _discard_overflow_candidate()
+    _implicit_receiver=false
+    _overflow_plan={}
+    _overflow_plans.clear()
+    _auto_key=Vector2i(-1,-1)
+    _show_cubes=false
+    _mode="AUTO_NETWORK"
+
+func _auto_abort(reason: String) -> void:
+    runtime.hybrid_cancel_observation()
+    runtime.hydraulic_preview_cancel()
+    if _auto_key.x>=0:
+        _auto.reject(_auto_key,reason)
+    _auto_finish_candidate()
+    _show("Rota pendente: "+reason+" | demais contas preservadas.")
+
+func _auto_existing_receiver() -> bool:
+    var target: int=_auto.receiver_at(_rest)
+    if target==-1:
+        return false
+    if target<0 or target==_auto_key.x:
+        _auto_abort("AMBIGUOUS_OR_SELF_RECEIVER")
+        return true
+    if not _auto.connect_receiver(_auto_key,target,_implicit_route,true):
+        _auto_abort("EXISTING_RECEIVER_LINK")
+        return true
+    _auto_finish_candidate()
+    return true
+
+func _auto_frame(now: int) -> void:
+    if not _auto.current() or not _no_authority() or not _auto.fault.is_empty():
+        if _auto_key.x>=0:
+            _auto_abort("EPOCH_OR_TOPOLOGY_CHANGED")
+        _mode="AUTO_NETWORK"
+        _show("Rede suspensa: revisao/epoch/topologia pendente. Ultima agua azul e estoque preservados. "+_auto.fault)
+        return
+    if _auto_key.x>=0 and _mode=="VOO" and _scout_started>0 and now-_scout_started>120000:
+        _auto_abort("SCOUT_WALL_BUDGET")
+        return
+    var idle: bool=runtime.geometry_query.ordered_idle() and runtime.hydraulic_preview_idle() and not is_instance_valid(runtime._hybrid_job)
+    if _auto_key.x<0 and idle:
+        _auto.work()
+    if _auto_key.x<0 and idle and _mode=="AUTO_NETWORK":
+        var next: Vector2i=_auto.candidate()
+        if next.x>=0:
+            _auto_key=next
+            _auto.started(next)
+            _network_from=next.x
+            _network_index=next.y
+            _overflow_plans=_auto.plans(next)
+            _overflow_attempt=0
+            if _overflow_plans.is_empty():
+                _auto_abort("NO_OBSERVED_LAUNCH")
+            else:
+                _mode="IMPLICIT_OVERFLOW_RETRY"
+                _deadline=now+60000
+                if runtime.geometry_query.ordered_idle() and runtime.hydraulic_preview_idle() and not is_instance_valid(runtime._hybrid_job):
+                    _start_overflow_attempt()
+    if now>=_auto_due:
+        _auto_due=now+100
+        for i in _auto.speed:
+            if not _auto.step():
+                _auto.fault="BALANCE"
+                return
+        if not _auto.draw():
+            _auto.fault="WATER_SECTION"
+            return
+    if _mode!="AUTO_NETWORK":
+        return
+    var l: RefCounted=_auto.ledger
+    var pending_text:=""
+    for n: Dictionary in _auto.nodes:
+        if not n.fault.is_empty():
+            pending_text=n.fault
+            break
+    var stock:=0
+    for amount in l.stocks:
+        stock+=amount
+    if l.tick-_auto_last_log>=100:
+        _auto_last_log=l.tick
+        print("HYD_LAB AUTO_PROGRESS tick=",l.tick," basins=",l.profiles.size()," links=",l.links.size()," groups=",l.groups()," stock_ml=",stock," input_ml=",l.input_ml," transit_ml=",l.transit_ml()," delivered_ml=",l.delivered_ml," blocked_ml=",l.blocked_ml," conserved=",l.conserved())
+    _show("%d bacias | %d grupos | %d links | %d eventos merge/split\\nOrigem %.3f m | estoque total %.1f L | transito %.1f L\\nFonte %s %.0f L/s | %dx | entregue %.1f L\\n%s"%[l.profiles.size(),l.groups(),l.links.size(),l.history.size(),l.level(0),stock/1000.0,l.transit_ml()/1000.0,"ligada" if _auto.source_on else "desligada",_auto.source_lps,_auto.speed,l.delivered_ml/1000.0,pending_text])
+
+func _auto_archive() -> void:
+    if not is_instance_valid(_auto) or _auto_saved:
+        return
+    _auto_saved=true
+    var l: RefCounted=_auto.ledger
+    var path: String=OS.get_environment("HYD_LAB_AUTO_HISTORY")
+    if path.is_empty():
+        path=ProjectSettings.globalize_path("user://hydraulic_auto_"+str(Time.get_ticks_usec())+".bin")
+    if FileAccess.file_exists(path):
+        path=path.get_basename()+"_"+str(Time.get_ticks_usec())+".bin"
+    var file:=FileAccess.open(path,FileAccess.WRITE)
+    if file==null:
+        print("HYD_LAB AUTO_HISTORY INCONCLUSIVE reason=WRITE_FAILED")
+        return
+    # Store typed curves, packet endpoints, actual mouth/route receipts
+    # and each historical topology event. Native geometry must be reobserved
+    # on a future world load; this is not a production checkpoint.
+    var leaves: Array[Dictionary]=[]
+    for node: Dictionary in _auto.nodes:
+        leaves.append({"mouths":node.mouths,"sections":node.sections,"routes":node.routes,"base":node.base})
+    var archive: Dictionary={"leaves":leaves,"revision":_auto.revision,"generation":_auto.generation,"profiles":l.profiles,"stocks":l.stocks,"links":l.links,"packets":l.packets,"history":l.history,"input_ml":l.input_ml,"tick":l.tick,"conserved":l.conserved()}
+    file.store_var(archive)
+    file.close()
+    var readback:=FileAccess.open(path,FileAccess.READ)
+    var verified: bool=readback!=null and readback.get_var()==archive
+    if readback!=null:
+        readback.close()
+    print("HYD_LAB AUTO_HISTORY ","PASS" if verified else "INCONCLUSIVE"," path=",path," events=",l.history.size()," conserved=",l.conserved())
