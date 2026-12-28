@@ -1250,6 +1250,19 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
             while (left > 1e-9) {
                 const double h = std::min(0.1, left);
                 tw.graph->step(h);
+                for (const std::string& mid : tw.graph->take_self_spills()) {  // exit leads back into the same body
+                    const auto m = tw.graph->mouths().find(mid);
+                    if (m == tw.graph->mouths().end() || tw.blocked_rims.size() >= 16) continue;
+                    bool dup = near_edit(tw, m->second.position);
+                    for (const Vec3& b : tw.blocked_rims)
+                        dup = dup || (std::abs(b.x - m->second.position.x) < 1.0 && std::abs(b.z - m->second.position.z) < 1.0 &&
+                                      std::abs(b.y - m->second.position.y) < 1.5);
+                    if (dup) continue;
+                    tw.blocked_rims.push_back(m->second.position);
+                    tw.bodies.clear();
+                    tw.force_rebuild = true;
+                    tw.pit_log.push_back("SELF_SPILL_BLOCK|" + m->second.basin);
+                }
                 detect_merges(tw);
                 left -= h;
             }
