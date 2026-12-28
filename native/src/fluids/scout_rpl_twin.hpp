@@ -160,8 +160,9 @@ inline bool box_hit(Vec3 alo, Vec3 ahi, Vec3 blo, Vec3 bhi, double m) {
 
 // A rim next to a player edit is a real exit (the hole the edit dug), never a false rim to wall off.
 inline bool near_edit(const Twin& tw, Vec3 p, double m = 3.0) {
-    for (const auto& e : tw.edits)
-        if (box_hit(e.lo, e.hi, p, p, m)) return true;
+    const std::size_t n = tw.edits.size();  // only the latest few edits: an old hole is part of the terrain by now
+    for (std::size_t i = n > 3 ? n - 3 : 0; i < n; ++i)
+        if (box_hit(tw.edits[i].lo, tw.edits[i].hi, p, p, m)) return true;
     return false;
 }
 
