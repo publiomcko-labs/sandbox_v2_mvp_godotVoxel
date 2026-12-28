@@ -558,8 +558,10 @@ func _draw_trace(points: PackedVector3Array) -> void:
         return
     var mesh:=ImmediateMesh.new()
     mesh.surface_begin(Mesh.PRIMITIVE_LINE_STRIP)
-    for point in points:
-        mesh.surface_add_vertex(point)
+    var stride:=maxi(1,ceili(float(points.size())/768.0)) if _auto_mode and _mode=="VOO" and OS.get_environment("HYD_SCOUT_PACING")=="turbo" else 1
+    for i in range(0,points.size()-1,stride):
+        mesh.surface_add_vertex(points[i])
+    mesh.surface_add_vertex(points[-1])
     mesh.surface_end()
     _trail.mesh=mesh
 
@@ -942,9 +944,7 @@ func _on_input(event: InputEvent) -> void:
                     _auto.speed=10 if _auto.speed==1 else 1
                 KEY_R:
                     if _auto_key.x<0:
-                        for key: Vector2i in _auto.ports:
-                            if _auto.ports[key].state=="BLOCKED":
-                                _auto.ports[key]={"state":"UNSEEN"}
+                        _auto.retry_pending()
                 KEY_J,KEY_K:
                     _show("Edicao de rede ainda nao integrada; use o laboratorio de boca/estoque para editar.")
             root.set_input_as_handled()
@@ -1266,6 +1266,8 @@ func _on_frame() -> void:
             _dynamics_observed=int(dynamics.get("verified_contacts",0))>0 and incoming>0.0 and float(dynamics.get("first_impact_out_mps",INF))<=incoming*BACKEND.LAB_IMPACT_RETENTION+0.0001 and (OS.get_environment("HYD_SCOUT_PACING") in ["normal","turbo"] or float(dynamics.get("peak_support_mps",INF))<=BACKEND.LAB_SUPPORT_SPEED+0.0001) and int(dynamics.get("uphill_energy_violations",-1))==0 and int(dynamics.get("contact_energy_violations",-1))==0
             print("HYD_LAB DYNAMICS scenario=",_scenario," ",dynamics)
             print("HYD_LAB DISSIPATION ", "PASS" if _dynamics_observed else "INCONCLUSIVE"," scenario=",_scenario)
+            if result.has("lab_stage_us"):
+                print("HYD_LAB SCOUT_COST steps=",result.get("steps",0)," stage_us=",result.lab_stage_us)
             print("HYD_LAB SCOUT_MOTION_STATS scenario=",_scenario," ",result.get("collider_swept",{}))
             print("HYD_LAB SCOUT_RESULT scenario=",_scenario," status=",result.get("status")," steps=",result.get("steps")," proof=",proof," failure=",result.get("failure",{}))
             if result.get("status")!="SPILL_REST_CANDIDATE" or not segment.get("rest",false) or not segment.get("terrain_hit",false) or proof.get("status")!="VALIDATED" or Vector3i(proof.get("physical_blocked_by_kind",Vector3i(-1,-1,-1))).z!=0 or result.get("authorized",true) or result.get("certified",true):
@@ -1587,7 +1589,7 @@ func _adaptive_ready() -> void:
     for mouth: Dictionary in _network_current:
         if mouth.get("status")=="OBSERVED_LOCAL_RIM" and mouth.get("revision")==_launch_revision and mouth.get("generation")==_launch_generation:
             _adaptive_mouths.append(mouth.duplicate(true))
-    if _adaptive_mouths.is_empty():
+    if _adaptive_mouths.is_empty() and not _auto_mode:
         _inconclusive("Nenhuma soleira local observada; tente outra bacia.")
         return
     print("HYD_LAB ADAPTIVE_INVENTORY scenario=",_scenario," mouths=",_adaptive_mouths.size()," partial=",_network_partial," revision=",_launch_revision," generation=",_launch_generation)
@@ -2680,7 +2682,7 @@ func _pause_overflow(reason: String) -> void:
     _implicit_fill_hud()
 
 func _retry_overflow(reason: String, diagnostic: Dictionary) -> void:
-    print("HYD_LAB IMPLICIT_OVERFLOW_REJECT scenario=",_scenario," basin=",_implicit_models.size()," attempt=",_overflow_attempt," reason=",reason," witness=",diagnostic)
+    print("HYD_LAB IMPLICIT_OVERFLOW_REJECT scenario=",_scenario," basin=",_implicit_models.size()," attempt=",_overflow_attempt," reason=",reason," witness=",diagnostic," auto_key=",_auto_key)
     if not _overflow_stock_unchanged() or _overflow_attempt>=_overflow_plans.size():
         _pause_overflow(reason)
         return
@@ -2699,8 +2701,14 @@ func _start_overflow_attempt() -> void:
     var direction: Vector3=_overflow_plan.direction
     var speed: float=_overflow_plan.speed
     if not runtime.hybrid_submit_seed_observation(runtime.terrain.to_global(start),direction,material,speed):
-        _pause_overflow("Scout de transbordamento recusado na soleira")
+        if _auto_mode:
+            print("HYD_LAB AUTO_SCOUT_LAUNCH_REJECT basin=",_auto_key.x+1," port=",_auto_key.y+1," attempt=",_overflow_attempt," start=",start," direction=",direction," speed=",speed)
+            _retry_overflow("LAUNCH_REJECTED",{"start":start,"direction":direction,"speed":speed})
+        else:
+            _pause_overflow("Scout de transbordamento recusado na soleira")
         return
+    if _auto_mode:
+        print("HYD_LAB AUTO_SCOUT_LAUNCHED basin=",_auto_key.x+1," port=",_auto_key.y+1," early=",_auto.is_early(_auto_key)," attempt=",_overflow_attempt," start=",start," direction=",direction," speed=",speed)
     _implicit_receiver=true
     _selected_mark=null
     _selected_material=null
@@ -5074,6 +5082,13 @@ func _auto_admit() -> void:
         _auto=AUTO_SESSION.new(runtime.geometry_query,runtime.terrain,_launch_revision,_launch_generation)
         _auto.set_xray(_xray)
         _auto.set_search_visible(_show_cubes)
+    if not first and _auto.is_early(_auto_key):
+        if not _auto.record_early(_auto_key,_overflow_plan,_implicit_route,_rest,_implicit_current_model,_adaptive_mouths,_implicit_view):
+            _auto_abort("EARLY_RECEIVER_REJECTED")
+            return
+        _implicit_view=null # provisional session owns this blue reference
+        _auto_finish_candidate()
+        return
     var id: int=_auto.admit(_implicit_current_model,_adaptive_mouths,_rest)
     if id<0:
         if first:
@@ -5122,6 +5137,12 @@ func _auto_existing_receiver() -> bool:
     if target<0 or target==_auto_key.x:
         _auto_abort("AMBIGUOUS_OR_SELF_RECEIVER")
         return true
+    if _auto.is_early(_auto_key):
+        if not _auto.record_early(_auto_key,_overflow_plan,_implicit_route,_rest):
+            _auto_abort("EARLY_EXISTING_RECEIVER_REJECTED")
+            return true
+        _auto_finish_candidate()
+        return true
     if not _auto.connect_receiver(_auto_key,target,_implicit_route,true):
         _auto_abort("EXISTING_RECEIVER_LINK")
         return true
@@ -5139,7 +5160,7 @@ func _auto_frame(now: int) -> void:
         _auto_abort("SCOUT_WALL_BUDGET")
         return
     var idle: bool=runtime.geometry_query.ordered_idle() and runtime.hydraulic_preview_idle() and not is_instance_valid(runtime._hybrid_job)
-    if _auto_key.x<0 and idle:
+    if _auto_key.x<0 and idle and _auto.candidate().x<0:
         _auto.work()
     if _auto_key.x<0 and idle and _mode=="AUTO_NETWORK":
         var next: Vector2i=_auto.candidate()
@@ -5166,8 +5187,6 @@ func _auto_frame(now: int) -> void:
         if not _auto.draw():
             _auto.fault="WATER_SECTION"
             return
-    if _mode!="AUTO_NETWORK":
-        return
     var l: RefCounted=_auto.ledger
     var pending_text:=""
     for n: Dictionary in _auto.nodes:
@@ -5180,6 +5199,13 @@ func _auto_frame(now: int) -> void:
     if l.tick-_auto_last_log>=100:
         _auto_last_log=l.tick
         print("HYD_LAB AUTO_PROGRESS tick=",l.tick," basins=",l.profiles.size()," links=",l.links.size()," groups=",l.groups()," stock_ml=",stock," input_ml=",l.input_ml," transit_ml=",l.transit_ml()," delivered_ml=",l.delivered_ml," blocked_ml=",l.blocked_ml," conserved=",l.conserved())
+    if _mode!="AUTO_NETWORK":
+        return
+    if pending_text.is_empty():
+        for n: Dictionary in _auto.nodes:
+            if is_instance_valid(n.control) and n.control.status in ["PORTS","ROUTE","GEOMETRY"]:
+                pending_text="Validando boca / volume: "+n.control.status
+                break
     _show("%d bacias | %d grupos | %d links | %d eventos merge/split\nOrigem %.3f m | estoque total %.1f L | transito %.1f L\nFonte %s %.0f L/s | %dx | entregue %.1f L\n%s"%[l.profiles.size(),l.groups(),l.links.size(),l.history.size(),l.level(0),stock/1000.0,l.transit_ml()/1000.0,"ligada" if _auto.source_on else "desligada",_auto.source_lps,_auto.speed,l.delivered_ml/1000.0,pending_text])
 
 func _auto_archive() -> void:

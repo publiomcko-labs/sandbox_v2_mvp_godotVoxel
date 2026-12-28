@@ -26,6 +26,13 @@ var lab_rollover := ""
 var lab_rollover_position := Vector3.ZERO
 var lab_rollover_velocity := Vector3.ZERO
 var lab_rollover_support := Vector3.ZERO
+var lab_profile:=false
+var lab_cost:=PackedInt64Array([0,0,0,0,0,0])
+
+func _lab_stage(index: int,from_us: int) -> int:
+    var now:=Time.get_ticks_usec()
+    lab_cost[index]+=now-from_us
+    return now
 
 static func lab_chunk_valid(proof: Dictionary,step_count: int,pieces: int) -> bool:
     return step_count>0 and pieces>0 and proof.get("status")=="VALIDATED" and not proof.get("authorized",true) and not proof.get("certified",true) and int(proof.get("steps",-1))==step_count and int(proof.get("pieces",-1))==pieces and Vector3i(proof.get("physical_blocked_by_kind",Vector3i(-1,-1,-1))).z==0 and Vector3i(proof.get("physical_free_by_kind",Vector3i(-1,-1,-1))).z==step_count and Vector3i(proof.get("pieces_by_kind",Vector3i(-1,-1,-1))).z==step_count
@@ -106,6 +113,8 @@ func begin(host: Node, spec: Dictionary) -> void:
     body = BACKEND.new()
     body.skin_proxy = _unpublished_motion() and OS.get_environment("HYD_SCOUT_DOM8C_SKIN_PROXY") == "1" and OS.get_environment("HYD_SCOUT_DOM8C_RAW_MOTION") == "1" and OS.get_environment("HYD_SCOUT_DOM8C_COLLIDER_TRACE") == "1" and OS.get_environment("HYD_SCOUT_DOM8C_ORDERED_TRACE") == "1" and OS.get_environment("HYD_SCOUT_DOM8C_CERTIFIED_TRACE") == "1"
     body.lab_seed_proxy = request.get("unpublished_seed",false) and OS.get_environment("HYD_SCOUT_VISUAL_LAB")=="1"
+    lab_profile=body.lab_seed_proxy and OS.get_environment("HYD_SCOUT_PACING")=="turbo"
+    body.lab_lazy_diagnostics=lab_profile
     body.lab_uncapped_support=body.lab_seed_proxy and OS.get_environment("HYD_SCOUT_PACING") in ["normal","turbo"]
     body.recovery_rest_mode = body.skin_proxy and OS.get_environment("HYD_SCOUT_DOM8C_RECOVERY_SUPPORT") == "1"
     add_child(body)
@@ -141,6 +150,8 @@ func finish(status: String, extra: Dictionary = {}) -> void:
     result = extra.duplicate(true)
     if not lab_chunks.is_empty():
         result["lab_chunks"]=lab_chunks.duplicate(true)
+    if lab_profile:
+        result["lab_stage_us"]={"coverage":lab_cost[0],"prepare":lab_cost[1],"advance":lab_cost[2],"complete":lab_cost[3],"contact_sdf":lab_cost[4],"rest_storage_other":lab_cost[5]}
     result["trace"] = trace
     result["accepted_trace"] = accepted_trace
     if is_instance_valid(body) and body.lab_seed_proxy:
@@ -245,7 +256,10 @@ func _physics_process(_delta: float) -> void:
         var started := Time.get_ticks_usec()
         var prior_native: int = int(swept_guard.stats.native_ops) if proof_active else 0
         const DT := 1.0/120.0
+        var stage_us:=started
         var coverage: Dictionary = body.inspect_motion_coverage(runtime, DT, request.gravity, request.revision, request.generation)
+        if lab_profile:
+            stage_us=_lab_stage(0,stage_us)
         if coverage.status != "DATA_AVAILABLE":
             runtime.hybrid_charge_physics(Time.get_ticks_usec()-started,1+int(swept_guard.stats.native_ops)-prior_native if proof_active else 1)
             finish(coverage.status,{"failure":{"stage":"MOTION_DATA_COVERAGE","step":steps+1,"detail":coverage}} if swept_guard != null else {})
@@ -259,7 +273,11 @@ func _physics_process(_delta: float) -> void:
                 if prepared.status != "PENDING":
                     finish(prepared.status,{"failure":prepared.get("failure",{"stage":"PREPARE","step":steps+1})})
                 return
+        if lab_profile:
+            stage_us=_lab_stage(1,stage_us)
         var segment: Dictionary = body.advance(DT, request.gravity, request.drag, prepared.get("selected_motion",null))
+        if lab_profile:
+            stage_us=_lab_stage(2,stage_us)
         var swept_clear := true
         var recovery_contact := {}
         if swept_guard != null:
@@ -270,11 +288,15 @@ func _physics_process(_delta: float) -> void:
                 return
             swept_clear = observed.get("continuous_clear",false)
             recovery_contact = observed.get("recovery_contact",{})
+        if lab_profile:
+            stage_us=_lab_stage(3,stage_us)
         steps += 1
         trace.append(segment.to)
         var status := ""
         var extra := {}
         var contact_check: Dictionary = body.inspect_contact_sdf(runtime, segment, request.revision, request.generation) if segment.hit else {}
+        if lab_profile:
+            stage_us=_lab_stage(4,stage_us)
         if not segment.terrain_hit or runtime.geometry_query.revision != request.revision or runtime.geo7_observation_generation() != request.generation:
             status = "UNKNOWN"
             if swept_guard != null:
@@ -305,10 +327,13 @@ func _physics_process(_delta: float) -> void:
                 swept_guard.stats["rest_window_support"] = segment.rest_window_support
                 swept_guard.stats["rest_window_peak"] = maxi(int(swept_guard.stats.get("rest_window_peak",0)),segment.rest_window_steps)
                 if body.lab_seed_proxy:
-                    var dwell: Dictionary=segment.get("spatial_rest",{})
-                    swept_guard.stats["spatial_rest"]=dwell
-                    if steps%1200==0 or segment.rest:
-                        print("HYD_LAB SCOUT_REST_PROGRESS steps=",steps," pos=",segment.to," mps=",body.motion_velocity.length()," strict=",segment.rest_window_steps," dwell=",dwell)
+                    if not lab_profile or steps%120==0 or segment.rest:
+                        var dwell: Dictionary=segment.get("spatial_rest",{})
+                        if dwell.is_empty():
+                            dwell=body.lab_rest_diagnostics()
+                        swept_guard.stats["spatial_rest"]=dwell
+                        if steps%1200==0 or segment.rest:
+                            print("HYD_LAB SCOUT_REST_PROGRESS steps=",steps," pos=",segment.to," mps=",body.motion_velocity.length()," strict=",segment.rest_window_steps," dwell=",dwell)
 
                 if runtime.geometry_query.revision != request.revision or runtime.geo7_observation_generation() != request.generation:
                     runtime.hybrid_charge_physics(Time.get_ticks_usec()-started,1+int(swept_guard.stats.native_ops)-prior_native)
@@ -370,6 +395,8 @@ func _physics_process(_delta: float) -> void:
                 linear_closed = true
         if status in ["","LIMIT","SPILL_REST_CANDIDATE"] and (swept_guard == null or (swept_clear and not linear_closed)):
             accepted_trace.append(segment.to)
+        if lab_profile:
+            _lab_stage(5,stage_us)
         runtime.hybrid_charge_physics(Time.get_ticks_usec()-started,1+int(swept_guard.stats.native_ops)-prior_native if proof_active else 1)
         if not status.is_empty():
             finish(status, extra)

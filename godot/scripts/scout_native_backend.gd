@@ -25,6 +25,7 @@ const LAB_COHESIVE_RESISTANCE := 0.0
 const LAB_SUPPORT_SPEED := 3.5
 const LAB_CONTACT_GAP := 0.075
 var lab_uncapped_support:=false
+var lab_lazy_diagnostics:=false
 var lab_contact_age := 0.0
 var lab_motion_stats := {"verified_contacts":0,"verified_upward":0,"impacts":0,
     "first_impact_in_mps":0.0,"first_impact_out_mps":0.0,"first_impact_time_s":0.0,
@@ -397,7 +398,8 @@ func finalize_verified_motion(segment: Dictionary, recovery_contact: Dictionary,
         lab_rest_reason="STATIONARY_STEPS" if strict_rest else "SPATIAL_DWELL" if spatial_rest else "BOUNDED_OSCILLATION" if bounded_rest else "NOT_REST"
         segment["rest"]=strict_rest or spatial_rest or bounded_rest
         segment["rest_reason"]=lab_rest_reason
-        segment["spatial_rest"]=lab_rest_diagnostics()
+        if not lab_lazy_diagnostics or segment.rest:
+            segment["spatial_rest"]=lab_rest_diagnostics()
     segment["rest_window_steps"] = rest_steps
     segment["rest_window_support"] = rest_support_count
     segment["velocity"] = motion_velocity

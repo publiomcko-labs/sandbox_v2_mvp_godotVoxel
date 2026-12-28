@@ -9,6 +9,9 @@ const STORAGE=preload("res://scripts/hydraulics/hydraulic_storage_control.gd")
 var ledger:=NETWORK.new()
 var nodes: Array[Dictionary]=[]
 var ports: Dictionary={}
+# At most one early search per basin before its canonical cut is accepted.
+# This is observation only: provisional receivers never enter the ledger.
+var early: Dictionary={}
 var revision: int
 var generation: int
 var geo: RefCounted
@@ -126,12 +129,23 @@ func retain_preview(id: int,view: Node3D) -> bool:
 
 func set_search_visible(enabled: bool) -> void:
     search_visible=enabled
+    for e in early.values():
+        var view: Node3D=e.get("preview")
+        if is_instance_valid(view):
+            view.set_search_visible(enabled)
     for n in nodes:
         if is_instance_valid(n.preview):
             n.preview.set_search_visible(enabled)
 
 func set_xray(enabled: bool) -> void:
     xray=enabled
+    for e in early.values():
+        var view: Node3D=e.get("preview")
+        if is_instance_valid(view):
+            view.set_xray(enabled)
+        var label: Label3D=e.get("label")
+        if is_instance_valid(label):
+            label.no_depth_test=enabled
     for n in nodes:
         if is_instance_valid(n.preview):
             n.preview.set_xray(enabled)
@@ -153,10 +167,11 @@ func admit(model: RefCounted,mouths: Array[Dictionary],rest: Vector3) -> int:
     if id<0:
         return -1
     var ctl:=VARIABLE.new()
-    ctl.open(geo,base,mouths,rest,initial,model)
-    nodes.append({"model":model,"base":true,"control":ctl,"sections":[],"routes":[],"mouths":mouths.duplicate(true),"surface":_mesh(STORAGE.CURRENT_COLOR),"render_head":NAN,"render_stock":-1,"ready_count":0,"small_retry":false,"extension_failed":false,"fault":"","history_models":[model],"preview":null,"marks":[],"rest":rest,"label":_label(rest+Vector3.UP*1.0,"Bacia %d | %s"%[id+1,"vazia" if initial==0 else "origem"],Color(0.4,0.85,1.0))})
+    ctl.open(geo,base,mouths,rest,initial,model,3)
+    nodes.append({"model":model,"base":true,"control":ctl,"sections":[],"routes":[],"mouths":mouths.duplicate(true),"surface":_mesh(STORAGE.CURRENT_COLOR),"render_head":NAN,"render_stock":-1,"ready_count":0,"wide_retry":false,"extension_failed":false,"fault":"","history_models":[model],"preview":null,"marks":[],"rest":rest,"label":_label(rest+Vector3.UP*1.0,"Bacia %d | %s"%[id+1,"vazia" if initial==0 else "origem"],Color(0.4,0.85,1.0))})
     nodes[id].surface.visible=false
     _mouth_visuals(id)
+    print("HYD_LAB AUTO_INITIAL_CONTROL basin=",id+1," requested_ticks=",ctl._requested," wide_limit_ticks=",ctl.initial_wide_limit," status=",ctl.status)
     print("HYD_LAB AUTO_BASIN PASS id=",id+1," base_ml=",base.capacity_ml," initial_ml=",initial," mouths=",mouths.size()," conserved=",ledger.conserved())
     return id
 
@@ -210,6 +225,7 @@ func _publish(id: int) -> bool:
     _mouth_visuals(id)
     print("HYD_LAB AUTO_CONTROL PASS basin=",id+1," cap_m=",float(c.profile.ceiling_ticks)/16.0," ports=",c.distinct_cuts()," stock_ml=",ledger.stocks[id])
     _reciprocal_links()
+    _reconcile_early(id)
     return true
 
 func work() -> void:
@@ -234,14 +250,13 @@ func work() -> void:
             _publish(i)
             return
         if c.status in ["BASE_ONLY","INCONCLUSIVE"]:
-            # A broad bank at +0.5m need not prevent a measured lower head.
-            # Retain the last accepted control; try a smaller initial band
-            # once. Never guess a width or extrapolate outside observation.
-            if n.base and not n.small_retry and c.jobs.size()>0 and c._requested>int(c._base.ceiling_ticks)+3:
-                n.small_retry=true
-                var lower: int=int(c._base.ceiling_ticks)+3
-                c._request(lower)
-                print("HYD_LAB AUTO_BANK_RETRY basin=",i+1," limit_ticks=",lower)
+            # Start close to the crest. If that narrow observed band
+            # cannot validate, try the original larger band once. No
+            # assumed bank, dropped cut or extrapolated capacity.
+            if n.base and not n.wide_retry and c.jobs.size()>0 and c._requested<c.initial_wide_limit:
+                n.wide_retry=true
+                c._request(c.initial_wide_limit)
+                print("HYD_LAB AUTO_BANK_RETRY basin=",i+1," limit_ticks=",c.initial_wide_limit," policy=WIDE_FALLBACK")
                 return
             if n.fault!=c.reason:
                 n.fault=c.reason
@@ -252,17 +267,13 @@ func work() -> void:
             _cursor=(i+1)%nodes.size()
             return
 
-func plans(key: Vector2i) -> Array[Dictionary]:
-    var n:=nodes[key.x]
-    var section: Dictionary=n.sections[key.y]
-    var path: PackedVector3Array=n.routes[key.y]
+func _plans_for(key: Vector2i,section: Dictionary,path: PackedVector3Array) -> Array[Dictionary]:
     if path.size()<4:
         return []
     var k:=int(section.get("route_outlet_index",0))
     if k<1 or k>=path.size()-1:
         return []
-    # Use the validated measured local path, not a fixture direction.
-    var mouth: Dictionary=n.mouths[key.y].duplicate(true)
+    var mouth: Dictionary=nodes[key.x].mouths[key.y].duplicate(true)
     mouth.position=path[k]
     mouth.approach=path[0]
     mouth.downstream=path[-1]
@@ -270,10 +281,24 @@ func plans(key: Vector2i) -> Array[Dictionary]:
     mouth.upstream_contact=false
     return OVERFLOW.plans(mouth)
 
+func is_early(key: Vector2i) -> bool:
+    return early.has(key.x) and early[key.x].key==key and early[key.x].state=="SCOUT"
+
+func plans(key: Vector2i) -> Array[Dictionary]:
+    var n:=nodes[key.x]
+    if ports.has(key):
+        return _plans_for(key,n.sections[key.y],n.routes[key.y])
+    if is_early(key):
+        return early[key.x].plans
+    var c: RefCounted=n.control
+    if key.y>=c._candidate.size() or key.y>=c._paths.size():
+        return []
+    return _plans_for(key,c._candidate[key.y],c._paths[key.y])
+
 func candidate() -> Vector2i:
-    # Breadth-first by admission order, lowest validated sill first within
-    # each basin. A dry receiver can discover its own mouths with source OFF.
-    # One ordered native job in flight; no volume/forecast launch gate.
+    # Canonical outlets first. Initial local-route witnesses may nominate
+    # an early Scout even while native source partition is still pending.
+    # Only one speculative route per basin, to avoid repeating aliases.
     var best:=Vector2i(-1,-1)
     var priority:=INF
     for key: Vector2i in ports:
@@ -285,21 +310,149 @@ func candidate() -> Vector2i:
         if best.x<0 or key.x<best.x or (key.x==best.x and (sill<priority or (sill==priority and key.y<best.y))):
             best=key
             priority=sill
+    if best.x>=0:
+        return best
+    for i in nodes.size():
+        var n:=nodes[i]
+        if not n.base or early.has(i):
+            continue
+        var c: RefCounted=n.control
+        if not c.status in ["PORTS","ROUTE","GEOMETRY","BASE_ONLY","INCONCLUSIVE"]:
+            continue
+        for j in mini(c._candidate.size(),c._paths.size()):
+            var key:=Vector2i(i,j)
+            if not plans(key).is_empty():
+                return key
     return best
 
 func started(key: Vector2i) -> void:
-    ports[key].state="SCOUT"
     var h:=ledger.level(key.x)
-    var sill:=float(nodes[key.x].sections[key.y].control_m)
+    var sill: float
+    var queued:=ledger.tick
+    var phase:="CANONICAL"
+    if ports.has(key):
+        ports[key].state="SCOUT"
+        queued=int(ports[key].get("queued_tick",ledger.tick))
+        sill=float(nodes[key.x].sections[key.y].control_m)
+    else:
+        var launch_plans:=plans(key)
+        var c: RefCounted=nodes[key.x].control
+        sill=float(c._candidate[key.y].control_m)
+        early[key.x]={"key":key,"state":"SCOUT","plans":launch_plans,"revision":revision,"generation":generation}
+        phase="LOCAL_WITNESS"
+        print("HYD_LAB AUTO_EARLY_QUEUED basin=",key.x+1," mouth=",key.y+1," tick=",ledger.tick," control_state=",c.status," no_transfer=true")
     if h<sill:
         prelaunches+=1
-    print("HYD_LAB AUTO_SCOUT_TRIGGER basin=",key.x+1," port=",key.y+1," head_m=",h," sill_m=",sill," before_spill=",h<sill," tick=",ledger.tick," policy=EAGER"," stock_ml=",ledger.stocks[key.x]," source_on=",source_on," queued_tick=",ports[key].get("queued_tick",ledger.tick))
+    print("HYD_LAB AUTO_SCOUT_TRIGGER basin=",key.x+1," port=",key.y+1," head_m=",h," sill_m=",sill," before_spill=",h<sill," tick=",ledger.tick," policy=EAGER"," phase=",phase," stock_ml=",ledger.stocks[key.x]," source_on=",source_on," queued_tick=",queued)
 
 func reject(key: Vector2i,reason: String) -> void:
-    if ports.has(key):
+    if is_early(key):
+        early[key.x].state="BLOCKED"
+        early[key.x].reason=reason
+    elif ports.has(key):
         ports[key].state="BLOCKED"
         ports[key].reason=reason
     print("HYD_LAB AUTO_ROUTE_PENDING port=",key," reason=",reason," conserved=",ledger.conserved())
+
+func record_early(key: Vector2i,plan: Dictionary,path: PackedVector3Array,rest: Vector3,model: RefCounted=null,mouths: Array[Dictionary]=[],view: Node3D=null) -> bool:
+    if not current() or not is_early(key) or not OVERFLOW.departure(plan,path,rest,nodes[key.x].model,revision,generation).ok:
+        return false
+    var target:=receiver_at(rest)
+    if target==-2 or target==key.x:
+        return false
+    if target<0:
+        if not _disjoint(model) or not model.water_contains(revision,generation,rest) or not STORAGE.valid(model.storage_profile(revision,generation)) or not is_instance_valid(view) or view.top_count<=0:
+            return false
+    var e: Dictionary=early[key.x]
+    e.state="OBSERVED"
+    e.plan=plan.duplicate(true)
+    e.path=path.duplicate()
+    e.rest=rest
+    e.model=model
+    e.mouths=mouths.duplicate(true)
+    e.preview=view
+    if is_instance_valid(view):
+        view.set_search_visible(search_visible)
+        view.set_xray(xray)
+        e.label=_label(rest+Vector3.UP*0.8,"Receptor candidato B%d | sem transferencia"%[key.x+1],Color(0.4,0.85,1.0))
+    print("HYD_LAB AUTO_EARLY_RECEIVER PASS basin=",key.x+1," mouth=",key.y+1," existing=",target>=0," preview=",is_instance_valid(view)," provisional_ml=0 existing_stock_ml=",ledger.stocks[target] if target>=0 else 0," no_transfer=true")
+    return true
+
+func _drop_early(id: int,why: String) -> void:
+    if not early.has(id):
+        return
+    var e: Dictionary=early[id]
+    for visual in [e.get("preview"),e.get("label")]:
+        if is_instance_valid(visual) and not visual.is_queued_for_deletion():
+            visual.queue_free()
+    early.erase(id)
+    print("HYD_LAB AUTO_EARLY_RETIRED basin=",id+1," reason=",why)
+
+func _same_plan(a: Dictionary,b: Dictionary) -> bool:
+    return Vector3(a.start).is_equal_approx(b.start) and Vector3(a.direction).is_equal_approx(b.direction) and Vector3(a.forward).is_equal_approx(b.forward) and is_equal_approx(float(a.min_advance),float(b.min_advance)) and is_equal_approx(float(a.speed),float(b.speed))
+
+func _reconcile_early(id: int) -> void:
+    if not early.has(id):
+        return
+    var e: Dictionary=early[id]
+    if e.state!="OBSERVED" or e.revision!=revision or e.generation!=generation:
+        _drop_early(id,"NO_CURRENT_EARLY_RECEIVER")
+        return
+    # The accepted representative may change during cut retries. Reuse
+    # only a Scout actually launched from the final canonical plan, with
+    # departure rechecked against the newly published source footprint.
+    var match_key:=Vector2i(-1,-1)
+    for j in nodes[id].sections.size():
+        var key:=Vector2i(id,j)
+        if not ports.has(key) or ports[key].state!="UNSEEN":
+            continue
+        for plan in plans(key):
+            if _same_plan(plan,e.plan) and OVERFLOW.departure(plan,e.path,e.rest,nodes[id].model,revision,generation).ok:
+                if match_key.x>=0 and match_key!=key:
+                    _drop_early(id,"AMBIGUOUS_CANONICAL_ROUTE")
+                    return
+                match_key=key
+    if match_key.x<0:
+        _drop_early(id,"CANONICAL_ROUTE_CHANGED")
+        return
+    var target:=receiver_at(e.rest)
+    var reused:=target>=0
+    if target==id or target==-2:
+        _drop_early(id,"SELF_OR_AMBIGUOUS")
+        return
+    if target<0:
+        var view: Node3D=e.get("preview")
+        if not is_instance_valid(view) or view.top_count<=0 or view.is_queued_for_deletion():
+            _drop_early(id,"PREVIEW_UNAVAILABLE")
+            return
+        target=admit(e.model,e.mouths,e.rest)
+        if target<0:
+            _drop_early(id,"RECEIVER_OVERLAP_OR_PROFILE")
+            return
+        if not retain_preview(target,view):
+            fault="EARLY_PREVIEW_COMMIT"
+            _drop_early(id,fault)
+            return
+        e.preview=null
+    ports[match_key].state="SCOUT"
+    if not connect_receiver(match_key,target,e.path,reused):
+        reject(match_key,"EARLY_LINK_COMMIT")
+        fault="EARLY_LINK_COMMIT"
+        _drop_early(id,fault)
+        return
+    print("HYD_LAB AUTO_EARLY_PROMOTED PASS basin=",id+1," port=",match_key.y+1," receiver=",target+1," conserved=",ledger.conserved())
+    _drop_early(id,"PROMOTED")
+
+func retry_pending() -> void:
+    for key: Vector2i in ports:
+        if ports[key].state=="BLOCKED":
+            ports[key]={"state":"UNSEEN","queued_tick":ledger.tick}
+    for i in nodes.size():
+        if early.has(i) and early[i].state=="BLOCKED":
+            _drop_early(i,"MANUAL_RETRY")
+        var c: RefCounted=nodes[i].control
+        if nodes[i].base and c.status=="BASE_ONLY":
+            c.retry_base()
 
 func connect_receiver(key: Vector2i,b: int,path: PackedVector3Array,reused: bool) -> bool:
     if not ports.has(key) or ports[key].state!="SCOUT" or key.x==b or b<0 or b>=nodes.size() or path.size()<2:
@@ -398,11 +551,17 @@ func status_line() -> String:
             queued+=1
         elif ports[key].state=="SCOUT":
             scouting+=1
+    var provisional:=0
+    for e in early.values():
+        if e.state=="SCOUT":
+            scouting+=1
+        elif e.state=="OBSERVED":
+            provisional+=1
     for packet in ledger.packets:
         if first_due<0 or int(packet.due)<first_due:
             first_due=int(packet.due)
     var eta:="sem pacotes" if first_due<0 else "proxima chegada em %.1f s sim."%[maxi(0,first_due-ledger.tick)*NETWORK.DT]
-    return "%d bacias (%d vazias) | %d bocas na fila, %d Scout | %s"%[nodes.size(),dry,queued,scouting,eta]
+    return "%d bacias (%d vazias) | %d receptores candidatos | %d bocas na fila, %d Scout | %s"%[nodes.size(),dry,provisional,queued,scouting,eta]
 
 func _inflight_spans() -> Dictionary:
     # Each packet occupies one tick of visual travel. Keep gaps; don't paint
@@ -496,6 +655,8 @@ func draw() -> bool:
     return true
 
 func close() -> void:
+    for id in early.keys():
+        _drop_early(id,"SESSION_CLOSE")
     for n in nodes:
         for visual in [n.surface,n.preview,n.label]+n.marks:
             if is_instance_valid(visual) and not visual.is_queued_for_deletion():

@@ -56,6 +56,7 @@ var initial_ml:=0
 var _same_epoch_extension:=false
 var blocked_input_ml:=0
 var ready_count:=0
+var initial_wide_limit:=0
 
 func conserved() -> bool:
     var total:=0
@@ -104,7 +105,7 @@ func _fail(why: String,allow_base: bool=true) -> bool:
 func current() -> bool:
     return is_instance_valid(geo) and geo.revision==revision and geo._generation_matches(generation)
 
-func open(g: RefCounted,base: Dictionary,mouths: Array[Dictionary],seed: Vector3,initial: int,retained_base: RefCounted=null) -> bool:
+func open(g: RefCounted,base: Dictionary,mouths: Array[Dictionary],seed: Vector3,initial: int,retained_base: RefCounted=null,initial_band_ticks: int=9) -> bool:
     if not STORAGE.valid(base) or base.get("partitioned_water",false) or mouths.is_empty() or mouths.size()>MAX_PORTS or initial<0 or initial>int(base.capacity_ml):
         return _fail("BASE_OR_PORT_INVENTORY")
     geo=g
@@ -119,13 +120,19 @@ func open(g: RefCounted,base: Dictionary,mouths: Array[Dictionary],seed: Vector3
     initial_ml=initial
     if not current() or not seed.is_finite():
         return _fail("BASE_EPOCH")
-    var min_limit:=int(base.ceiling_ticks)+9
+    # Only the auto-network lab asks for a smaller initial control; the
+    # controlled-head/free-export lab keeps the original +9 ticks.
+    var band:=clampi(initial_band_ticks,3,9)
+    var min_limit:=int(base.ceiling_ticks)+band
+    initial_wide_limit=int(base.ceiling_ticks)+9
     for mouth in mouths:
         var j:=MOUTH.new()
         if not j.open_anchor(geo,mouth,revision,generation,true):
             return _fail("PORT_ANCHOR")
         jobs.append(j)
-        min_limit=maxi(min_limit,ceili(float(mouth.position.y)*16.0)+8)
+        var crest:=ceili(float(mouth.position.y)*16.0)
+        min_limit=maxi(min_limit,crest+band-1)
+        initial_wide_limit=maxi(initial_wide_limit,crest+8)
     port_ml.resize(jobs.size())
     actual_lps.resize(jobs.size())
     _remainder.resize(jobs.size())

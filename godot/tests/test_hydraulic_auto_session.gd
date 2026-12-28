@@ -14,6 +14,8 @@ class Model extends RefCounted:
         return other.id==id
     func water_contains(_r: int,_g: int,point: Vector3) -> bool:
         return absf(point.x-id*10.0)<1.0
+    func water_covers(r: int,g: int,point: Vector3) -> bool:
+        return water_contains(r,g,point)
     func storage_profile(_r: int,_g: int) -> Dictionary:
         var curve:=PackedInt64Array()
         for k in 65:
@@ -38,9 +40,67 @@ func _preview(parent: Node3D,at: float) -> Node3D:
         return null
     return view
 
+# Reproduce a source still in native GEOMETRY after the first local route.
+# With no accepted cut, the dry DOM receipt cannot create stock or a link.
+func _early_case(terrain: Node3D,changed: bool) -> bool:
+    var s:=SESSION.new(Geo.new(),terrain,0,1)
+    var empty: Array[Dictionary]=[]
+    if s.admit(Model.new(0),empty,Vector3.ZERO)!=0:
+        return false
+    var section: Dictionary={"anchor":Vector3(0,3.8,0),"forward":Vector2.RIGHT,"normal":Vector2(0,1),"route_outlet_index":1,"control_m":3.8,"level_m":4.0,"native_rating":{"area_m2":0.2,"floor_m":3.8,"strips":PackedFloat64Array([3.8,4.0,0.0,2.0,3.8])},"native_faces":PackedFloat64Array([-1.0,3.8,1.0,4.0,-1.0,4.0,3.8])}
+    var route:=PackedVector3Array([Vector3(-1,3.6,0),Vector3(0,3.8,0),Vector3(1,3.7,0),Vector3(2,3.5,0)])
+    var c: RefCounted=s.nodes[0].control
+    c._candidate.assign([section])
+    c._paths.assign([route])
+    c.status="GEOMETRY"
+    s.nodes[0].mouths=[{}]
+    var key:=s.candidate()
+    if key!=Vector2i(0,0) or s.ports.size()!=0 or s.source_on:
+        return false
+    s.started(key)
+    var plans: Array[Dictionary]=s.plans(key)
+    if not s.is_early(key) or plans.is_empty() or s.candidate()!=Vector2i(-1,-1):
+        return false
+    var plan: Dictionary=plans[0]
+    var rest:=Vector3(10,0,0)
+    var trajectory:=PackedVector3Array([plan.start,Vector3(2,3.5,0),rest])
+    var view:=_preview(terrain,10)
+    var old_stock:=s.ledger.stocks[0]
+    if s.record_early(key,plan,PackedVector3Array([plan.start,Vector3(2,3.5,0),Vector3.ZERO]),Vector3.ZERO,Model.new(1),empty,view):
+        return false # a Scout returning to its own source is not an outlet
+    if not s.record_early(key,plan,trajectory,rest,Model.new(1),empty,view):
+        return false
+    if s.nodes.size()!=1 or s.ledger.links.size()!=0 or not s.step() or s.ledger.stocks[0]!=old_stock or s.ledger.transit_ml()!=0 or not view.get_child(1).visible:
+        return false
+    c.model=s.nodes[0].model
+    c.profile=s.ledger.profiles[0]
+    c.sections.assign([section])
+    var final_path:=route.duplicate()
+    if changed:
+        for j in final_path.size():
+            final_path[j]+=Vector3(0,0,1)
+    c.routes.assign([final_path])
+    c.ready_count=1
+    c.status="READY"
+    if not s._publish(0) or not s.ledger.conserved() or s.ledger.stocks[0]!=old_stock or not s.early.is_empty():
+        return false
+    if changed:
+        if s.nodes.size()!=1 or s.ledger.links.size()!=0 or s.candidate()!=key or not view.is_queued_for_deletion():
+            return false
+    else:
+        if s.nodes.size()!=2 or s.ledger.links.size()!=1 or s.ledger.stocks[1]!=0 or s.nodes[1].preview!=view or view.is_queued_for_deletion() or s.ports[key].state!="LINKED" or s.candidate()!=Vector2i(-1,-1):
+            return false
+    s.close()
+    return true
+
 func _run() -> void:
     var terrain:=Node3D.new()
     root.add_child(terrain)
+    if not _early_case(terrain,false) or not _early_case(terrain,true):
+        push_error("HYD AUTO ADAPTER FAIL early route reconciliation")
+        quit(1)
+        return
+    print("HYD AUTO EARLY RECEIVER FOCAL PASS before_native_cut=true no_water_before_cut=true source_return_rejected=true retained_preview=true exact_plan_promoted=true changed_plan_rejected=true")
     var s:=SESSION.new(Geo.new(),terrain,0,1)
     var empty: Array[Dictionary]=[]
     if s.admit(Model.new(0),empty,Vector3.ZERO)!=0 or s.admit(Model.new(1),empty,Vector3(10,0,0))!=1 or s.admit(Model.new(1),empty,Vector3(10,0,0))!=-1:
