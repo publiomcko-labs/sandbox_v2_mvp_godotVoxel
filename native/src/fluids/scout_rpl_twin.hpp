@@ -379,7 +379,30 @@ inline std::optional<Certified> make_scout_basin(Twin& tw, Vec3 pit, const std::
             if (q.y < key.y - 1e-9 || (std::abs(q.y - key.y) <= 1e-9 && (q.x < key.x || (q.x == key.x && q.z < key.z)))) key = q;
         id = "scout:pit:" + std::to_string(static_cast<long long>(std::floor(key.x))) + "_" +
              std::to_string(static_cast<long long>(std::floor(key.y * 2.0))) + "_" + std::to_string(static_cast<long long>(std::floor(key.z)));
-        if (tw.graph && tw.graph->has_basin(id)) id = "scout:basin:" + std::to_string(++tw.scout_seq);
+        if (tw.graph && tw.graph->has_basin(id) && forced_id.empty()) {
+            // The spill of a basin landed inside that same basin's own hollow: the rim it spills over is false.
+            // Wall it off and re-certify up to the next real exit instead of creating a twin body.
+            const auto lit = tw.scout_landings.find(id);
+            bool self = false;
+            if (lit != tw.scout_landings.end())
+                for (const Vec3& q : lit->second)
+                    self = self || (std::abs(q.x - pit.x) < 1.5 && std::abs(q.z - pit.z) < 1.5 && std::abs(q.y - pit.y) < 1.5);
+            if (self && tw.blocked_rims.size() < 16) {
+                for (const auto& [mid, m] : tw.graph->mouths()) {
+                    if (m.basin != id) continue;
+                    bool dup = false;
+                    for (const Vec3& b : tw.blocked_rims)
+                        dup = dup || (std::abs(b.x - m.position.x) < 1.0 && std::abs(b.z - m.position.z) < 1.0 && std::abs(b.y - m.position.y) < 1.5);
+                    if (dup) continue;
+                    tw.blocked_rims.push_back(m.position);
+                    tw.bodies.clear();
+                    tw.force_rebuild = true;
+                    tw.pit_log.push_back("SELF_SPILL_BLOCK|" + id);
+                    return std::nullopt;
+                }
+            }
+            id = "scout:basin:" + std::to_string(++tw.scout_seq);
+        }
     }
     Certified c;
     c.basin.id = id;
@@ -1059,8 +1082,8 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
                         }
                     if (merged) continue;
                     auto c = make_scout_basin(tw, pt);
-                    if (!c) {
-                        rep.lost_litres += static_cast<double>(n);
+                    if (!c) {  // no body yet (e.g. a rim was just walled off): the water waits, delivered after the re-certification
+                        if (n > 0) tw.delayed.push_back({pt, n, sim_s + 1.0});
                         continue;
                     }
                     const std::string sid = c->basin.id;
@@ -1199,6 +1222,16 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
                 if (target.empty())  // the pit is no longer a basin of its own: nearest scout basin, else lost
                     for (const auto& [sid, pt] : tw.scout_points)
                         if (tw.graph->has_basin(sid) && std::abs(pt.x - it->pt.x) < 6.0 && std::abs(pt.z - it->pt.z) < 6.0) { target = sid; break; }
+                if (target.empty()) {  // last resort: the nearest scout basin anywhere, else the nearest RPL basin
+                    double best = 1e30;
+                    for (const auto& [sid, pt] : tw.scout_points) {
+                        if (!tw.graph->has_basin(sid)) continue;
+                        const double dd = (pt.x - it->pt.x) * (pt.x - it->pt.x) + (pt.z - it->pt.z) * (pt.z - it->pt.z);
+                        if (dd < best) { best = dd; target = sid; }
+                    }
+                    if (target.empty() && !tw.basin_ids.empty()) target = tw.basin_ids.front();
+                    if (!target.empty() && !tw.graph->has_basin(target)) target.clear();
+                }
                 if (target.empty()) rep.lost_litres += static_cast<double>(it->litres);
                 else if (it->litres > 0) tw.graph->inject(target, it->litres);
                 it = tw.delayed.erase(it);
