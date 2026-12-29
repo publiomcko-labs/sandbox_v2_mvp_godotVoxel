@@ -74,6 +74,7 @@ var _frontier_activation_m:=INF
 var _outlet_scan: RefCounted
 var _outlet_scanned_caps: Dictionary={}
 var _ridge_candidate: Dictionary={}
+var _outlet_receipt: Dictionary={}
 var cache_receipt: Dictionary={}
 
 func _retaining_cuts() -> bool:
@@ -102,11 +103,94 @@ func _start_outlet_scan() -> bool:
     print("HYD_LAB VARIABLE_OUTLET_SCAN cap_m=",cap," activation_m=",_frontier_activation_m," revision=",revision)
     return true
 
+# A candidate above the witnessed first bank crest is not active at
+# this cap. Keep its identity in the receipt, rather than treating it as
+# a lower escape or silently deleting it. Anything at/below the crest
+# remains unresolved unless its observed route crosses a known native cut.
+func _crest_inventory_proof(receipt: Dictionary) -> Dictionary:
+    if not _ridge_matches_cap() or receipt.get("status")!="OBSERVED_LOCAL_INVENTORY" or receipt.get("partial",true) or receipt.get("authorized",true):
+        return {}
+    var observed: Array=receipt.get("mouths",[])
+    # A prior, still unpublished candidate cannot disappear merely because
+    # this scan did not nominate it again.
+    for i in range(sections.size(),_mouths.size()):
+        var found:=false
+        for candidate: Dictionary in observed:
+            if candidate.get("position")==_mouths[i].get("position") and candidate.get("revision")==revision and candidate.get("generation")==generation:
+                found=true
+                break
+        if not found:
+            print("HYD_LAB VARIABLE_CREST_CACHE_DEFER reason=UNRECONCILED_PREVIOUS_OUTLET position=",_mouths[i].get("position"))
+            return {}
+    var deferred: Array[Dictionary]=[]
+    for mouth: Dictionary in observed:
+        var pos: Vector3=mouth.get("position",Vector3.INF)
+        if not pos.is_finite() or mouth.get("status")!="OBSERVED_LOCAL_RIM" or mouth.get("revision")!=revision or mouth.get("generation")!=generation or mouth.get("authorized",true):
+            return {}
+        var path: PackedVector3Array=mouth.get("launch_path",PackedVector3Array()).duplicate()
+        var approach: Vector3=mouth.get("approach",Vector3.INF)
+        var downstream: Vector3=mouth.get("downstream",Vector3.INF)
+        if path.size()<2 or not approach.is_finite() or not downstream.is_finite() or not path[0].is_equal_approx(pos) or not path[-1].is_equal_approx(downstream) or downstream.y>=pos.y-0.199:
+            return {}
+        path.insert(0,approach)
+        for k in range(1,path.size()):
+            if not path[k].is_finite() or absf(Vector2(path[k].x-path[k-1].x,path[k].z-path[k-1].z).length()-0.5)>0.001:
+                return {}
+        var owner:=-1
+        for i in sections.size():
+            var cut: Dictionary=sections[i]
+            if cut.has("alias_of") or not cut.has("native_faces"):
+                continue
+            var faces: PackedFloat64Array=cut.native_faces
+            if faces.is_empty() or faces.size()%7!=0:
+                continue
+            var anchor: Vector3=cut.anchor
+            if Vector2(pos.x-anchor.x,pos.z-anchor.z).length()>PARTITION.MAX_ANCHOR_DISTANCE:
+                continue
+            var dir:=Vector2(downstream.x-approach.x,downstream.z-approach.z).normalized()
+            if dir.dot(cut.forward)<0.7071 or absf(pos.y-float(cut.control_m))>PARTITION.MAX_CONTROL_DELTA:
+                continue
+            for crossing in PARTITION.crossings(cut,path):
+                if float(crossing.y)<=float(_ridge_candidate.cap_m)+0.001 and NATIVE_RATING.supports(faces,crossing.u,crossing.bed,float(_ridge_candidate.cap_m)):
+                    if owner>=0 and owner!=i:
+                        return {}
+                    owner=i
+                    break
+        if owner>=0:
+            continue
+        if pos.y<=float(_ridge_candidate.peak_m)+0.001:
+            print("HYD_LAB VARIABLE_CREST_CACHE_DEFER reason=OUTLET_AT_OR_BELOW_CREST position=",pos," peak_m=",_ridge_candidate.peak_m)
+            return {}
+        deferred.append(mouth.duplicate(true))
+    var proof:=_ridge_candidate.duplicate(true)
+    proof.inventory_complete=true
+    proof.higher_candidates=deferred
+    proof.inventory_samples=int(receipt.get("samples",0))
+    return proof
+
+func _finish_crest_cache() -> bool:
+    if _outlet_receipt.get("cap_ticks")!=limit_ticks or _outlet_receipt.get("revision")!=revision or _outlet_receipt.get("generation")!=generation:
+        return false
+    var proof:=_crest_inventory_proof(_outlet_receipt.receipt)
+    if proof.is_empty():
+        if _ridge_matches_cap():
+            print("HYD_LAB VARIABLE_CREST_CACHE_DEFER reason=INVENTORY_NOT_RECONCILED cap_m=",_ridge_candidate.cap_m," peak_m=",_ridge_candidate.peak_m," partial=",_outlet_receipt.receipt.get("partial",true)," mouths=",_outlet_receipt.receipt.get("mouths",[]).size())
+        return false
+    cache_receipt=proof
+    print("HYD_LAB VARIABLE_CREST_CACHE_OBSERVED port=",int(proof.port)+1," cap_m=",proof.cap_m," peak_m=",proof.peak_m," drop_m=",proof.drop_m," revision=",revision," generation=",generation," higher_candidates=",proof.higher_candidates.size()," provisional=true")
+    _fail("CREST_FLOW_CACHE_OBSERVED")
+    return true
+
 func _work_outlet_scan() -> bool:
     if not _outlet_scan.work(64,1500):
         return false
     var receipt: Dictionary=_outlet_scan.result()
     _outlet_scan=null
+    _outlet_receipt={"cap_ticks":limit_ticks,"revision":revision,"generation":generation,"receipt":receipt.duplicate(true)}
+    # Check actual crest ownership first. Higher candidates stay recorded,
+    # but do not force an impossible extension across the lower bank ridge.
+    if _finish_crest_cache():
+        return false
     var added:=0
     var unresolved:=0
     for mouth: Dictionary in receipt.get("mouths",[]):
@@ -130,20 +214,12 @@ func _work_outlet_scan() -> bool:
         added+=1
     print("HYD_LAB VARIABLE_OUTLET_SCAN_RESULT added=",added," unresolved=",unresolved," partial=",receipt.get("partial",true)," samples=",receipt.get("samples",0)," cap_ticks=",limit_ticks)
     if added==0:
-        # Only positive crest evidence, a complete local inventory with
-        # no new outlet, and the unchanged admitted control can arm it.
-        if unresolved==0 and not receipt.get("partial",true) and _ridge_matches_cap() and jobs.size()==sections.size():
-            cache_receipt=_ridge_candidate.duplicate(true)
-            cache_receipt["inventory_complete"]=true
-            print("HYD_LAB VARIABLE_CREST_CACHE_OBSERVED port=",int(cache_receipt.port)+1," cap_m=",cache_receipt.cap_m," peak_m=",cache_receipt.peak_m," drop_m=",cache_receipt.drop_m," revision=",revision," generation=",generation," provisional=true")
-            return _fail("CREST_FLOW_CACHE_OBSERVED")
         return _fail("HIGHER_OUTLET_NOT_OBSERVED")
     port_ml.resize(jobs.size())
     actual_lps.resize(jobs.size())
     _remainder.resize(jobs.size())
     _bank_failed_ticks=2147483647
     _frontier_activation_m=INF
-    _ridge_candidate.clear()
     return _request(maxi(limit_ticks+3,_bank_min_ticks))
 
 
@@ -154,12 +230,20 @@ func _ridge_matches_cap() -> bool:
     return i>=0 and i<sections.size() and not sections[i].has("alias_of") and _ridge_candidate.revision==revision and _ridge_candidate.generation==generation and absf(float(limit_ticks)/16.0-float(_ridge_candidate.cap_m))<0.0001 and _ridge_candidate.anchor==sections[i].anchor and _ridge_candidate.forward==sections[i].forward
 
 func _remember_ridge(s: Dictionary) -> void:
-    if not _retaining_cuts() or _scan>=sections.size() or sections[_scan].has("alias_of") or jobs.size()!=sections.size():
+    if not _retaining_cuts() or _scan>=sections.size() or sections[_scan].has("alias_of"):
         return
     if s.get("anchor")!=sections[_scan].anchor or s.get("forward")!=sections[_scan].forward:
         return
     var observed:=MOUTH.observed_bank_crest(s,float(limit_ticks)/16.0)
     if observed.is_empty():
+        if s.get("reason","").contains("NO_DRY_BANK_WITHIN_"):
+            var side:=int(s.get("bank_side",0))
+            var heights: PackedFloat64Array=s.get("left" if side<0 else "right",PackedFloat64Array())
+            var peak:=-INF
+            for h in heights:
+                if is_finite(h):
+                    peak=maxf(peak,h)
+            print("HYD_LAB VARIABLE_BANK_CREST_REJECT port=",_scan+1," cap_m=",float(limit_ticks)/16.0," sampled_peak_m=",peak," side=",side," span_m=",s.get("left_span_m" if side<0 else "right_span_m",0.0)," reason=NO_POSITIVE_ADJACENT_CREST")
         return
     observed.merge({"port":_scan,"revision":revision,"generation":generation})
     _ridge_candidate=observed
@@ -170,13 +254,16 @@ func _remember_ridge(s: Dictionary) -> void:
 # positive head band above the last exact storage prefix. Never retract a
 # published capacity or alter a previously admitted cut direction.
 func _bank_retry(why: String, native_geometry: bool=false) -> bool:
-    if not bank_recovery_enabled or (not native_geometry and not why.contains("NO_DRY_BANK_WITHIN_")):
+    var crest_failure:=why.contains("OBSERVED_BANK_CREST_AT_RETAINED_CAP")
+    if not bank_recovery_enabled or (not native_geometry and not why.contains("NO_DRY_BANK_WITHIN_") and not crest_failure):
         return _fail(why)
     _bank_failed_ticks=mini(_bank_failed_ticks,_requested)
     var retained:=int(_base.ceiling_ticks) if model==null else limit_ticks
     var minimum:=maxi(retained+1,_bank_min_ticks)
-    if _requested<=minimum:
-        if (why.begins_with("SOURCE_CAPTURE_LIMIT_") or (why.contains("NO_DRY_BANK_WITHIN_") and _ridge_matches_cap())) and _start_outlet_scan():
+    if _requested<=minimum or crest_failure:
+        if _ridge_matches_cap() and _finish_crest_cache():
+            return false
+        if (why.begins_with("SOURCE_CAPTURE_LIMIT_") or ((why.contains("NO_DRY_BANK_WITHIN_") or crest_failure) and _ridge_matches_cap())) and _start_outlet_scan():
             return true
         return _fail(why)
     var span:=_requested-retained
@@ -323,6 +410,7 @@ func edit(bounds: AABB,next_revision: int,command: int) -> bool:
     _bank_failed_ticks=2147483647
     _frontier_activation_m=INF
     _outlet_scanned_caps.clear()
+    _outlet_receipt.clear()
     _ridge_candidate.clear()
     cache_receipt.clear()
     for job in jobs:
@@ -594,6 +682,8 @@ func _next_port() -> bool:
         _scan+=1
     if _scan<jobs.size():
         status="PORTS"
+        if bank_recovery_enabled:
+            jobs[_scan].configure_crest_cap(float(limit_ticks)/16.0 if _retaining_cuts() and _scan<sections.size() else NAN)
         return jobs[_scan].request_absolute(float(_requested)/16.0) or _fail("PORT_NEXT_REQUEST")
     return _start_cuts()
 
@@ -791,6 +881,9 @@ func work() -> bool:
     model=candidate_model
     model_revision=revision
     profile=next
+    if limit_ticks!=_requested:
+        _ridge_candidate.clear()
+        _outlet_receipt.clear()
     limit_ticks=_requested
     if _frontier_activation_m<float(limit_ticks)/16.0-0.0001:
         _frontier_activation_m=INF

@@ -50,6 +50,7 @@ var _bank_trial:=0
 var _bank_side:=0
 var _native_affine:=false
 var _native_preferred_trial:=-1
+var _retained_crest_cap:=NAN
 
 # Only for an uncommitted cut rejected by the native geometry. Keep the
 # anchor, and resurvey both actual banks and the downstream route.
@@ -72,6 +73,11 @@ func configure_bank_search(lo: Vector3i,hi: Vector3i,allow_reorient: bool) -> vo
     _bank_network=true
     _bank_reorient=allow_reorient
     _bank_envelope=Rect2(Vector2(lo.x,lo.z),Vector2(hi.x-lo.x,hi.z-lo.z))
+
+# Only the already published native cut can stop growing at a measured
+# adjacent crest. Never stop the initial discovery or a new candidate.
+func configure_crest_cap(cap: float) -> void:
+    _retained_crest_cap=cap
 
 func _select_bank_cut(trial: Dictionary) -> void:
     _calibration_receipt=trial.duplicate(true)
@@ -560,20 +566,79 @@ func work(budget: int=24,time_us: int=2000) -> bool:
             _left=hs
         else:
             _right=hs
+        # Probe the first crest at the previous dry bank, not the highest
+        # arbitrary hill at the end of a 32 m section. Only inspect a bounded
+        # neighbourhood and wait for actual descent samples beyond that peak.
+        if _bank_network and is_finite(_retained_crest_cap) and _level>=_retained_crest_cap+0.0624:
+            var span:=float(_extent_left if side<0 else _extent_right)*STEP
+            if float(hs.size()-1)*STEP>=maxf(0.5,span-0.25+0.5) and not adjacent_bank_peak(hs,_retained_crest_cap,STEP,span,_level).is_empty():
+                _bank_side=side
+                _fail("OBSERVED_BANK_CREST_AT_RETAINED_CAP")
+                return true
     return false
+
+# First local ridge next to the previous dry bracket; remote higher terrain
+# is a different bank, not evidence that this original cut can widen.
+# All samples involved must be observed and finite, with sustained drop.
+static func adjacent_bank_peak(hs: PackedFloat64Array,cap: float,step: float,prior_span: float,requested: float) -> Dictionary:
+    if not is_finite(cap) or not is_finite(step) or step<=0.0 or not is_finite(prior_span) or prior_span<step or not is_finite(requested) or requested<cap+0.0624:
+        return {}
+    var lo:=maxi(1,floori((prior_span-0.25)/step))
+    var hi:=mini(hs.size()-3,ceili((prior_span+2.0)/step))
+    var descent:=maxi(2,ceili(0.5/step))
+    if hs.size()<descent+2:
+        return {}
+    # No holes in the connected witness, and no actually dry sample before
+    # the crest at this requested head. Reject a plateau, wall or unknown.
+    for i in mini(hs.size(),hi+descent+1):
+        if not is_finite(hs[i]):
+            return {}
+    for i in range(lo,hi+1):
+        var peak:=hs[i]
+        if peak<cap-0.001 or peak>cap+0.0626 or peak>=requested+0.001 or peak-hs[0]<0.05 or peak<hs[i-1] or hs[i+1]>peak:
+            continue
+        var valid:=true
+        for k in range(i):
+            if hs[k]>peak+0.001:
+                valid=false
+                break
+        if not valid:
+            continue
+        # Measure at least half a metre after the peak, up to two metres.
+        for j in range(i+1,mini(hs.size(),i+ceili(2.0/step)+1)):
+            if not is_finite(hs[j]):
+                return {}
+            if hs[j]>peak+0.001:
+                break
+            if j>=i+descent and peak-hs[j]>=0.125:
+                return {"at":i,"peak_m":peak,"drop_m":peak-hs[j],"span_m":float(j-i)*step}
+    return {}
 
 # A budget failure is NOT evidence of a ridge. Require an actual peak
 # on the failed transverse side, close to the last admitted waterline,
 # with measured descent beyond it. A wall/unknown/flat bank cannot arm
 # the optional through-flow approximation.
 static func observed_bank_crest(s: Dictionary,cap: float) -> Dictionary:
-    if s.get("reason")!="NO_DRY_BANK_WITHIN_OBSERVED_ENVELOPE" or not s.get("anchor_locked",false) or not is_finite(cap):
+    if s.get("reason") not in ["NO_DRY_BANK_WITHIN_OBSERVED_ENVELOPE","OBSERVED_BANK_CREST_AT_RETAINED_CAP"] or not s.get("anchor_locked",false) or not is_finite(cap):
         return {}
     var side:=int(s.get("bank_side",0))
     if side not in [-1,1]:
         return {}
     var hs: PackedFloat64Array=s.get("left" if side<0 else "right",PackedFloat64Array())
     if hs.size()<5:
+        return {}
+    if s.has("retained_bank_span_m"):
+        var near:=adjacent_bank_peak(hs,cap,float(s.step_m),float(s.get("retained_bank_span_m",NAN)),float(s.get("level_m",NAN)))
+        if near.is_empty():
+            return {}
+        var anchor: Vector3=s.anchor
+        var normal_v: Vector2=s.normal
+        var p:=anchor+Vector3(normal_v.x,0,normal_v.y)*float(s.step_m)*int(near.at)*side
+        p.y=near.peak_m
+        return {"peak_m":near.peak_m,"point":p,"side":side,"drop_m":near.drop_m,"span_m":near.span_m,"anchor":anchor,"forward":s.forward,"cap_m":cap}
+    # Legacy detached transcript without a retained span (not produced by
+    # the automatic network) still supports the original focal verifier.
+    if s.get("reason")=="OBSERVED_BANK_CREST_AT_RETAINED_CAP":
         return {}
     var peak:=-INF
     var at:=-1
@@ -612,6 +677,7 @@ func result() -> Dictionary:
     r["left_span_m"]=maxi(0,_left.size()-1)*STEP
     r["right_span_m"]=maxi(0,_right.size()-1)*STEP
     r.merge(_bank_detail(),true)
+    r["retained_bank_span_m"]=float(_extent_left if _bank_side<0 else _extent_right)*STEP
     r["model"]="ANCHORED_NATIVE_AFFINE_FREE_OUTFALL" if _native_affine else "ANCHORED_SDF16_FREE_OUTFALL"
     if r.status=="OBSERVED_ADAPTIVE_SECTION":
         # Anchor stays fixed in XZ even if the bed at that point changes.

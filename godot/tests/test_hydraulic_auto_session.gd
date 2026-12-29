@@ -167,6 +167,72 @@ func _early_case(terrain: Node3D,changed: bool,geometric: bool=false,reuse_nativ
     s.close()
     return true
 
+func _rebound_cut_case(terrain: Node3D) -> bool:
+    var s:=SESSION.new(Geo.new(),terrain,0,1)
+    var empty: Array[Dictionary]=[]
+    if s.admit(Model.new(0),empty,Vector3.ZERO)!=0:
+        return false
+    var section: Dictionary={"anchor":Vector3(0,3.8,0),"forward":Vector2.RIGHT,"normal":Vector2(0,1),"route_outlet_index":1,"control_m":3.8,"level_m":4.0,"left":PackedFloat64Array([3.8,4.1]),"right":PackedFloat64Array([3.8,4.1]),"step_m":1.0,"points":PackedVector3Array([Vector3(0,4.1,-1),Vector3(0,3.8,0),Vector3(0,4.1,1)])}
+    var route:=PackedVector3Array([Vector3(-1,3.6,0),Vector3(0,3.8,0),Vector3(1,3.7,0),Vector3(2,3.5,0)])
+    var c: RefCounted=s.nodes[0].control
+    c._candidate.assign([section])
+    c._paths.assign([route])
+    c.status="GEOMETRY"
+    s.nodes[0].mouths=[{}]
+    var key:=s.candidate()
+    s.started(key)
+    var plan: Dictionary=s.plans(key)[0].duplicate(true)
+    plan.scout_method="GEOMETRIC"
+    var rest:=Vector3(10,0,0)
+    var seed:=Vector3(10.03125,0.09375,0.03125)
+    var trace:=PackedVector3Array([plan.start,Vector3(2,3.5,0),rest])
+    var view:=_preview(terrain,10)
+    if not s.record_early(key,plan,trace,rest,Model.new(1),empty,view,seed):
+        return false
+    var next:=section.duplicate(true)
+    next.anchor=Vector3(0.25,3.775,0)
+    next.forward=Vector2.RIGHT.rotated(deg_to_rad(15.0))
+    next.normal=Vector2(-next.forward.y,next.forward.x)
+    next.left=PackedFloat64Array([3.775,4.1])
+    next.right=next.left.duplicate()
+    next.native_faces=PackedFloat64Array([-1.0,3.7,1.0,4.0,-1.0,4.0,3.7])
+    next.native_rating={"area_m2":0.3,"floor_m":3.7,"strips":PackedFloat64Array([3.7,4.0,2.0,0.0,3.7])}
+    s.nodes[0].sections=[next.duplicate(true)]
+    var e: Dictionary=s.early[0]
+    var rebased:=s._revalidate_geometric_plan(0,0,e)
+    if rebased.is_empty() or not rebased.get("rebound_cut",false) or absf(float(rebased.cut.x)-0.25)>0.0001 or rebased.start!=plan.start or rebased.seed_bed!=plan.seed_bed or rebased.prefix[-1]!=plan.seed_bed:
+        return false
+    # Missing native area or a new cut beyond the already launched seed
+    # cannot be bridged by coordinate proximity.
+    s.nodes[0].sections[0].native_faces=PackedFloat64Array()
+    if not s._revalidate_geometric_plan(0,0,e).is_empty():
+        return false
+    s.nodes[0].sections[0]=next.duplicate(true)
+    s.nodes[0].sections[0].native_faces=PackedFloat64Array([2.0,3.7,4.0,4.0,2.0,4.0,3.7])
+    if not s._revalidate_geometric_plan(0,0,e).is_empty():
+        return false
+    s.nodes[0].sections[0]=next.duplicate(true)
+    s.nodes[0].sections[0].anchor=Vector3(1.5,3.6,0)
+    if not s._revalidate_geometric_plan(0,0,e).is_empty():
+        return false
+    s.nodes[0].sections.clear()
+    c.model=s.nodes[0].model
+    c.profile=s.ledger.profiles[0]
+    c.sections.assign([next])
+    # Final preferred launch ray is not the one that produced the DOM.
+    var final_path:=route.duplicate()
+    for j in final_path.size():
+        final_path[j]+=Vector3(0,0,0.9)
+    c.routes.assign([final_path])
+    c.ready_count=1
+    c.status="READY"
+    if not s._publish(0) or s.nodes.size()!=2 or s.ledger.links.size()!=1 or s.nodes[1].preview!=view or s.nodes[1].control_seed!=seed or s.ledger.stocks[1]!=0 or not s.ledger.conserved():
+        return false
+    var link: Dictionary=s.ledger.links[0]
+    var ok: bool=absf(float(link.receipt.route[0].x)-0.25)<0.0001 and link.receipt.route[-1]==rest and link.receipt.scout_method=="GEOMETRIC"
+    s.close()
+    return ok
+
 func _geometric_tail_case() -> bool:
     var start:=Vector3(2,3.0,0)
     var stop:=Vector3(8.5,2.5,0)
@@ -412,6 +478,11 @@ func _run() -> void:
         quit(1)
         return
     print("HYD AUTO NATIVE GEOMETRIC REUSE FOCAL PASS changed_ray=true native_witness=true connected_dom_tail=true stale_and_gap_rejected=true")
+    if not _rebound_cut_case(terrain):
+        push_error("HYD AUTO REBOUND CUT FAIL")
+        quit(1)
+        return
+    print("HYD AUTO REBOUND CUT FOCAL PASS shifted_plane=true native_witness=true same_trace_and_dom=true no_guessed_connector=true invalid_face_and_late_cut_rejected=true")
     print("HYD AUTO GEOMETRIC RECEIVER FOCAL PASS provenance=true canonical_revalidation=true changed_cut_rejected=true dry_before_link=true conserved=true")
     print("HYD AUTO DOM CONTROL SEED FOCAL PASS same_native_seed=true separate_route_endpoint=true missing_or_foreign_rejected=true preserved_on_promotion=true conserved=true")
     print("HYD AUTO LOCAL CUT VISUAL FOCAL PASS before_native_cut=true profile_line=true filled_vertical_section=true crest_marker=true xray_toggle=true")

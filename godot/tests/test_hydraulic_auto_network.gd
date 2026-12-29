@@ -52,8 +52,40 @@ func streaming_case() -> bool:
         return false
     return true
 
+# Replay the reported rate imbalance at a smaller scale. Millions of
+# waiting mL must not be emitted in a single tick on cache activation.
+func crest_backlog_case() -> bool:
+    var n:=NETWORK.new()
+    n.streaming_forward=true
+    n.add_basin(curve(0,64,100000),5000000)
+    n.add_basin(curve(0,32,625))
+    n.add_basin(curve(-160,32,1000000))
+    n.add_link(0,1,0,1.0,2)
+    n.add_link(1,2,0,0.25,3)
+    var rates:=PackedFloat64Array([1000.0,285.97])
+    for i in 40:
+        if not n.step(0,1000.0,rates) or not n.conserved():
+            return false
+    var waiting:=n.waiting_total_ml()
+    if waiting<2000000 or n.cache_total_ml()!=0 or not n.arm_cache(1,1):
+        return false
+    var max_q:=0.0
+    for i in 180:
+        if not n.step(0,1000.0,rates) or not n.conserved() or n.stocks[1]>int(n.profiles[1].capacity_ml):
+            return false
+        if absf(float(n.links[0].q_lps)-1000.0)>0.01:
+            return false
+        max_q=maxf(max_q,float(n.links[1].q_lps))
+    var final_q:=float(n.links[1].q_lps)
+    if max_q>1285.981 or max_q<1000.0 or absf(final_q-1000.0)>0.011 or n.waiting_total_ml()!=0 or n.cache_total_ml()>100000:
+        return false
+    print("HYD AUTO CREST BACKLOG FOCAL PASS old_waiting_ml=",waiting," peak_lps=",max_q," final_lps=",final_q," retained_cache_ml=",n.cache_total_ml()," no_bulk_dump=true conserved=true")
+    return true
+
 func _initialize() -> void:
     if not check(streaming_case(),"forward arrival/cache/geometry expansion"):
+        return
+    if not check(crest_backlog_case(),"crest backlog controlled drain"):
         return
     print("HYD AUTO STREAMING CACHE FOCAL PASS no_receiver_throttle=true pending_separate=true curve_growth=true crest_extra=true bounded_pacing=true invalidation=true conserved=true")
     var high:=NETWORK.new()

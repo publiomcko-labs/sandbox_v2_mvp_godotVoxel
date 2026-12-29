@@ -590,26 +590,75 @@ func _same_plan(a: Dictionary,b: Dictionary) -> bool:
 # the complete earlier observed path. Reuse ONLY a geometric Scout on the
 # same locked plane, with positive current native face support and the
 # original local path/seed still valid outside the published source.
-func _revalidate_geometric_plan(id: int,port: int,e: Dictionary) -> bool:
+func _revalidate_geometric_plan(id: int,port: int,e: Dictionary) -> Dictionary:
     if e.plan.get("scout_method","GRAVITY")!="GEOMETRIC":
-        return false
+        return {}
     var old: Dictionary=e.get("section",{})
     var path: PackedVector3Array=e.get("survey_path",PackedVector3Array())
     var next: Dictionary=nodes[id].sections[port]
-    if old.is_empty() or path.size()<3 or old.anchor!=next.anchor or old.forward!=next.forward:
-        return false
+    if old.is_empty() or path.size()<3 or not PARTITION.compatible(next,old):
+        return {}
     var faces: PackedFloat64Array=next.get("native_faces",PackedFloat64Array())
     if faces.is_empty() or faces.size()%7!=0 or not next.has("left") or not next.has("right") or not next.has("step_m"):
-        return false
-    var witness:=PARTITION.crossing(next,path)
-    if witness.is_empty() or not RATING.supports(faces,witness.u,witness.bed,float(next.level_m)):
-        return false
-    var section:=next.duplicate(true)
-    section.route_outlet_index=old.route_outlet_index
-    for plan in OVERFLOW.plans_after_crest(section,path,nodes[id].model,revision,generation):
-        if _same_plan(plan,e.plan) and OVERFLOW.departure(plan,e.path,e.rest,nodes[id].model,revision,generation).ok:
-            return true
-    return false
+        return {}
+    var crossings:=PARTITION.crossings(next,path)
+    if crossings.size()!=1:
+        return {}
+    var witness: Dictionary=crossings[0]
+    if not RATING.supports(faces,witness.u,witness.bed,float(next.level_m)):
+        return {}
+    var source: RefCounted=nodes[id].model
+    # First preserve the exact earlier plan when resurvey only changed
+    # the selected ray. No new trace/prefix is needed in this case.
+    if old.anchor==next.anchor and old.forward==next.forward:
+        var section:=next.duplicate(true)
+        section.route_outlet_index=old.route_outlet_index
+        for plan in OVERFLOW.plans_after_crest(section,path,source,revision,generation):
+            if _same_plan(plan,e.plan) and OVERFLOW.departure(plan,e.path,e.rest,source,revision,generation).ok:
+                return e.plan
+    # Canonical representative moved: rebase the LOCAL prefix at the
+    # actual crossing of the original observed route and the final native
+    # plane. The geometric Scout trace and its DOM receipt stay intact.
+    # Do not join different rays by a guessed connector or replay gravity.
+    var plan: Dictionary=e.plan.duplicate(true)
+    var seed: Vector3=plan.get("seed_bed",Vector3.INF)
+    var start: Vector3=plan.get("start",Vector3.INF)
+    if not seed.is_finite() or not start.is_equal_approx(seed+Vector3.UP*OVERFLOW.LIFT):
+        return {}
+    var seed_index:=path.find(seed)
+    var k:=int(witness.segment)
+    if seed_index<=k or k<0 or k+1>=path.size():
+        return {}
+    var a: Vector3=next.anchor
+    var f: Vector2=next.forward
+    var p:=Vector2(path[k].x-a.x,path[k].z-a.z).dot(f)
+    var q:=Vector2(path[k+1].x-a.x,path[k+1].z-a.z).dot(f)
+    if p>0.00001 or q<=0.00001 or q-p<=0.00001:
+        return {}
+    var cut:=path[k].lerp(path[k+1],clampf(-p/(q-p),0.0,1.0))
+    if cut.y>float(next.level_m) or cut.y>float(next.control_m)+0.0001:
+        return {}
+    var prefix:=PackedVector3Array([cut])
+    var crest:=cut
+    var forward:=Vector3(f.x,0,f.y).normalized()
+    for i in range(k+1,seed_index+1):
+        var v:=path[i]
+        if not v.is_finite() or OVERFLOW.horizontal(v-cut).dot(forward)<-0.00001 or v.y>float(next.control_m)+0.0001:
+            return {}
+        if v.y>=crest.y-0.00001:
+            crest=v
+        if not v.is_equal_approx(prefix[-1]):
+            prefix.append(v)
+    var advance:=OVERFLOW.horizontal(seed-crest).dot(forward)
+    if prefix.size()<2 or crest.y-seed.y<0.025 or advance<0.125 or Vector3(plan.direction).dot(forward)<0.5 or source.water_covers(revision,generation,seed):
+        return {}
+    for v: Vector3 in e.path:
+        if source.water_covers(revision,generation,v):
+            return {}
+    plan.merge({"cut":cut,"prefix":prefix,"crest":crest,"forward":forward,"min_advance":minf(0.5,advance),"rebound_cut":true},true)
+    if not OVERFLOW.departure(plan,e.path,e.rest,source,revision,generation).ok:
+        return {}
+    return plan
 
 func _reconcile_early(id: int) -> void:
     if not early.has(id):
@@ -622,23 +671,26 @@ func _reconcile_early(id: int) -> void:
     # only a Scout actually launched from the final canonical plan, with
     # departure rechecked against the newly published source footprint.
     var match_key:=Vector2i(-1,-1)
+    var match_plan: Dictionary={}
     for j in nodes[id].sections.size():
         var key:=Vector2i(id,j)
         if not ports.has(key) or ports[key].state!="UNSEEN":
             continue
-        var matches:=false
+        var accepted: Dictionary={}
         for plan in plans(key):
             if _same_plan(plan,e.plan) and OVERFLOW.departure(plan,e.path,e.rest,nodes[id].model,revision,generation).ok:
-                matches=true
+                accepted=e.plan
                 break
-        if not matches and _revalidate_geometric_plan(id,j,e):
-            matches=true
-            print("HYD_LAB AUTO_EARLY_NATIVE_REUSE PASS basin=",id+1," port=",j+1," same_cut=true native_witness=true original_trace=true")
-        if matches:
+        if accepted.is_empty():
+            accepted=_revalidate_geometric_plan(id,j,e)
+            if not accepted.is_empty():
+                print("HYD_LAB AUTO_EARLY_NATIVE_REUSE PASS basin=",id+1," port=",j+1," same_cut=",not accepted.get("rebound_cut",false)," native_witness=true original_trace=true")
+        if not accepted.is_empty():
             if match_key.x>=0 and match_key!=key:
                 _drop_early(id,"AMBIGUOUS_CANONICAL_ROUTE")
                 return
             match_key=key
+            match_plan=accepted
     if match_key.x<0:
         _drop_early(id,"CANONICAL_ROUTE_CHANGED")
         return
@@ -662,7 +714,7 @@ func _reconcile_early(id: int) -> void:
             return
         e.preview=null
     ports[match_key].state="SCOUT"
-    if not connect_receiver(match_key,target,e.path,reused,e.plan):
+    if not connect_receiver(match_key,target,e.path,reused,match_plan):
         reject(match_key,"EARLY_LINK_COMMIT")
         fault="EARLY_LINK_COMMIT"
         _drop_early(id,fault)

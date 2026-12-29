@@ -266,6 +266,103 @@ func crest_case() -> bool:
     sample.left=PackedFloat64Array([0.5,0.8,1.03,0.98,NAN,0.8])
     return DRIVER.MOUTH.observed_bank_crest(sample,1.0).is_empty()
 
+class RidgeMouth extends DRIVER.MOUTH:
+    func _height(p: Vector2) -> float:
+        var z:=absf(p.y)
+        if p.y>=0:
+            return 0.5+z
+        if z<=1.0:
+            return 0.5+0.54*z
+        if z<=2.0:
+            return 1.04-0.32*(z-1.0)
+        # A remote hill must NOT be substituted for the first bank crest.
+        return 0.72+(z-2.0)
+
+func higher_candidate(y: float) -> Dictionary:
+    var pos:=Vector3(5,y,0)
+    var down:=Vector3(5.5,y-0.25,0)
+    return {"status":"OBSERVED_LOCAL_RIM","authorized":false,"certified":false,"revision":0,"generation":1,"position":pos,"approach":Vector3(4.5,0.9,0),"downstream":down,"launch_path":PackedVector3Array([pos,down])}
+
+func adjacent_crest_case() -> bool:
+    var job:=RidgeMouth.new()
+    job._geo=Geo.new()
+    job._revision=0
+    job._generation=1
+    job._crest=Vector3(0,0.5,0)
+    job._forward=Vector2.RIGHT
+    job._normal=Vector2(0,1)
+    job._anchor_locked=true
+    job.configure_bank_search(Vector3i(-8,-2,-8),Vector3i(8,4,8),false)
+    job.request_absolute(1.0)
+    for i in 100:
+        if job.work(24,2000):
+            break
+    if job.result().status!="OBSERVED_ADAPTIVE_SECTION":
+        return false
+    job.configure_crest_cap(1.0)
+    job.request_absolute(1.5)
+    for i in 100:
+        if job.work(24,2000):
+            break
+    var r:=job.result()
+    var proof:=DRIVER.MOUTH.observed_bank_crest(r,1.0)
+    if r.reason!="OBSERVED_BANK_CREST_AT_RETAINED_CAP" or r.left_span_m>2.0 or proof.is_empty() or absf(float(proof.peak_m)-1.04)>0.0001 or proof.side!=-1:
+        return false
+    # Finite observations only: plateau, higher bank, and unknown reject.
+    var dry:=PackedFloat64Array([0.5,0.8,1.08,1.01,0.8,0.7])
+    if not DRIVER.MOUTH.adjacent_bank_peak(dry,1.0,0.25,0.5,1.0625).is_empty():
+        return false
+    dry[2]=1.04
+    dry[4]=NAN
+    if not DRIVER.MOUTH.adjacent_bank_peak(dry,1.0,0.25,0.5,1.5).is_empty():
+        return false
+    var t:=ScanTrial.new()
+    t.geo=Geo.new()
+    t.revision=0
+    t.generation=1
+    t.model_revision=0
+    t.model=Model.new()
+    t.profile=curve(16)
+    t._base=curve(8)
+    t.limit_ticks=16
+    t._same_epoch_extension=true
+    t.bank_recovery_enabled=true
+    var s:=section(0)
+    s.anchor=r.anchor
+    t.sections.assign([s])
+    t.jobs.assign([job,Bed.new(5)]) # pending higher nomination
+    t._mouths.assign([{"position":r.anchor},higher_candidate(1.055)])
+    t.stock_ml=16000
+    t.input_ml=16000
+    t.port_ml.resize(2)
+    t._remember_ridge(r)
+    if not t._ridge_matches_cap():
+        return false
+    var receipt: Dictionary={"status":"OBSERVED_LOCAL_INVENTORY","authorized":false,"partial":false,"samples":20,"mouths":[higher_candidate(1.055)]}
+    t._outlet_receipt={"receipt":receipt,"revision":0,"generation":1,"cap_ticks":16}
+    if not t._finish_crest_cache() or t.reason!="CREST_FLOW_CACHE_OBSERVED" or t.cache_receipt.higher_candidates.size()!=1 or t.stock_ml!=16000 or not t.conserved():
+        return false
+    receipt.mouths=[]
+    if not t._crest_inventory_proof(receipt).is_empty():
+        return false
+    receipt.mouths=[higher_candidate(1.055),higher_candidate(1.03)]
+    if not t._crest_inventory_proof(receipt).is_empty():
+        return false
+    receipt.mouths=[higher_candidate(1.055),higher_candidate(1.04)]
+    if not t._crest_inventory_proof(receipt).is_empty():
+        return false
+    receipt.mouths=[higher_candidate(1.055)]
+    receipt.partial=true
+    if not t._crest_inventory_proof(receipt).is_empty():
+        return false
+    receipt.partial=false
+    receipt.mouths[0].generation=2
+    if not t._crest_inventory_proof(receipt).is_empty():
+        return false
+    receipt.mouths=[higher_candidate(1.055)]
+    t.geo.revision=1
+    return t._crest_inventory_proof(receipt).is_empty()
+
 func _run() -> void:
     var sections: Array[Dictionary]=[section(0),section(0.8)]
     var a:=receipt(0,-0.75)
@@ -313,6 +410,8 @@ func _run() -> void:
     var actual_inventory:=inventory_case() and inventory_case(true) and inventory_case(false,true)
     var crest_ok:=crest_case()
     print("HYD AUTO CREST WITNESS FOCAL ","PASS" if crest_ok else "FAIL"," downhill_after_peak=true monotone_and_unknown_rejected=true")
-    var all_ok:=extension and extension_prefix and extension_witness and higher_outlet and actual_inventory and crest_ok
+    var adjacent_ok:=adjacent_crest_case()
+    print("HYD AUTO ADJACENT CREST FOCAL ","PASS" if adjacent_ok else "FAIL"," first_bank=true higher_candidates_retained=true lower_and_equal_block=true partial_stale_unknown_rejected=true")
+    var all_ok:=extension and extension_prefix and extension_witness and higher_outlet and actual_inventory and crest_ok and adjacent_ok
     print("HYD AUTO COMMITTED EXTENSION FOCAL ","PASS" if all_ok else "FAIL"," canonical_retained=",extension," prefix_guard=",extension_prefix," witness_guard=",extension_witness," higher_outlet_candidate=",higher_outlet," higher_inventory_guard=",actual_inventory)
     quit(0 if ok and driver_ok and witness_driver and prefix_guard and epoch_guard and all_ok else 1)
