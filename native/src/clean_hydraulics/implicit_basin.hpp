@@ -79,6 +79,16 @@ public:
         Face face{};
         double activation=0;
     };
+    struct Failure {
+        const char* reason="INVALID_INPUT";
+        int cut=-1;
+        Root root{};
+        Point point{};
+        double u=0,activation=0;
+        int part=-2;
+        double left=0,right=0,bottom=0;
+        Face face{};
+    };
     struct Profile {
         std::int64_t floor_ticks=0,ceiling_ticks=0;
         std::vector<std::int64_t> ml;
@@ -110,6 +120,7 @@ private:
     std::int64_t ceiling_ticks_=0;
     State state_=State::Invalid;
     Metrics metrics_{};
+    Failure failure_{};
     std::map<Root,RootData> roots_;
     std::priority_queue<Event,std::vector<Event>,std::greater<Event>> queue_;
     std::vector<std::pair<Root,int>> settled_;
@@ -243,13 +254,14 @@ private:
                 // A wet cut outside the measured dry banks or below the
                 // measured mouth is an unapproved opening, not a wall.
                 for(const auto& v:wet){const auto w=add(v,offset);const auto u=cut.across(w);
-                    if(u< -cut.left-0.125||u>cut.right+0.125||w[1]<cut.bottom-0.125)return false;
+                    const char* why=u< -cut.left-0.125?"CUT_OUTSIDE_LEFT_BANK":u>cut.right+0.125?"CUT_OUTSIDE_RIGHT_BANK":w[1]<cut.bottom-0.125?"CUT_BELOW_BOTTOM":nullptr;
+                    if(why){failure_={why,int(i),p.root,w,u,activation,p.part,cut.left,cut.right,cut.bottom};return false;}
                 }
                 cut_areas_[i]+=area(wet);
                 for(std::size_t j=2;j<wet.size();++j){
                     if(norm2(cross(sub(wet[j-1],wet[0]),sub(wet[j],wet[0])))<=epsilon*epsilon)continue;
                     auto& record=cut_faces_[i];
-                    if(record.size()>=7*65536)return false;
+                    if(record.size()>=7*65536){failure_={"CUT_FACE_LIMIT",int(i),p.root,{},0,activation,p.part,cut.left,cut.right,cut.bottom};return false;}
                     for(const auto& v:{wet[0],wet[j-1],wet[j]}){
                         const auto w=add(v,offset);
                         record.push_back(cut.across(w));record.push_back(w[1]);
@@ -270,7 +282,7 @@ private:
         const auto field=c.read(r,revision_);++metrics_.root_reads;
         if(!field.available){state_=State::Unknown;return nullptr;}
         if(std::any_of(field.corners.begin(),field.corners.end(),[](float v){return !std::isfinite(v);})){
-            state_=State::Invalid;return nullptr;
+            failure_={"NONFINITE_FIELD",-1,r};state_=State::Invalid;return nullptr;
         }
         const auto [lo,hi]=std::minmax_element(field.corners.begin(),field.corners.end());
         if(*hi<=0)++metrics_.solid_roots;
@@ -316,7 +328,17 @@ public:
         if(section_cuts_.size()>16||(!section_cuts_.empty()&&cuts_))return;
         for(const auto& cut:section_cuts_){
             if(!std::isfinite(cut.x)||!std::isfinite(cut.z)||!std::isfinite(cut.nx)||!std::isfinite(cut.nz)||!std::isfinite(cut.left)||!std::isfinite(cut.right)||!std::isfinite(cut.bottom)||
-               std::abs(cut.nx*cut.nx+cut.nz*cut.nz-1)>1e-5||cut.left<=0||cut.right<=0||cut.left>32||cut.right>32||cut.eval(seed)<=epsilon)return;
+               std::abs(cut.nx*cut.nx+cut.nz*cut.nz-1)>1e-5||cut.left<=0||cut.right<=0||cut.eval(seed)<=epsilon)return;
+            // Wider measured banks must be contained in the actual SDF
+            // observation, not accepted merely by raising a numeric cap.
+            for(const double u:{-cut.left,cut.right}){
+                if(std::abs(u)<=32)continue;
+                const Point bank{cut.x-u*cut.nz,0,cut.z+u*cut.nx};
+                if(bank[0]<origin_[0]||bank[0]>double(origin_[0])+size_[0]-1||
+                   bank[2]<origin_[2]||bank[2]>double(origin_[2])+size_[2]-1){
+                    failure_={"CUT_EXTENT_UNOBSERVED",int(&cut-section_cuts_.data()),{},bank,u};return;
+                }
+            }
         }
         // Coincident outward planes would count the same facet twice.
         for(std::size_t i=0;i<section_cuts_.size();++i)for(std::size_t j=0;j<i;++j){
@@ -342,6 +364,7 @@ public:
         state_=State::SeedBlocked;
     }
     State state()const{return state_;}
+    const Failure& failure()const{return failure_;}
     Sdf16Capture retained_capture()const{return {origin_,size_,revision_,state_==State::Ready,bytes_};}
     const Point& seed_position()const{return seed_;}
     bool partitioned()const{return cuts_.has_value()||!section_cuts_.empty();}
@@ -397,7 +420,7 @@ public:
                 bool matched=false;
                 for(const auto& p:data->pieces)if(e.seed_part!=-2?p.part==e.seed_part:
                     std::any_of(p.portals.begin(),p.portals.end(),[&](const Portal& q){return q.key==e.face;})){matched=true;break;}
-                if(!matched){state_=State::Invalid;break;}
+                if(!matched){failure_={"RECIPROCAL_PORTAL_MISSING",-1,e.target,{},0,e.activation,e.seed_part,0,0,0,e.face};state_=State::Invalid;break;}
             }
             if(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()-start).count()>=time_us)break;
         }

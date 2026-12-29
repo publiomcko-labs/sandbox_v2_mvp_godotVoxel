@@ -23,7 +23,8 @@ if ((Get-Content -LiteralPath "$prior/source.txt" -First 1).Trim() -ne $base) { 
 git merge-base --is-ancestor $base HEAD
 if ($LASTEXITCODE -ne 0) { throw 'Prior receipt not ancestral' }
 $changed=@(git diff --name-only $base HEAD -- native third_party godot/bin godot/project.godot)
-if ($LASTEXITCODE -ne 0 -or $changed.Count -ne 0) { throw 'Native/engine project inputs changed; prior DLL cannot be reused' }
+$allowedNative=@('native/src/clean_hydraulics/implicit_basin.hpp','native/src/domain_snapshot_probe.cpp')
+if ($LASTEXITCODE -ne 0 -or @($changed | Where-Object { $_ -notin $allowedNative }).Count -ne 0) { throw 'Unexpected Native/engine project inputs changed' }
 foreach ($entry in @(
     @{File='core_verdict.txt';Pattern='^HYD VARIABLE CORE PASS'},
     @{File='native_verdict.txt';Pattern='^HYD VARIABLE NATIVE INCREMENTAL BUILD PASS'},
@@ -33,7 +34,7 @@ foreach ($entry in @(
     if (-not (Select-String -LiteralPath (Join-Path $prior $entry.File) -Pattern $entry.Pattern -Quiet)) { throw "Missing prior marker $($entry.File)" }
 }
 $dll=Join-Path $root 'godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
-foreach ($item in @(@{Name='engine';Path=$godot},@{Name='dll';Path=$dll})) {
+foreach ($item in @(@{Name='engine';Path=$godot})) {
     $hash=[regex]::Matches((Get-Content -Raw -LiteralPath "$prior/$($item.Name).txt"),'(?i)\b[0-9a-f]{64}\b')
     if ($hash.Count -ne 1 -or (Get-FileHash -LiteralPath $item.Path -Algorithm SHA256).Hash -ne $hash[0].Value.ToUpperInvariant()) { throw "Prior $($item.Name) hash mismatch" }
 }
@@ -43,19 +44,52 @@ Write-Host "EVIDENCE=$out"
 $head | Set-Content "$out/source.txt"
 $prior | Set-Content "$out/reuse_fixture.txt"
 Get-FileHash -LiteralPath $godot -Algorithm SHA256 | Out-File "$out/engine.txt"
+# Only the two authenticated sources above changed. Rebuild Native
+# incrementally; never build the engine. SCons retains the existing cache.
+if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
+    $vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+    if (Test-Path -LiteralPath $vswhere) {
+        $vs=& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+        if ($vs) { & (Join-Path $vs 'Common7/Tools/Launch-VsDevShell.ps1') -Arch amd64 -HostArch amd64 -SkipAutomaticLocation }
+    }
+}
+if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue) -or -not (Get-Command scons -ErrorAction SilentlyContinue)) { throw 'Initialize existing MSVC Developer PowerShell and SCons first.' }
+Set-Location $root
+'HYD AUTO PRIOR VARIABLE CORE AND ENGINE REUSED PASS (Native incremental only)' | Tee-Object -FilePath "$out/reuse_verdict.txt"
+Push-Location $out
+try {
+    $ErrorActionPreference='Continue'
+    & cl.exe /nologo /Dsmall=char /std:c++20 /EHsc /O2 /W4 /WX "/I$root\native\src" "$root\tests\clean_hydraulics\test_hydraulic_variable_discharge.cpp" /Fe:variable_discharge.exe *> core.build.log
+    if ($LASTEXITCODE -ne 0) { Get-Content core.build.log -Tail 60; throw 'HYD AUTO NATIVE BOUNDARY CORE BUILD FAIL' }
+    & .\variable_discharge.exe *> core.log
+    $coreRun=$LASTEXITCODE
+    Get-Content core.log
+    if ($coreRun -ne 0 -or -not (Select-String -LiteralPath core.log -Pattern '^HYD VARIABLE NATIVE BOUNDARY FOCAL PASS' -Quiet) -or -not (Select-String -LiteralPath core.log -Pattern '^HYD VARIABLE DISCHARGE CORE PASS' -Quiet)) { throw 'HYD AUTO NATIVE BOUNDARY CORE FAIL' }
+} finally {
+    Pop-Location
+    $ErrorActionPreference='Stop'
+}
+'HYD AUTO NATIVE BOUNDARY CORE PASS' | Tee-Object -FilePath "$out/core_verdict.txt"
+$ErrorActionPreference='Continue'
+& scons -C native platform=windows target=template_debug "custom_api_file=$PWD\extension_api.json" -j8 *> "$out/native_build.log"
+$build=$LASTEXITCODE
+$ErrorActionPreference='Stop'
+if ($build -ne 0) { Get-Content "$out/native_build.log" -Tail 80; throw "HYD AUTO NATIVE FAIL exit=$build" }
 Get-FileHash -LiteralPath $dll -Algorithm SHA256 | Out-File "$out/dll.txt"
-'HYD AUTO PRIOR VARIABLE NATIVE AND ENGINE REUSED PASS (no build)' | Tee-Object -FilePath "$out/reuse_verdict.txt"
+'HYD AUTO NATIVE INCREMENTAL BUILD PASS' | Tee-Object -FilePath "$out/native_verdict.txt"
 foreach ($case in @(
-    @{Name='network';Script='test_hydraulic_auto_network.gd';Markers=@('HYD AUTO DIAMOND FOCAL PASS','HYD AUTO CASCADE CHAIN FOCAL PASS','HYD AUTO EXTENDED CASCADE FOCAL PASS','HYD AUTO REVERSIBLE MERGE FOCAL PASS','HYD AUTO REMERGE FOCAL PASS','HYD AUTO INTERFACE FOCAL PASS')},
+    @{Name='network';Script='test_hydraulic_auto_network.gd';Markers=@('HYD AUTO UNCAPPED LINK FOCAL PASS','HYD AUTO DIAMOND FOCAL PASS','HYD AUTO CASCADE CHAIN FOCAL PASS','HYD AUTO EXTENDED CASCADE FOCAL PASS','HYD AUTO REVERSIBLE MERGE FOCAL PASS','HYD AUTO REMERGE FOCAL PASS','HYD AUTO INTERFACE FOCAL PASS')},
     @{Name='adapter';Script='test_hydraulic_auto_session.gd';Markers=@('HYD AUTO ADAPTER FOCAL PASS','HYD AUTO EAGER VISUAL FOCAL PASS','HYD AUTO PACING FOCAL PASS','HYD AUTO EARLY RECEIVER FOCAL PASS','HYD AUTO DOWNSTREAM SEED FOCAL PASS','HYD AUTO LOCAL CUT VISUAL FOCAL PASS','HYD AUTO MICROSCOPIC DELIVERY FOCAL PASS','HYD AUTO SURFACE GUARD FOCAL PASS','HYD AUTO REPLAY CORRIDOR FOCAL PASS','HYD AUTO REPLAY SOURCE FOCAL PASS','HYD AUTO CAPACITY PREFETCH FOCAL PASS','HYD AUTO LINK FLOW FOCAL PASS','HYD AUTO GEOMETRIC RECEIVER FOCAL PASS','HYD AUTO DOM CONTROL SEED FOCAL PASS')},
-    @{Name='bank_recovery';Script='test_hydraulic_bank_recovery.gd';Markers=@('HYD AUTO BANK SECTION FOCAL PASS','HYD AUTO BANK CAP FOCAL PASS')},
+    @{Name='bank_recovery';Script='test_hydraulic_bank_recovery.gd';Markers=@('HYD AUTO BANK SECTION FOCAL PASS','HYD AUTO BANK CAP FOCAL PASS','HYD AUTO NATIVE BOUNDARY RECOVERY FOCAL PASS','HYD AUTO NATIVE BOUNDARY BINDING PASS')},
     @{Name='cut_recovery';Script='test_hydraulic_cut_recovery.gd';Markers=@('HYD AUTO CUT RECOVERY FOCAL PASS')},
     @{Name='geometric_scout';Script='test_hydraulic_geometric_scout.gd';Markers=@('HYD GEOMETRIC SCOUT VALLEY PASS','HYD GEOMETRIC SCOUT GUARDS PASS')},
     @{Name='scout_batch';Script='test_hydraulic_scout_batch.gd';Markers=@('HYD SCOUT BATCH POLICY FOCAL PASS','HYD SCOUT BATCH MOTION FOCAL PASS','HYD SCOUT COLLIDER WAIT FOCAL PASS')}
 )) {
     $focalLog=Join-Path $out ($case.Name+'.focal.log')
     $focalErr=Join-Path $out ($case.Name+'.focal.stderr.log')
-    $f=Start-Process -FilePath $godot -ArgumentList @('--headless','--path','godot','--script',('res://tests/'+$case.Script)) -WorkingDirectory $root -RedirectStandardOutput $focalLog -RedirectStandardError $focalErr -PassThru
+    $argsList=@('--headless','--path','godot','--script',('res://tests/'+$case.Script))
+    if ($case.Name -eq 'bank_recovery') { $argsList+=@('--','--native') }
+    $f=Start-Process -FilePath $godot -ArgumentList $argsList -WorkingDirectory $root -RedirectStandardOutput $focalLog -RedirectStandardError $focalErr -PassThru
     if (-not $f.WaitForExit(60000)) { $f.Kill(); $f.WaitForExit(); throw "Auto focal timeout: $($case.Name)" }
     Get-Content -LiteralPath $focalLog
     if ($f.ExitCode -ne 0 -or (Select-String -LiteralPath $focalErr -Pattern 'SCRIPT ERROR|Parse Error|HYD AUTO .*FAIL|HYD SCOUT BATCH FAIL' -Quiet)) { Get-Content -LiteralPath $focalErr; throw "Auto focal failed: $($case.Name)" }
@@ -121,11 +155,11 @@ Get-Content -LiteralPath $log | Where-Object { $_ -match '^HYD_LAB AUTO_LINK_FLO
 Write-Host "FLOW=$flowLog"
 $geometryLog="$out/scout_geometry.log"
 New-Item -ItemType File -Path $geometryLog -Force | Out-Null
-Get-Content -LiteralPath $log | Where-Object { $_ -match '^HYD_LAB (GEOMETRIC_|AUTO_CANDIDATE_(RIM|MOUTH)|AUTO_DOM_CONTROL_SEED|VARIABLE_CUT_PREFIX_DETAIL|AUTO_CONTROL_PENDING|VARIABLE_BANK_.*|AUTO_EXTENDED_CASCADE.*|AUTO_LINK PASS)' } | Set-Content -LiteralPath $geometryLog
+Get-Content -LiteralPath $log | Where-Object { $_ -match '^HYD_LAB (GEOMETRIC_|AUTO_CANDIDATE_(RIM|MOUTH)|AUTO_DOM_CONTROL_SEED|VARIABLE_CUT_PREFIX_DETAIL|AUTO_CONTROL_PENDING|VARIABLE_BANK_.*|VARIABLE_NATIVE_.*|AUTO_EXTENDED_CASCADE.*|AUTO_LINK PASS)' } | Set-Content -LiteralPath $geometryLog
 Write-Host "GEOMETRY=$geometryLog"
 Get-Content -LiteralPath $geometryLog
 $summary="$out/runtime_summary.log"
-Get-Content -LiteralPath $log | Where-Object { $_ -match '^(HYD_LAB (WORLD_|LAUNCH PASS|GEOMETRIC_|SCOUT_RESULT|SCOUT_SPEED|SCOUT_COST|SCOUT_BATCH_PROGRESS|SCOUT_WATCHDOG_TIMEOUT|SCOUT_COLLIDER_WAIT_TIMEOUT|SCOUT_FAILURE|IMPLICIT_OVERFLOW_LAUNCH|IMPLICIT_OVERFLOW_REJECT|IMPLICIT_OVERFLOW_DEPARTURE|REST_CANDIDATE|IMPLICIT_FINAL|AUTO_(?!LINK_FLOW )|VARIABLE_ROUTE|VARIABLE_BANK_.*|VARIABLE_CUT_(REJECT|RECONCILED|WITNESS_DETAIL|PREFIX_DETAIL|RECOVERY.*)|INCONCLUSIVE)|V3_RUNTIME_CLEAN_CLOSE_PASS)' } | Select-Object -Last 240 | Tee-Object -FilePath $summary
+Get-Content -LiteralPath $log | Where-Object { $_ -match '^(HYD_LAB (WORLD_|LAUNCH PASS|GEOMETRIC_|SCOUT_RESULT|SCOUT_SPEED|SCOUT_COST|SCOUT_BATCH_PROGRESS|SCOUT_WATCHDOG_TIMEOUT|SCOUT_COLLIDER_WAIT_TIMEOUT|SCOUT_FAILURE|IMPLICIT_OVERFLOW_LAUNCH|IMPLICIT_OVERFLOW_REJECT|IMPLICIT_OVERFLOW_DEPARTURE|REST_CANDIDATE|IMPLICIT_FINAL|AUTO_(?!LINK_FLOW )|VARIABLE_ROUTE|VARIABLE_BANK_.*|VARIABLE_NATIVE_.*|VARIABLE_CUT_(REJECT|RECONCILED|WITNESS_DETAIL|PREFIX_DETAIL|RECOVERY.*)|INCONCLUSIVE)|V3_RUNTIME_CLEAN_CLOSE_PASS)' } | Select-Object -Last 240 | Tee-Object -FilePath $summary
 if (Test-Path -LiteralPath $flowLog) {
     Write-Host 'HYD AUTO LINK FLOW SAMPLES (last 30; full series in FLOW)'
     Get-Content -LiteralPath $flowLog -Tail 30

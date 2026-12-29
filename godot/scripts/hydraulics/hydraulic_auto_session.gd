@@ -746,9 +746,10 @@ func step() -> bool:
             receipt["sent_lps"]=float(int(e.sent_ml)-int(receipt.sent_before_ml))*signf(float(receipt.requested_lps))/(NETWORK.DT*1000.0)
             receipt["sent_total_ml"]=e.sent_ml
             receipt["delivered_total_ml"]=e.delivered_ml
+            receipt["flow_limit"]=e.get("flow_limit","UNKNOWN")
             receipt["conserved"]=ledger.conserved()
             last_flow_samples.append(receipt)
-            print("HYD_LAB AUTO_LINK_FLOW tick=",receipt.tick," edge=",receipt.edge," from=",int(receipt.a)+1," to=",int(receipt.b)+1," head_m=",receipt.head_m," receiver_head_m=",receipt.receiver_head_m," sill_m=",receipt.sill_m," cap_m=",receipt.cap_m," free_lps=",receipt.free_lps," area_m2=",receipt.area_m2," requested_lps=",receipt.requested_lps," sent_lps=",receipt.sent_lps," sent_total_ml=",receipt.sent_total_ml," delivered_total_ml=",receipt.delivered_total_ml," source_stock_ml=",receipt.source_stock_ml," receiver_stock_ml=",receipt.receiver_stock_ml," receiver_room_ml=",receipt.receiver_room_ml," reciprocal=",receipt.reciprocal," internal=",receipt.internal," reciprocal_pending=",receipt.reciprocal_pending," rating_status=",receipt.rating_status," conserved=",receipt.conserved)
+            print("HYD_LAB AUTO_LINK_FLOW tick=",receipt.tick," edge=",receipt.edge," from=",int(receipt.a)+1," to=",int(receipt.b)+1," head_m=",receipt.head_m," receiver_head_m=",receipt.receiver_head_m," sill_m=",receipt.sill_m," cap_m=",receipt.cap_m," free_lps=",receipt.free_lps," area_m2=",receipt.area_m2," requested_lps=",receipt.requested_lps," sent_lps=",receipt.sent_lps," sent_total_ml=",receipt.sent_total_ml," delivered_total_ml=",receipt.delivered_total_ml," source_stock_ml=",receipt.source_stock_ml," receiver_stock_ml=",receipt.receiver_stock_ml," receiver_room_ml=",receipt.receiver_room_ml," reciprocal=",receipt.reciprocal," internal=",receipt.internal," reciprocal_pending=",receipt.reciprocal_pending," rating_status=",receipt.rating_status," flow_limit=",receipt.flow_limit," conserved=",receipt.conserved)
     for i in ledger.links.size():
         var e:=ledger.links[i]
         if int(e.delivered_ml)>0 and not _first_deliveries.has(i):

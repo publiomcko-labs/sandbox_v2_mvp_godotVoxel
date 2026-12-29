@@ -99,6 +99,18 @@ Dictionary DomainSnapshotProbe::begin_implicit_cut(const PackedByteArray& bytes,
     }catch(const std::exception&){implicit_.reset();out["status"]="RESOURCE_LIMIT";}
     return out;
 }
+static Dictionary implicit_failure_receipt(const Implicit& basin){
+    const auto& f=basin.failure();
+    Dictionary out;
+    out["reason"]=String(f.reason);out["cut"]=f.cut;
+    out["root"]=Vector3i(f.root[0],f.root[1],f.root[2]);
+    out["point"]=Vector3(real_t(f.point[0]),real_t(f.point[1]),real_t(f.point[2]));
+    out["part"]=f.part;out["left_m"]=f.left;out["right_m"]=f.right;out["bottom_m"]=f.bottom;
+    Array face;for(const auto& v:f.face)face.push_back(Vector3i(v[0],v[1],v[2]));out["face"]=face;
+    out["u_m"]=f.u;out["activation_m"]=f.activation;
+    out["ceiling_ticks"]=basin.ceiling_ticks();
+    return out;
+}
 Dictionary DomainSnapshotProbe::begin_implicit_sections(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3 seed,int64_t ceiling,const PackedFloat64Array& sections){
     auto out=implicit_observation(revision,generation);out["status"]="INVALID";
     if(water_model_||session_||surface_||implicit_||revision<0||generation<=0||sections.is_empty()||sections.size()%7||sections.size()>112)return out;
@@ -108,6 +120,7 @@ Dictionary DomainSnapshotProbe::begin_implicit_sections(const PackedByteArray& b
         implicit_=std::make_unique<Implicit>(implicit_capture(bytes,origin,size,revision),uint64_t(generation),Implicit::Point{double(seed.x),double(seed.y),double(seed.z)},ceiling,Implicit::Limits{},std::nullopt,std::move(cuts));
         implicit_revision_=revision;implicit_generation_=generation;implicit_partitioned_=true;
         out["status"]=implicit_status(implicit_->state());
+        if(implicit_->state()==Implicit::State::Invalid)out["failure"]=implicit_failure_receipt(*implicit_);
     }catch(const std::exception&){implicit_.reset();out["status"]="RESOURCE_LIMIT";}
     return out;
 }
@@ -118,6 +131,7 @@ Dictionary DomainSnapshotProbe::step_implicit(int64_t revision,int64_t generatio
     try{
         out["operations"]=int64_t(implicit_->advance(uint64_t(revision),uint64_t(generation),true,std::size_t(budget),int(time_us)));
         out["status"]=implicit_status(implicit_->state());
+        if(implicit_->state()==Implicit::State::Invalid)out["failure"]=implicit_failure_receipt(*implicit_);
         const auto& m=implicit_->metrics();
         out["admitted"]=int64_t(m.settled_parts);out["roots"]=int64_t(m.root_reads);out["full_roots"]=int64_t(m.free_roots);
         out["mixed_roots"]=int64_t(m.mixed_roots);out["non_affine_roots"]=int64_t(m.non_affine_roots);

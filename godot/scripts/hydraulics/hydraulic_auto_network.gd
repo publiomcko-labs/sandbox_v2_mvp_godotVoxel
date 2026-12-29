@@ -280,6 +280,7 @@ func step(source: int,dose_lps: float,rates: PackedFloat64Array) -> bool:
     for i in order:
         var e:=links[i]
         e.q_lps=0.0
+        e["flow_limit"]="INTERNAL" if e.internal else "NO_REQUEST"
         if e.internal or rates[i]==0.0:
             continue
         var a: int=e.a if rates[i]>0 else e.b
@@ -292,9 +293,13 @@ func step(source: int,dose_lps: float,rates: PackedFloat64Array) -> bool:
         var floor_m:=maxf(float(e.sill),_split_floor(ids))
         var requested:=absf(rates[i])*100.0+float(e.remainder)
         var take:=mini(floori(requested),maxi(0,available-_vol(ids,floor_m)))
+        e.flow_limit="SOURCE_STOCK_ABOVE_SILL" if take<floori(requested) else "RATING"
         var dest:=members(b)
         var destkey:=dest[0]
-        take=mini(take,maxi(0,room(b)-int(staged_in.get(destkey,0))))
+        var room_ml:=maxi(0,room(b)-int(staged_in.get(destkey,0)))
+        if room_ml<take:
+            e.flow_limit="RECEIVER_ROOM"
+        take=mini(take,room_ml)
         if e.reciprocal:
             var before_b:=_sum(dest)+int(staged_in.get(destkey,0))
             var lo:=0
@@ -305,6 +310,8 @@ func step(source: int,dose_lps: float,rates: PackedFloat64Array) -> bool:
                     lo=mid
                 else:
                     hi=mid-1
+            if lo<take:
+                e.flow_limit="RECIPROCAL_HEAD"
             take=lo
         e.remainder=requested-floor(requested)
         if take<=0:

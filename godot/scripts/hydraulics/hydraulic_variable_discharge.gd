@@ -70,8 +70,8 @@ var _bank_min_ticks:=0
 # Failure to find dry banks is not a closed wall. Seek a smaller, still
 # positive head band above the last exact storage prefix. Never retract a
 # published capacity or alter a previously admitted cut direction.
-func _bank_retry(why: String) -> bool:
-    if not bank_recovery_enabled or not why.contains("NO_DRY_BANK_WITHIN_"):
+func _bank_retry(why: String, native_geometry: bool=false) -> bool:
+    if not bank_recovery_enabled or (not native_geometry and not why.contains("NO_DRY_BANK_WITHIN_")):
         return _fail(why)
     _bank_failed_ticks=mini(_bank_failed_ticks,_requested)
     var retained:=int(_base.ceiling_ticks) if model==null else limit_ticks
@@ -349,6 +349,21 @@ func distinct_cuts() -> int:
             count+=1
     return count
 
+# Never reinterpret an unknown or inconsistent portal as a dry wall.
+# Only a concrete native cut violation authorizes another survey or
+# a smaller observed head band, preserving the published stock/prefix.
+func _native_boundary_retry(receipt: Dictionary) -> bool:
+    var why:=str(receipt.get("reason","INVALID_INPUT"))
+    var cut:=int(receipt.get("cut",-1))
+    print("HYD_LAB VARIABLE_NATIVE_BOUNDARY reason=",why," receipt=",receipt," active=",_active," revision=",revision," generation=",generation)
+    if bank_recovery_enabled and _candidate.size()==1 and why in ["CUT_OUTSIDE_LEFT_BANK","CUT_OUTSIDE_RIGHT_BANK","CUT_BELOW_BOTTOM"] and cut>=0 and cut<_active.size():
+        var index:=_active[cut]
+        if model==null and jobs[index].retry_native_section():
+            print("HYD_LAB VARIABLE_NATIVE_RESURVEY mouth=",index+1," cap_ticks=",_requested," same_anchor=true")
+            return _request(_requested)
+        return _bank_retry("SOURCE_NATIVE_"+why,true)
+    return _retry_cuts("SOURCE_BOUNDARY_INVALID_"+why)
+
 func _capture() -> bool:
     var size:=_hi-_lo+Vector3i.ONE
     if mini(size.x,mini(size.y,size.z))<2 or int(size.x)*int(size.y)*int(size.z)>SAMPLE_BUDGET:
@@ -366,6 +381,8 @@ func _capture() -> bool:
     if not is_instance_valid(_probe) or not _probe.has_method("begin_implicit_sections"):
         return _fail("SOURCE_NATIVE_CUT_UNAVAILABLE")
     var begin: Dictionary=_probe.begin_implicit_sections(data.bytes,_lo,size,revision,generation,_seed,_requested,cuts)
+    if begin.get("status")=="INVALID" and begin.has("failure"):
+        return _native_boundary_retry(begin.failure)
     if begin.get("status")!="PENDING":
         return _retry_cuts("SOURCE_CUT_START_"+str(begin.get("status")))
     status="GEOMETRY"
@@ -450,6 +467,8 @@ func work() -> bool:
         _expansions+=1
         _capture()
         return false
+    if w.status=="INVALID" and w.has("failure"):
+        return _native_boundary_retry(w.failure)
     if w.status!="READY":
         return _retry_cuts("SOURCE_BOUNDARY_"+str(w.status))
     var expanded: Dictionary=_probe.implicit_profile(revision,generation)

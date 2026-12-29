@@ -78,7 +78,80 @@ func check(ok: bool,why: String) -> bool:
 func _initialize() -> void:
     call_deferred("_run")
 
+# Exact tetra interpolation differs from bilinear interpolation of a
+# non-affine cell. A vertical ray crosses the two tetra boundaries.
+func _native_boundary_case() -> bool:
+    var c:=PackedFloat64Array([0,0,0,0,0,0,0,8])
+    if not is_equal_approx(MOUTH.affine_sample(c,Vector3(0.25,0.5,0.75)),2.0):
+        return false
+    var g:=Geo.new()
+    var j:=make_job(g,true,50)
+    j._native_affine=true
+    var h: float=j._height(Vector2(0.25,0.75))
+    if not is_equal_approx(h,0.75*12.0/1024.0-0.25*82.0/1024.0):
+        return false
+    # One rejection tries the exact native field on the same cut, then
+    # alternative observed directions, then a smaller uncommitted cap.
+    var t:=Trial.new()
+    t.geo=g
+    t.revision=0
+    t.generation=1
+    t.bank_recovery_enabled=true
+    t._base=curve(40)
+    t.base_model=Model.new()
+    t.stock_ml=30000
+    t.input_ml=30000
+    t._requested=43
+    t._bank_min_ticks=41
+    j._native_affine=false
+    j._bank_reorient=true
+    j._bank_choices.assign([{"center":Vector3.ZERO},{"center":Vector3.ZERO}])
+    t.jobs.append(j)
+    t._candidate.append({})
+    t._active.append(0)
+    var f: Dictionary={"reason":"CUT_BELOW_BOTTOM","cut":0}
+    if not t._native_boundary_retry(f) or not j._native_affine or t.requests!=[43]:
+        return false
+    if not t._native_boundary_retry(f) or j._native_preferred_trial!=1:
+        return false
+    j._bank_trial=1
+    if not t._native_boundary_retry(f) or t.requests!=[43,43,42] or not t.conserved():
+        return false
+    var before:=t.requests.size()
+    if t._native_boundary_retry({"reason":"RECIPROCAL_PORTAL_MISSING","cut":-1}) or t.requests.size()!=before or not t.conserved():
+        return false
+    print("HYD AUTO NATIVE BOUNDARY RECOVERY FOCAL PASS affine=true same_anchor=true bounded=true portal_guard=true conserved=true")
+    return true
+
+func _native_binding_case() -> bool:
+    var origin:=Vector3i(-7,10,-17)
+    var size:=Vector3i(15,7,19)
+    var bytes:=PackedByteArray()
+    bytes.resize(2*size.x*size.y*size.z)
+    for z in size.z:
+        for x in size.x:
+            var a:=absf(float(origin.x+x))
+            var h:=12.0+0.5*(a if a<=5 else 10-a)+0.5*absf(float(origin.z+z+8))
+            for y in size.y:
+                bytes.encode_s16(2*((z*size.x+x)*size.y+y),roundi(64*(origin.y+y-h)))
+    var probe: RefCounted=ClassDB.instantiate("DomainSnapshotProbe")
+    var cuts:=PackedFloat64Array([-5,-8,-1,0,0.05,0.05,14.5,5,-8,1,0,2,2,14.5])
+    var w: Dictionary=probe.begin_implicit_sections(bytes,origin,size,7,3,Vector3(0.03125,12.125,-7.96875),240,cuts)
+    for i in 10000:
+        if w.status!="PENDING":
+            break
+        w=probe.step_implicit(7,3,256,2000)
+    if w.status!="INVALID" or not w.has("failure") or not str(w.failure.reason).begins_with("CUT_OUTSIDE_") or w.failure.cut!=0 or w.failure.ceiling_ticks!=240:
+        return false
+    print("HYD AUTO NATIVE BOUNDARY BINDING PASS receipt=",w.failure)
+    return true
+
 func _run() -> void:
+    if not check(_native_boundary_case(),"native boundary recovery"):
+        return
+    if "--native" in OS.get_cmdline_user_args():
+        if not check(ClassDB.class_exists("DomainSnapshotProbe") and _native_binding_case(),"native binding receipt"):
+            return
     var g:=Geo.new()
     var old:=finish(make_job(g,false,50))
     var wide_job:=make_job(g,true,50)

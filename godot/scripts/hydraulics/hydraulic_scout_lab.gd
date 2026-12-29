@@ -5394,8 +5394,14 @@ func _auto_frame(now: int) -> void:
         pending_text+=" | Cascata A-B-C-D observada (>=1 L por link)"
     elif _auto._cascade_reported:
         pending_text+=" | Cascata A-B-C observada; aguarde D"
-    var first_flow: String=" | A->B %.1f L/s"%float(l.links[0].q_lps) if not l.links.is_empty() else ""
-    _show("%d bacias | %d grupos | %d links | %d eventos merge/split\nOrigem %.3f m | estoque total %.1f L | transito %.1f L\nFonte %s %.0f L/s | %dx | entregue %.1f L%s\n%s"%[l.profiles.size(),l.groups(),l.links.size(),l.history.size(),l.level(0),stock/1000.0,l.transit_ml()/1000.0,"ligada" if _auto.source_on else "desligada",_auto.source_lps,_auto.speed,l.delivered_ml/1000.0,first_flow,pending_text])
+    var flows:=PackedStringArray()
+    for i in mini(3,l.links.size()):
+        var e: Dictionary=l.links[i]
+        var tag: String=str(e.get("flow_limit",""))
+        var limit: String=" | receptor cheio/reservado" if tag=="RECEIVER_ROOM" else (" | estoque sobre soleira" if tag=="SOURCE_STOCK_ABOVE_SILL" else (" | remanso" if tag=="RECIPROCAL_HEAD" else ""))
+        flows.append("%d->%d %.1f L/s%s"%[int(e.a)+1,int(e.b)+1,float(e.q_lps),limit])
+    _show("%d bacias | %d grupos | %d links | %d eventos merge/split\nOrigem %.3f m | estoque total %.1f L | transito %.1f L\nFonte %s %.0f L/s | %dx | entregue %.1f L\n%s\n%s"%[l.profiles.size(),l.groups(),l.links.size(),l.history.size(),l.level(0),stock/1000.0,l.transit_ml()/1000.0,"ligada" if _auto.source_on else "desligada",_auto.source_lps,_auto.speed,l.delivered_ml/1000.0," / ".join(flows),pending_text])
+
 
 func _auto_archive() -> void:
     if not is_instance_valid(_auto) or _auto_saved:

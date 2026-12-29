@@ -14,6 +14,22 @@ func curve(floor_tick: int,cap_tick: int,per_tick: int) -> Dictionary:
     return {"floor_ticks":floor_tick,"ceiling_ticks":cap_tick,"capacity_samples_ml":c,"capacity_ml":c[-1]}
 
 func _initialize() -> void:
+    var high:=NETWORK.new()
+    var big:=curve(0,64,100000)
+    high.add_basin(big,5000000)
+    high.add_basin(big)
+    high.add_link(0,1,0,1.0,2)
+    if not check(high.step(0,1000.0,PackedFloat64Array([2500.0])) and high.links[0].q_lps==2500.0 and high.links[0].sent_ml==250000 and high.stocks[0]==4850000 and high.conserved(),"flow exceeds source without mass creation"):
+        return
+    if not check(high.links[0].flow_limit=="RATING","rating not source cap"):
+        return
+    var full:=NETWORK.new()
+    full.add_basin(big,5000000)
+    full.add_basin(curve(0,16,625))
+    full.add_link(0,1,0,1.0,2)
+    if not check(full.step(0,1000.0,PackedFloat64Array([2500.0])) and full.links[0].q_lps==100.0 and full.links[0].flow_limit=="RECEIVER_ROOM" and full.conserved(),"receiver room not 1000 cap"):
+        return
+    print("HYD AUTO UNCAPPED LINK FOCAL PASS source_lps=1000 sent_lps=2500 receiver_limited_lps=100 conserved=true")
     var n:=NETWORK.new()
     var p:=curve(0,64,1000)
     if not check(n.add_basin(p,14000)==0,"initial"):

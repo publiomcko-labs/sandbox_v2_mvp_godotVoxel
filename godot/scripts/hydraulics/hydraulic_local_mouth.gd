@@ -48,6 +48,23 @@ var _bank_envelope:=Rect2()
 var _bank_choices: Array[Dictionary]=[]
 var _bank_trial:=0
 var _bank_side:=0
+var _native_affine:=false
+var _native_preferred_trial:=-1
+
+# Only for an uncommitted cut rejected by the native geometry. Keep the
+# anchor, and resurvey both actual banks and the downstream route.
+func retry_native_section() -> bool:
+    if not _bank_reorient or _bank_choices.is_empty():
+        return false
+    if not _native_affine:
+        _native_affine=true
+        _native_preferred_trial=_bank_trial
+    elif _bank_trial+1<mini(_bank_choices.size(),BANK_ALTERNATIVES+1):
+        _native_preferred_trial=_bank_trial+1
+    else:
+        return false
+    return true
+
 
 func configure_bank_search(lo: Vector3i,hi: Vector3i,allow_reorient: bool) -> void:
     _bank_network=true
@@ -277,8 +294,8 @@ func request_absolute(level: float) -> bool:
     _reason=""
     _bank_side=0
     if _bank_reorient and not _bank_choices.is_empty():
-        _bank_trial=0
-        _select_bank_cut(_bank_choices[0])
+        _bank_trial=maxi(0,_native_preferred_trial)
+        _select_bank_cut(_bank_choices[_bank_trial])
     if not _anchor_locked:
         _start_calibration()
     return true
@@ -337,6 +354,31 @@ func _field(origin: Vector3i,size: Vector3i) -> Dictionary:
     _tiles[key]=f
     return f
 
+# Conforming Freudenthal tetrahedra: sorted coordinates select the
+# 000 -> axis -> two axes -> 111 chain used by implicit_geometry::affine.
+static func affine_sample(c: PackedFloat64Array, f: Vector3) -> float:
+    var order: Array[int]=[0,1,2]
+    order.sort_custom(func(a: int,b: int)->bool: return f[a]>f[b] if f[a]!=f[b] else a<b)
+    var bits: Array[int]=[2,1,4]
+    var index:=0
+    var value:=c[0]
+    for axis in order:
+        var next:=index+bits[axis]
+        value+=float(f[axis])*(c[next]-c[index])
+        index=next
+    return value
+
+func _row_stride() -> int:
+    return 3 if _native_affine else 1
+
+func _row_height(p: Vector2,y0: int,index: int) -> float:
+    if not _native_affine:
+        return float(y0+index)
+    var fx:=p.x-floorf(p.x)
+    var fz:=p.y-floorf(p.y)
+    var fraction: Array[float]=[0.0,minf(fx,fz),maxf(fx,fz)]
+    return float(y0+(index-index%3)/3)+fraction[index%3]
+
 func _rows(p: Vector2,origin: Vector3i,size: Vector3i,f: Dictionary) -> PackedFloat64Array:
     var bytes: PackedByteArray=f.bytes
     var x:=floori(p.x)
@@ -346,6 +388,18 @@ func _rows(p: Vector2,origin: Vector3i,size: Vector3i,f: Dictionary) -> PackedFl
     var fx:=p.x-float(x)
     var fz:=p.y-float(z)
     var rows:=PackedFloat64Array()
+    if _native_affine:
+        for y in range(size.y-1):
+            var c:=PackedFloat64Array()
+            for dz in 2:
+                for dx in 2:
+                    for dy in 2:
+                        c.append(_raw(bytes,size,ix+dx,y+dy,iz+dz))
+            for fy in [0.0,minf(fx,fz),maxf(fx,fz)]:
+                rows.append(affine_sample(c,Vector3(fx,fy,fz)))
+            if y==size.y-2:
+                rows.append(affine_sample(c,Vector3(fx,1.0,fz)))
+        return rows
     for y in range(size.y):
         rows.append(lerpf(lerpf(_raw(bytes,size,ix,y,iz),_raw(bytes,size,ix+1,y,iz),fx),lerpf(_raw(bytes,size,ix,y,iz+1),_raw(bytes,size,ix+1,y,iz+1),fx),fz))
     return rows
@@ -381,7 +435,7 @@ func _column_page(p: Vector2,y0: int) -> PackedFloat64Array:
         elif absf(rows[-1]-pair[0])>EPS:
             _column_reason="SDF_SEAM_MISMATCH"
             return PackedFloat64Array()
-        rows.append(pair[1])
+        rows.append_array(pair.slice(1))
     return rows
 
 func _height(p: Vector2) -> float:
@@ -403,13 +457,13 @@ func _height(p: Vector2) -> float:
         if absf(lower[-1]-rows[0])>EPS:
             _column_reason="SDF_SEAM_MISMATCH"
             return NAN
-        lower.resize(LOCAL_PAGE)
+        lower.resize(LOCAL_PAGE*_row_stride())
         lower.append_array(rows)
         rows=lower
         y0-=LOCAL_PAGE
         pages+=1
-    while (rows[-1]<=0.0 or float(y0+rows.size()-1)<_level+1.0) and pages<LOCAL_MAX_PAGES:
-        var upper:=_column_page(p,y0+rows.size()-1)
+    while (rows[-1]<=0.0 or _row_height(p,y0,rows.size()-1)<_level+1.0) and pages<LOCAL_MAX_PAGES:
+        var upper:=_column_page(p,roundi(_row_height(p,y0,rows.size()-1)))
         if upper.is_empty():
             return NAN
         if absf(upper[0]-rows[-1])>EPS:
@@ -417,7 +471,7 @@ func _height(p: Vector2) -> float:
             return NAN
         rows.append_array(upper.slice(1))
         pages+=1
-    if rows[0]>0.0 or rows[-1]<=0.0 or float(y0+rows.size()-1)<_level+1.0:
+    if rows[0]>0.0 or rows[-1]<=0.0 or _row_height(p,y0,rows.size()-1)<_level+1.0:
         _column_reason="SECTION_VERTICAL_LIMIT"
         return NAN
     var h:=NAN
@@ -426,7 +480,7 @@ func _height(p: Vector2) -> float:
             if is_finite(h):
                 _column_reason="MULTIPLE_SURFACE_CROSSINGS"
                 return NAN
-            h=float(y0+i)-rows[i]/(rows[i+1]-rows[i])
+            h=lerpf(_row_height(p,y0,i),_row_height(p,y0,i+1),-rows[i]/(rows[i+1]-rows[i]))
         elif rows[i]>0.0 and rows[i+1]<=0.0:
             _column_reason="OVERHANG_OR_CAVITY_IN_LOCAL_BAND"
             return NAN
@@ -521,7 +575,7 @@ func result() -> Dictionary:
     r["left_span_m"]=maxi(0,_left.size()-1)*STEP
     r["right_span_m"]=maxi(0,_right.size()-1)*STEP
     r.merge(_bank_detail(),true)
-    r["model"]="ANCHORED_SDF16_FREE_OUTFALL"
+    r["model"]="ANCHORED_NATIVE_AFFINE_FREE_OUTFALL" if _native_affine else "ANCHORED_SDF16_FREE_OUTFALL"
     if r.status=="OBSERVED_ADAPTIVE_SECTION":
         # Anchor stays fixed in XZ even if the bed at that point changes.
         r.crest=Vector3(_crest.x,_left[0],_crest.z)

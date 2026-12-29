@@ -57,8 +57,25 @@ int main(){
     Basin same(field,3,seed,240,Basin::Limits{},std::nullopt,cuts);CHECK(run(same,17)&&same.profile()->ml==profile->ml);
     auto narrow=cuts;narrow[0].left=.05;narrow[0].right=.05;
     Basin bad_bank(field,3,seed,240,Basin::Limits{},std::nullopt,narrow);CHECK(!run(bad_bank)&&bad_bank.state()==Basin::State::Invalid);
+    CHECK(std::string(bad_bank.failure().reason).find("CUT_OUTSIDE_")==0&&bad_bank.failure().cut==0);
     auto bad=cuts;bad[1].bottom=14.9;
     Basin bad_floor(field,3,seed,240,Basin::Limits{},std::nullopt,bad);CHECK(!run(bad_floor)&&bad_floor.state()==Basin::State::Invalid);
+    CHECK(std::string(bad_floor.failure().reason)=="CUT_BELOW_BOTTOM"&&bad_floor.failure().cut==1);
+    auto wide=cuts;wide[0].left=33;
+    Basin outside(field,3,seed,240,Basin::Limits{},std::nullopt,wide);
+    CHECK(outside.state()==Basin::State::Invalid&&std::string(outside.failure().reason)=="CUT_EXTENT_UNOBSERVED");
+    // Same channel, captured dry banks extended beyond 32 m.
+    std::vector<std::uint8_t> wide_bytes;
+    for(int z=-45;z<=30;++z)for(int x=-7;x<=7;++x)for(int y=10;y<=16;++y){
+        const double a=std::abs(x),h=12.0+.5*(a<=5?a:10-a)+.5*std::abs(z+8);
+        const auto raw=static_cast<std::uint16_t>(int(64*(y-h)));
+        wide_bytes.push_back(std::uint8_t(raw&255));wide_bytes.push_back(std::uint8_t(raw>>8));
+    }
+    const Sdf16Capture wf{{-7,10,-45},{15,7,76},7,true,wide_bytes};
+    wide[0].right=33;
+    Basin measured_wide(wf,3,seed,240,Basin::Limits{},std::nullopt,wide);
+    CHECK(run(measured_wide)&&measured_wide.profile()->ml==profile->ml);
+    std::cout<<"HYD VARIABLE NATIVE BOUNDARY FOCAL PASS bank_receipt=true floor_receipt=true wide_observed=true outside_rejected=true\n";
     auto revised=cuts;revised[1].bottom=14;
     const auto carved=terrain(true);
     const Sdf16Capture carved_field{origin,size,7,true,carved};
