@@ -10,6 +10,8 @@ const SAMPLE_BUDGET:=262144
 const TICK_SECONDS:=0.1
 const MAX_PORTS:=16
 const MAX_RECAPTURES:=4
+const NETWORK_MAX_RECAPTURES:=16
+const MAX_CAPTURE_PAD:=32
 var geo: RefCounted
 var jobs: Array[RefCounted]=[]
 var sections: Array[Dictionary]=[]
@@ -308,6 +310,11 @@ func _retry_cuts(why: String) -> bool:
         _recovery_scan=0
         print("HYD_LAB VARIABLE_CUT_RECOVERY_BEGIN reason=",_cut_recovery_reason," mouths=",_candidate.size()," revision=",revision," generation=",generation)
         return _begin_recovery_route()
+    return _after_cut_trials(why)
+
+func _after_cut_trials(why: String) -> bool:
+    if bank_recovery_enabled and (why.begins_with("SOURCE_CAPTURE_LIMIT_") or why in ["SOURCE_BOUNDARY_INVALID_CUT_OUTSIDE_LEFT_BANK","SOURCE_BOUNDARY_INVALID_CUT_OUTSIDE_RIGHT_BANK","SOURCE_BOUNDARY_INVALID_CUT_BELOW_BOTTOM","SOURCE_PREFIX_MISMATCH"]):
+        return _bank_retry(why,true)
     return _fail(why)
 
 func _begin_recovery_route() -> bool:
@@ -328,7 +335,7 @@ func _next_recovery_trial(why: String) -> bool:
     _recovery_trial+=1
     if _recovery_trial>=_recovery_plans.size():
         print("HYD_LAB VARIABLE_CUT_RECOVERY_PENDING reason=",why," trials=",_recovery_plans.size())
-        return _fail(why)
+        return _after_cut_trials(why)
     _groups=_recovery_plans[_recovery_trial].duplicate(true)
     _group_choice.resize(_groups.size())
     _group_choice.fill(0)
@@ -356,20 +363,54 @@ func _native_boundary_retry(receipt: Dictionary) -> bool:
     var why:=str(receipt.get("reason","INVALID_INPUT"))
     var cut:=int(receipt.get("cut",-1))
     print("HYD_LAB VARIABLE_NATIVE_BOUNDARY reason=",why," receipt=",receipt," active=",_active," revision=",revision," generation=",generation)
-    if bank_recovery_enabled and _candidate.size()==1 and why in ["CUT_OUTSIDE_LEFT_BANK","CUT_OUTSIDE_RIGHT_BANK","CUT_BELOW_BOTTOM"] and cut>=0 and cut<_active.size():
+    if bank_recovery_enabled and why in ["CUT_OUTSIDE_LEFT_BANK","CUT_OUTSIDE_RIGHT_BANK","CUT_BELOW_BOTTOM"] and cut>=0 and cut<_active.size():
         var index:=_active[cut]
-        if model==null and jobs[index].retry_native_section():
-            print("HYD_LAB VARIABLE_NATIVE_RESURVEY mouth=",index+1," cap_ticks=",_requested," same_anchor=true")
+        if jobs[index].retry_native_section():
+            print("HYD_LAB VARIABLE_NATIVE_RESURVEY mouth=",index+1," cap_ticks=",_requested," same_anchor=true committed=",model!=null)
             return _request(_requested)
-        return _bank_retry("SOURCE_NATIVE_"+why,true)
+        if _candidate.size()==1:
+            return _bank_retry("SOURCE_NATIVE_"+why,true)
     return _retry_cuts("SOURCE_BOUNDARY_INVALID_"+why)
+
+static func _valid_capture_size(size: Vector3i) -> bool:
+    return mini(size.x,mini(size.y,size.z))>=2 and int(size.x)*int(size.y)*int(size.z)<=SAMPLE_BUDGET
+
+# Grow only the face reached by the native minimax frontier. Geometric
+# padding amortizes repeated edge visits; shrink padding to fit the
+# existing sample budget, never truncate the requested native root.
+static func capture_growth(lo: Vector3i,hi: Vector3i,target: Vector3i) -> Dictionary:
+    if target.y<lo.y or (target.x>=lo.x and target.x<hi.x and target.y>=lo.y and target.y<hi.y and target.z>=lo.z and target.z<hi.z):
+        return {}
+    var span:=hi-lo+Vector3i.ONE
+    var pad:=clampi(maxi(span.x,span.z)>>2,4,MAX_CAPTURE_PAD)
+    while pad>=1:
+        var next_lo:=lo
+        var next_hi:=hi
+        for axis in [0,1,2]:
+            if target[axis]<lo[axis]:
+                next_lo[axis]=target[axis]-pad+1
+            elif target[axis]>=hi[axis]:
+                next_hi[axis]=target[axis]+pad
+        if _valid_capture_size(next_hi-next_lo+Vector3i.ONE):
+            return {"lo":next_lo,"hi":next_hi}
+        pad=pad>>1
+    return {}
+
+func _read_capture(lo: Vector3i,hi: Vector3i) -> Dictionary:
+    var size:=hi-lo+Vector3i.ONE
+    if not _valid_capture_size(size):
+        return {}
+    var data: Dictionary=geo.capture_field(lo,size)
+    if not current() or not data.get("available",false) or data.get("revision")!=revision or data.get("generation")!=generation or data.get("origin")!=lo or data.get("size")!=size or data.get("bytes",PackedByteArray()).size()!=2*size.x*size.y*size.z:
+        return {}
+    return data
 
 func _capture() -> bool:
     var size:=_hi-_lo+Vector3i.ONE
-    if mini(size.x,mini(size.y,size.z))<2 or int(size.x)*int(size.y)*int(size.z)>SAMPLE_BUDGET:
-        return _fail("SOURCE_CAPTURE_BUDGET")
-    var data: Dictionary=geo.capture_field(_lo,size)
-    if not current() or not data.get("available",false) or data.get("revision")!=revision or data.get("generation")!=generation or data.get("origin")!=_lo or data.get("size")!=size or data.get("bytes",PackedByteArray()).size()!=2*size.x*size.y*size.z:
+    if not _valid_capture_size(size):
+        return _retry_cuts("SOURCE_CAPTURE_LIMIT_SAMPLES") if bank_recovery_enabled else _fail("SOURCE_CAPTURE_BUDGET")
+    var data:=_read_capture(_lo,_hi)
+    if data.is_empty():
         return _fail("SOURCE_CAPTURE_UNAVAILABLE")
     var cuts:=PackedFloat64Array()
     for index in _active:
@@ -387,6 +428,50 @@ func _capture() -> bool:
         return _retry_cuts("SOURCE_CUT_START_"+str(begin.get("status")))
     status="GEOMETRY"
     return true
+
+# No hydraulic publication while a frontier is open. Finite-cut native
+# jobs resume their actual queue after identical-overlap validation.
+func _continue_capture(w: Dictionary) -> bool:
+    var t: Vector3i=w.target
+    print("HYD_LAB VARIABLE_CAPTURE_FRONTIER target=",t," activation_m=",w.get("boundary_activation_m",NAN)," face=",w.get("boundary_face",[])," lo=",_lo," hi=",_hi," cap_ticks=",_requested," recaptures=",_expansions," active=",_active)
+    if t.y<_lo.y:
+        return _fail("UNOBSERVED_LOWER_SOURCE")
+    if not bank_recovery_enabled:
+        if _expansions>=MAX_RECAPTURES:
+            return _retry_cuts("UNLISTED_OUTLET_OR_CAPTURE_LIMIT")
+        _lo=_lo.min(t-Vector3i(2,0,2))
+        _hi=_hi.max(t+Vector3i(3,2,3))
+        _expansions+=1
+        _capture()
+        return false
+    var growth:=capture_growth(_lo,_hi,t)
+    if _expansions>=NETWORK_MAX_RECAPTURES or growth.is_empty():
+        var why:="SOURCE_CAPTURE_LIMIT_DISPATCH" if _expansions>=NETWORK_MAX_RECAPTURES else "SOURCE_CAPTURE_LIMIT_SAMPLES"
+        print("HYD_LAB VARIABLE_CAPTURE_LIMIT reason=",why," target=",t," activation_m=",w.get("boundary_activation_m",NAN)," cap_ticks=",_requested," retained_ticks=",int(_base.ceiling_ticks) if model==null else limit_ticks)
+        return _retry_cuts(why)
+    var lo: Vector3i=growth.lo
+    var hi: Vector3i=growth.hi
+    var data:=_read_capture(lo,hi)
+    # Optional padding is a performance choice, not a requirement for
+    # observation. If it crosses unloaded tiles, retry just the required
+    # root and its samples, provided the original epoch still matches.
+    if data.is_empty() and current():
+        var minimal_lo:=_lo.min(t)
+        var minimal_hi:=_hi.max(t+Vector3i.ONE)
+        if minimal_lo!=lo or minimal_hi!=hi:
+            lo=minimal_lo
+            hi=minimal_hi
+            data=_read_capture(lo,hi)
+            print("HYD_LAB VARIABLE_CAPTURE_PADDING_RETRY target=",t," known=",not data.is_empty()," lo=",lo," hi=",hi)
+    if data.is_empty():
+        return _fail("SOURCE_CAPTURE_UNAVAILABLE")
+    if not _probe.extend_implicit(data.bytes,lo,hi-lo+Vector3i.ONE,revision,generation):
+        return _fail("SOURCE_CAPTURE_RESUME_REJECTED")
+    _lo=lo
+    _hi=hi
+    _expansions+=1
+    print("HYD_LAB VARIABLE_CAPTURE_RESUMED target=",t," lo=",_lo," hi=",_hi," samples=",(_hi-_lo+Vector3i.ONE)," recaptures=",_expansions," same_frontier=true")
+    return false
 
 # One work dispatch per rendered frame; publish only after every section and
 # the entire bounded shape agree. Unlisted boundary is not a dry wall.
@@ -456,17 +541,8 @@ func work() -> bool:
     var w: Dictionary=_probe.step_implicit(revision,generation,512,2000)
     if w.status=="PENDING":
         return false
-    if w.has("target") and w.status!="READY":
-        if _expansions>=MAX_RECAPTURES:
-            return _retry_cuts("UNLISTED_OUTLET_OR_CAPTURE_LIMIT")
-        var t: Vector3i=w.target
-        if t.y<_lo.y:
-            return _fail("UNOBSERVED_LOWER_SOURCE")
-        _lo=_lo.min(t-Vector3i(2,0,2))
-        _hi=_hi.max(t+Vector3i(3,2,3))
-        _expansions+=1
-        _capture()
-        return false
+    if w.status=="CAPTURE_REQUIRED" and w.has("target"):
+        return _continue_capture(w)
     if w.status=="INVALID" and w.has("failure"):
         return _native_boundary_retry(w.failure)
     if w.status!="READY":

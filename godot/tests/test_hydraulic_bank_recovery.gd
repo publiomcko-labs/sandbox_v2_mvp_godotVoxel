@@ -46,6 +46,99 @@ class Trial extends CONTROL:
         status="PORTS"
         return true
 
+class ResumeProbe extends RefCounted:
+    var calls:=0
+    var accepted:=true
+    func extend_implicit(bytes: PackedByteArray,_lo: Vector3i,size: Vector3i,r: int,g: int) -> bool:
+        calls+=1
+        return accepted and r==0 and g==1 and bytes.size()==2*size.x*size.y*size.z
+
+func _capture_case() -> bool:
+    var lo:=Vector3i(-10,-2,-10)
+    var hi:=Vector3i(10,5,10)
+    var target:=Vector3i(10,0,1)
+    var grow:=CONTROL.capture_growth(lo,hi,target)
+    if grow.is_empty() or grow.lo!=lo or grow.hi.y!=hi.y or grow.hi.z!=hi.z or grow.hi.x<=target.x:
+        return false
+    var rotated:=CONTROL.capture_growth(Vector3i(lo.z,lo.y,lo.x),Vector3i(hi.z,hi.y,hi.x),Vector3i(target.z,target.y,target.x))
+    if rotated.lo!=Vector3i(grow.lo.z,grow.lo.y,grow.lo.x) or rotated.hi!=Vector3i(grow.hi.z,grow.hi.y,grow.hi.x):
+        return false
+    # Exact minimum root fits, but large padding does not. A completely
+    # exhausted sample budget must not invent a closed boundary.
+    var tight:=CONTROL.capture_growth(Vector3i.ZERO,Vector3i(125,15,126),Vector3i(125,1,0))
+    if tight.is_empty() or tight.hi.x<=125 or not CONTROL._valid_capture_size(tight.hi-tight.lo+Vector3i.ONE):
+        return false
+    if not CONTROL.capture_growth(Vector3i.ZERO,Vector3i(127,15,127),Vector3i(127,1,0)).is_empty():
+        return false
+    if not CONTROL.capture_growth(lo,hi,Vector3i(0,-3,0)).is_empty() or not CONTROL.capture_growth(lo,hi,Vector3i.ZERO).is_empty():
+        return false
+    var t:=Trial.new()
+    t.geo=Geo.new()
+    t.revision=0
+    t.generation=1
+    t.bank_recovery_enabled=true
+    t._base=curve(40)
+    t.base_model=Model.new()
+    t.stock_ml=30000
+    t.input_ml=30000
+    t._requested=43
+    t._bank_min_ticks=41
+    t._lo=lo
+    t._hi=hi
+    var probe:=ResumeProbe.new()
+    t._probe=probe
+    t.status="GEOMETRY"
+    var w: Dictionary={"status":"CAPTURE_REQUIRED","target":target,"boundary_activation_m":2.55}
+    t._continue_capture(w)
+    if t._probe!=probe or probe.calls!=1 or t._expansions!=1 or t._hi!=grow.hi or not t.conserved():
+        return false
+    # Exhaustion searches a lower still-unpublished band, not a fake
+    # receiver or a capacity reduction of an admitted reservoir.
+    t._expansions=CONTROL.NETWORK_MAX_RECAPTURES
+    w.target=Vector3i(t._hi.x,0,1)
+    if not t._continue_capture(w) or t.requests!=[42] or t._base.ceiling_ticks!=40 or not t.conserved():
+        return false
+    t.model=Model.new()
+    t.profile=curve(42)
+    t.limit_ticks=42
+    t._requested=50
+    t._bank_failed_ticks=2147483647
+    t._expansions=CONTROL.NETWORK_MAX_RECAPTURES
+    t._continue_capture(w)
+    if t.requests[-1]!=46 or t.profile.ceiling_ticks!=42 or not t.conserved():
+        return false
+    t._expansions=0
+    t._lo=lo
+    t._hi=hi
+    t._probe=probe
+    probe.accepted=false
+    w.target=target
+    var count:=t.requests.size()
+    t._continue_capture(w)
+    if t.reason!="SOURCE_CAPTURE_RESUME_REJECTED" or t.requests.size()!=count or not t.conserved():
+        return false
+    # Padding alone may cross an unavailable neighbour. The minimum
+    # required root can be accepted only if actually observed.
+    var missing:=Geo.new()
+    missing.unknown=true
+    t.geo=missing
+    t._probe=probe
+    probe.accepted=true
+    t._lo=Vector3i(-3,-2,20)
+    t._hi=Vector3i(3,5,32)
+    t._expansions=0
+    w.target=Vector3i(0,0,32)
+    var calls:=probe.calls
+    t._continue_capture(w)
+    if t._hi.z!=33 or probe.calls!=calls+1 or missing.captures!=2:
+        return false
+    w.target=Vector3i(0,0,34)
+    t._continue_capture(w)
+    if t.reason!="SOURCE_CAPTURE_UNAVAILABLE" or probe.calls!=calls+1 or not t.conserved():
+        return false
+    print("HYD AUTO CAPTURE RECOVERY FOCAL PASS directional=true transposed=true budget_fit=true resume_same_probe=true lower_unpublished_cap=true no_fake_capacity=true stale_guard=true conserved=true")
+    return true
+
 func nomination() -> Dictionary:
     return {"status":"OBSERVED_LOCAL_RIM","authorized":false,"certified":false,"position":Vector3.ZERO,"approach":Vector3(-1,-0.08,0),"downstream":Vector3(2,-0.16,0)}
 
@@ -194,9 +287,40 @@ func _native_finite_binding_case() -> bool:
     if not model.water_contains(7,3,Vector3(8.5,0.5,7.5)) or model.water_contains(7,3,Vector3(10.25,1,0.25)):
         return false
     print("HYD AUTO FINITE CUT BINDING PASS prefix_exact=true remote_preserved=true receiver_excluded=true base_ml=",prior.capacity_ml," expanded_ml=",next.capacity_ml)
+    # Exercise the real binding with a smaller capture and a remote
+    # connected lobe extending beyond it. No new probe on recapture.
+    var lo:=Vector3i(-6,-2,-4)
+    var small_size:=Vector3i(14,10,8)
+    var partial:=PackedByteArray()
+    for z in small_size.z:
+        for x in small_size.x:
+            var offset:=2*((lo.z-origin.z+z)*size.x+lo.x-origin.x+x)*size.y
+            partial.append_array(bytes.slice(offset,offset+2*small_size.y))
+    var probe: RefCounted=ClassDB.instantiate("DomainSnapshotProbe")
+    w=probe.begin_implicit_sections(partial,lo,small_size,7,3,seed,36,PackedFloat64Array([5,0,1,0,2.5,2.5,2]))
+    for i in 10000:
+        if w.status!="PENDING":
+            break
+        w=probe.step_implicit(7,3,17,2000)
+    if w.status!="CAPTURE_REQUIRED" or not w.has("boundary_activation_m") or not is_finite(float(w.boundary_activation_m)) or w.get("boundary_face",[]).size()!=3 or w.admitted<=0:
+        return false
+    if not probe.extend_implicit(bytes,origin,size,7,3):
+        return false
+    for i in 10000:
+        w=probe.step_implicit(7,3,17,2000)
+        if w.status!="PENDING":
+            break
+    if w.status!="READY" or w.expansions!=1:
+        return false
+    var continued: Dictionary=probe.implicit_profile(7,3)
+    if continued.capacity_samples_ml!=new_curve or continued.floor_ticks!=next.floor_ticks:
+        return false
+    print("HYD AUTO FINITE RESUME BINDING PASS same_native_probe=true exact_profile=true receipt=true recaptures=",w.expansions)
     return true
 
 func _run() -> void:
+    if not check(_capture_case(),"capture recovery"):
+        return
     if not check(_native_boundary_case(),"native boundary recovery"):
         return
     if "--native" in OS.get_cmdline_user_args():
@@ -253,6 +377,8 @@ func _run() -> void:
     locked.configure_bank_search(Vector3i(-4,-4,-4),Vector3i(4,4,4),false)
     locked.request_absolute(0.5)
     if not check(finish(locked).get("reason")=="NO_DRY_BANK_WITHIN_OBSERVED_ENVELOPE" and locked._forward==a.forward,"committed cut cannot move"):
+        return
+    if not check(locked.retry_native_section() and locked._native_affine and not locked.retry_native_section() and locked._forward==a.forward,"committed cut affine only"):
         return
     print("HYD AUTO BANK SECTION FOCAL PASS width_m=",q.width_m," banks=[",wide.left_span_m,",",wide.right_span_m,"] bounded=true unknown=true stale=true reorient=true locked=true")
     var t:=Trial.new()

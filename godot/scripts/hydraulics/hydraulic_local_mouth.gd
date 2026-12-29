@@ -54,12 +54,14 @@ var _native_preferred_trial:=-1
 # Only for an uncommitted cut rejected by the native geometry. Keep the
 # anchor, and resurvey both actual banks and the downstream route.
 func retry_native_section() -> bool:
-    if not _bank_reorient or _bank_choices.is_empty():
+    if _bank_choices.is_empty():
         return false
     if not _native_affine:
+        # Exact affine resurvey is legal even for a committed direction.
+        # Reorientation remains forbidden once the cut is published.
         _native_affine=true
         _native_preferred_trial=_bank_trial
-    elif _bank_trial+1<mini(_bank_choices.size(),BANK_ALTERNATIVES+1):
+    elif _bank_reorient and _bank_trial+1<mini(_bank_choices.size(),BANK_ALTERNATIVES+1):
         _native_preferred_trial=_bank_trial+1
     else:
         return false

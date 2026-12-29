@@ -126,7 +126,58 @@ static bool finite_two_mouths(){
     if(areas.size()!=2||std::abs(areas[0]-areas[1])>1e-8||std::abs(areas[0]-(.5+.25*.25/3))>1e-8)return false;
     std::cout<<"HYD VARIABLE FINITE COPLANAR CORE PASS areas="<<areas[0]<<","<<areas[1]<<" independent=true\n";return true;
 }
+// Start with the same finite aperture but an incomplete remote source
+// lobe. Native recapture resumes the same queue without repeating settled
+// parts or counting cut facets twice. Full-capture oracle is independent.
+static bool finite_resume(bool transpose,int budget){
+    const DependencyRoot origin{-10,-2,-10},size{30,10,30};
+    const DependencyRoot lo=transpose?DependencyRoot{-4,-2,-6}:DependencyRoot{-6,-2,-4};
+    const DependencyRoot small_size=transpose?DependencyRoot{8,10,14}:DependencyRoot{14,10,8};
+    const auto bytes=winding_field(origin,size,transpose,false),partial=winding_field(lo,small_size,transpose,false);
+    const Sdf16Capture full{origin,size,7,true,bytes},small_field{lo,small_size,7,true,partial};
+    const Basin::SectionCut cut=transpose?Basin::SectionCut{0,5,0,1,2.5,2.5,2}:Basin::SectionCut{5,0,1,0,2.5,2.5,2};
+    const Point seed{.125,.125,.125};
+    Basin direct(full,3,seed,36,Basin::Limits{},std::nullopt,{cut});
+    Basin resumed(small_field,3,seed,36,Basin::Limits{},std::nullopt,{cut});
+    if(run(resumed,budget)||resumed.state()!=Basin::State::CaptureRequired||!resumed.boundary()||resumed.profile())return false;
+    const auto settled=resumed.metrics().settled_parts;
+    const auto roots=resumed.metrics().root_reads;
+    if(settled==0||!resumed.extend(full,3)||resumed.metrics().settled_parts!=settled||resumed.metrics().root_reads!=roots)return false;
+    if(!run(resumed,budget)||!run(direct,budget)||resumed.profile()->ml!=direct.profile()->ml||
+       resumed.section_cut_areas()!=direct.section_cut_areas()||resumed.section_cut_faces()!=direct.section_cut_faces()||
+       resumed.metrics().root_reads!=direct.metrics().root_reads||resumed.metrics().expansions!=1)return false;
+    Basin incremental(small_field,3,seed,36,Basin::Limits{},std::nullopt,{cut});
+    auto next_lo=lo,next_size=small_size;
+    int expansions=0;
+    while(!run(incremental,budget)){
+        if(incremental.state()!=Basin::State::CaptureRequired||!incremental.boundary()||expansions>=30)return false;
+        auto target=incremental.boundary()->target;
+        for(int a=0;a<3;++a){
+            const auto high=std::max(next_lo[a]+next_size[a]-1,target[a]+1);
+            next_lo[a]=std::min(next_lo[a],target[a]);
+            next_size[a]=high-next_lo[a]+1;
+        }
+        const auto more=winding_field(next_lo,next_size,transpose,false);
+        if(!incremental.extend(Sdf16Capture{next_lo,next_size,7,true,more},3))return false;
+        ++expansions;
+    }
+    if(expansions<=4||incremental.profile()->ml!=direct.profile()->ml||
+       incremental.section_cut_faces()!=direct.section_cut_faces()||incremental.metrics().root_reads!=direct.metrics().root_reads)return false;
+    Basin dirty(small_field,3,seed,36,Basin::Limits{},std::nullopt,{cut});
+    if(run(dirty,budget)||dirty.state()!=Basin::State::CaptureRequired)return false;
+    auto changed=bytes;
+    const auto index=2*(std::size_t(lo[2]-origin[2])*std::size_t(size[0])*std::size_t(size[1])+std::size_t(lo[0]-origin[0])*std::size_t(size[1])+std::size_t(lo[1]-origin[1]));
+    changed[index]^=1;
+    if(dirty.extend(Sdf16Capture{origin,size,7,true,changed},3)||dirty.state()!=Basin::State::Stale)return false;
+    Basin stale(small_field,3,seed,36,Basin::Limits{},std::nullopt,{cut});
+    if(run(stale,budget)||stale.extend(full,4)||stale.state()!=Basin::State::Stale)return false;
+    std::cout<<"HYD VARIABLE FINITE RESUME CASE transpose="<<transpose<<" budget="<<budget<<" expansions="<<expansions<<" retained="<<settled<<" reads="<<roots<<" ml="<<resumed.profile()->ml.back()<<"\n";
+    return true;
+}
 int main(){
+    CHECK(finite_resume(false,17));
+    CHECK(finite_resume(true,256));
+    std::cout<<"HYD VARIABLE FINITE RESUME CORE PASS exact_profile=true exact_faces=true no_repeated_roots=true stale_bytes=true stale_generation=true\n";
     CHECK(finite_case(false,false,256));
     CHECK(finite_case(false,false,17));
     CHECK(finite_case(true,false,256));

@@ -153,7 +153,13 @@ Dictionary DomainSnapshotProbe::step_implicit(int64_t revision,int64_t generatio
             out["section_cut_faces"]=faces;
         }
         const auto edge=implicit_->boundary();
-        if(edge)out["target"]=Vector3i(edge->target[0],edge->target[1],edge->target[2]);
+        if(edge){
+            out["target"]=Vector3i(edge->target[0],edge->target[1],edge->target[2]);
+            out["boundary_activation_m"]=edge->activation;
+            Array face;
+            for(const auto& v:edge->face)face.push_back(Vector3i(v[0],v[1],v[2]));
+            out["boundary_face"]=face;
+        }
     }catch(const std::exception&){out["status"]="RESOURCE_LIMIT";}
     return out;
 }

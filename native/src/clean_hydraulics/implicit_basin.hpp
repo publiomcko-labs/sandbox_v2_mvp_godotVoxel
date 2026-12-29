@@ -542,7 +542,10 @@ public:
     // The caller captures a larger envelope. Compare ALL previously captured
     // sample bytes, not just consumed roots, before resuming the same frontier.
     bool extend(const Sdf16Capture& c,std::uint64_t generation){
-        if(partitioned()||!live(c.revision,generation,c.available)||state_!=State::CaptureRequired||!boundary_||!shape(c,limits_.samples))return false;
+        // Finite sections are world-space interfaces, independent of the capture box.
+        // Their already sampled endpoints and all settled fragments remain identical.
+        // The legacy box-defined outlet cuts cannot be extended.
+        if(cuts_||!live(c.revision,generation,c.available)||state_!=State::CaptureRequired||!boundary_||!shape(c,limits_.samples))return false;
         for(int a=0;a<3;++a){
             if(c.origin[a]>origin_[a]||std::int64_t(c.origin[a])+c.size[a]<std::int64_t(origin_[a])+size_[a]||
                 boundary_->target[a]<c.origin[a]||std::int64_t(boundary_->target[a])>=std::int64_t(c.origin[a])+c.size[a]-1)return false;

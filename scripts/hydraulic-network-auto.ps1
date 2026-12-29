@@ -64,7 +64,7 @@ try {
     & .\variable_discharge.exe *> core.log
     $coreRun=$LASTEXITCODE
     Get-Content core.log
-    if ($coreRun -ne 0 -or -not (Select-String -LiteralPath core.log -Pattern '^HYD VARIABLE NATIVE BOUNDARY FOCAL PASS' -Quiet) -or -not (Select-String -LiteralPath core.log -Pattern '^HYD VARIABLE FINITE CUT CORE PASS' -Quiet) -or -not (Select-String -LiteralPath core.log -Pattern '^HYD VARIABLE FINITE OWNERSHIP CORE PASS' -Quiet) -or -not (Select-String -LiteralPath core.log -Pattern '^HYD VARIABLE FINITE COPLANAR CORE PASS' -Quiet) -or -not (Select-String -LiteralPath core.log -Pattern '^HYD VARIABLE FINITE OBLIQUE CORE PASS' -Quiet) -or -not (Select-String -LiteralPath core.log -Pattern '^HYD VARIABLE DISCHARGE CORE PASS' -Quiet)) { throw 'HYD AUTO NATIVE BOUNDARY CORE FAIL' }
+    if ($coreRun -ne 0 -or -not (Select-String -LiteralPath core.log -Pattern '^HYD VARIABLE NATIVE BOUNDARY FOCAL PASS' -Quiet) -or -not (Select-String -LiteralPath core.log -Pattern '^HYD VARIABLE FINITE RESUME CORE PASS' -Quiet) -or -not (Select-String -LiteralPath core.log -Pattern '^HYD VARIABLE FINITE CUT CORE PASS' -Quiet) -or -not (Select-String -LiteralPath core.log -Pattern '^HYD VARIABLE FINITE OWNERSHIP CORE PASS' -Quiet) -or -not (Select-String -LiteralPath core.log -Pattern '^HYD VARIABLE FINITE COPLANAR CORE PASS' -Quiet) -or -not (Select-String -LiteralPath core.log -Pattern '^HYD VARIABLE FINITE OBLIQUE CORE PASS' -Quiet) -or -not (Select-String -LiteralPath core.log -Pattern '^HYD VARIABLE DISCHARGE CORE PASS' -Quiet)) { throw 'HYD AUTO NATIVE BOUNDARY CORE FAIL' }
 } finally {
     Pop-Location
     $ErrorActionPreference='Stop'
@@ -80,7 +80,7 @@ Get-FileHash -LiteralPath $dll -Algorithm SHA256 | Out-File "$out/dll.txt"
 foreach ($case in @(
     @{Name='network';Script='test_hydraulic_auto_network.gd';Markers=@('HYD AUTO UNCAPPED LINK FOCAL PASS','HYD AUTO DIAMOND FOCAL PASS','HYD AUTO CASCADE CHAIN FOCAL PASS','HYD AUTO EXTENDED CASCADE FOCAL PASS','HYD AUTO REVERSIBLE MERGE FOCAL PASS','HYD AUTO REMERGE FOCAL PASS','HYD AUTO INTERFACE FOCAL PASS')},
     @{Name='adapter';Script='test_hydraulic_auto_session.gd';Markers=@('HYD AUTO ADAPTER FOCAL PASS','HYD AUTO EAGER VISUAL FOCAL PASS','HYD AUTO PACING FOCAL PASS','HYD AUTO EARLY RECEIVER FOCAL PASS','HYD AUTO DOWNSTREAM SEED FOCAL PASS','HYD AUTO LOCAL CUT VISUAL FOCAL PASS','HYD AUTO MICROSCOPIC DELIVERY FOCAL PASS','HYD AUTO SURFACE GUARD FOCAL PASS','HYD AUTO REPLAY CORRIDOR FOCAL PASS','HYD AUTO REPLAY SOURCE FOCAL PASS','HYD AUTO CAPACITY PREFETCH FOCAL PASS','HYD AUTO LINK FLOW FOCAL PASS','HYD AUTO GEOMETRIC RECEIVER FOCAL PASS','HYD AUTO DOM CONTROL SEED FOCAL PASS')},
-    @{Name='bank_recovery';Script='test_hydraulic_bank_recovery.gd';Markers=@('HYD AUTO BANK SECTION FOCAL PASS','HYD AUTO BANK CAP FOCAL PASS','HYD AUTO NATIVE BOUNDARY RECOVERY FOCAL PASS','HYD AUTO NATIVE BOUNDARY BINDING PASS','HYD AUTO FINITE CUT BINDING PASS')},
+    @{Name='bank_recovery';Script='test_hydraulic_bank_recovery.gd';Markers=@('HYD AUTO CAPTURE RECOVERY FOCAL PASS','HYD AUTO BANK SECTION FOCAL PASS','HYD AUTO BANK CAP FOCAL PASS','HYD AUTO NATIVE BOUNDARY RECOVERY FOCAL PASS','HYD AUTO NATIVE BOUNDARY BINDING PASS','HYD AUTO FINITE CUT BINDING PASS','HYD AUTO FINITE RESUME BINDING PASS')},
     @{Name='cut_recovery';Script='test_hydraulic_cut_recovery.gd';Markers=@('HYD AUTO CUT RECOVERY FOCAL PASS')},
     @{Name='geometric_scout';Script='test_hydraulic_geometric_scout.gd';Markers=@('HYD GEOMETRIC SCOUT VALLEY PASS','HYD GEOMETRIC SCOUT GUARDS PASS')},
     @{Name='scout_batch';Script='test_hydraulic_scout_batch.gd';Markers=@('HYD SCOUT BATCH POLICY FOCAL PASS','HYD SCOUT BATCH MOTION FOCAL PASS','HYD SCOUT COLLIDER WAIT FOCAL PASS')}
@@ -155,11 +155,11 @@ Get-Content -LiteralPath $log | Where-Object { $_ -match '^HYD_LAB AUTO_LINK_FLO
 Write-Host "FLOW=$flowLog"
 $geometryLog="$out/scout_geometry.log"
 New-Item -ItemType File -Path $geometryLog -Force | Out-Null
-Get-Content -LiteralPath $log | Where-Object { $_ -match '^HYD_LAB (GEOMETRIC_|AUTO_CANDIDATE_(RIM|MOUTH)|AUTO_DOM_CONTROL_SEED|VARIABLE_CUT_PREFIX_DETAIL|AUTO_CONTROL_PENDING|VARIABLE_BANK_.*|VARIABLE_NATIVE_.*|AUTO_EXTENDED_CASCADE.*|AUTO_LINK PASS)' } | Set-Content -LiteralPath $geometryLog
+Get-Content -LiteralPath $log | Where-Object { $_ -match '^HYD_LAB (GEOMETRIC_|AUTO_CANDIDATE_(RIM|MOUTH)|AUTO_DOM_CONTROL_SEED|VARIABLE_CUT_PREFIX_DETAIL|VARIABLE_CUT_REJECT|AUTO_CONTROL_PENDING|VARIABLE_BANK_.*|VARIABLE_CAPTURE_.*|VARIABLE_NATIVE_.*|AUTO_EXTENDED_CASCADE.*|AUTO_LINK PASS)' } | Set-Content -LiteralPath $geometryLog
 Write-Host "GEOMETRY=$geometryLog"
 Get-Content -LiteralPath $geometryLog
 $summary="$out/runtime_summary.log"
-Get-Content -LiteralPath $log | Where-Object { $_ -match '^(HYD_LAB (WORLD_|LAUNCH PASS|GEOMETRIC_|SCOUT_RESULT|SCOUT_SPEED|SCOUT_COST|SCOUT_BATCH_PROGRESS|SCOUT_WATCHDOG_TIMEOUT|SCOUT_COLLIDER_WAIT_TIMEOUT|SCOUT_FAILURE|IMPLICIT_OVERFLOW_LAUNCH|IMPLICIT_OVERFLOW_REJECT|IMPLICIT_OVERFLOW_DEPARTURE|REST_CANDIDATE|IMPLICIT_FINAL|AUTO_(?!LINK_FLOW )|VARIABLE_ROUTE|VARIABLE_BANK_.*|VARIABLE_NATIVE_.*|VARIABLE_CUT_(REJECT|RECONCILED|WITNESS_DETAIL|PREFIX_DETAIL|RECOVERY.*)|INCONCLUSIVE)|V3_RUNTIME_CLEAN_CLOSE_PASS)' } | Select-Object -Last 240 | Tee-Object -FilePath $summary
+Get-Content -LiteralPath $log | Where-Object { $_ -match '^(HYD_LAB (WORLD_|LAUNCH PASS|GEOMETRIC_|SCOUT_RESULT|SCOUT_SPEED|SCOUT_COST|SCOUT_BATCH_PROGRESS|SCOUT_WATCHDOG_TIMEOUT|SCOUT_COLLIDER_WAIT_TIMEOUT|SCOUT_FAILURE|IMPLICIT_OVERFLOW_LAUNCH|IMPLICIT_OVERFLOW_REJECT|IMPLICIT_OVERFLOW_DEPARTURE|REST_CANDIDATE|IMPLICIT_FINAL|AUTO_(?!LINK_FLOW )|VARIABLE_ROUTE|VARIABLE_BANK_.*|VARIABLE_CAPTURE_.*|VARIABLE_NATIVE_.*|VARIABLE_CUT_(REJECT|RECONCILED|WITNESS_DETAIL|PREFIX_DETAIL|RECOVERY.*)|INCONCLUSIVE)|V3_RUNTIME_CLEAN_CLOSE_PASS)' } | Select-Object -Last 240 | Tee-Object -FilePath $summary
 if (Test-Path -LiteralPath $flowLog) {
     Write-Host 'HYD AUTO LINK FLOW SAMPLES (last 30; full series in FLOW)'
     Get-Content -LiteralPath $flowLog -Tail 30
