@@ -146,11 +146,63 @@ func _native_binding_case() -> bool:
     print("HYD AUTO NATIVE BOUNDARY BINDING PASS receipt=",w.failure)
     return true
 
+func _native_finite_binding_case() -> bool:
+    # A connected winding source has water on both sides of the plane,
+    # but only the measured saddle leads to the independent receiver.
+    var origin:=Vector3i(-10,-2,-10)
+    var size:=Vector3i(30,10,30)
+    var bytes:=PackedByteArray()
+    bytes.resize(2*size.x*size.y*size.z)
+    for z in size.z:
+        for x in size.x:
+            var wx:=origin.x+x
+            var wz:=origin.z+z
+            var h:=5.0
+            if wx>=-4 and wx<=4 and wz>=-2 and wz<=9:
+                h=0.0
+            if wx>=3 and wx<=9 and wz>=6 and wz<=9:
+                h=0.0
+            if wx>=4 and wx<=12 and absi(wz)<=1:
+                h=minf(h,float(wx-3) if wx<=5 else maxf(0.0,2.0-(wx-5)*0.5))
+            for y in size.y:
+                bytes.encode_s16(2*((z*size.x+x)*size.y+y),roundi(64*(origin.y+y-h)))
+    var seed:=Vector3(0.125,0.125,0.125)
+    var base: RefCounted=ClassDB.instantiate("DomainSnapshotProbe")
+    var main: RefCounted=ClassDB.instantiate("DomainSnapshotProbe")
+    var w: Dictionary=base.begin_implicit(bytes,origin,size,7,3,seed,32)
+    for i in 10000:
+        if w.status!="PENDING":
+            break
+        w=base.step_implicit(7,3,256,2000)
+    if w.status!="READY":
+        return false
+    var prior: Dictionary=base.implicit_profile(7,3)
+    w=main.begin_implicit_sections(bytes,origin,size,7,3,seed,36,PackedFloat64Array([5,0,1,0,2.5,2.5,2]))
+    for i in 10000:
+        if w.status!="PENDING":
+            break
+        w=main.step_implicit(7,3,256,2000)
+    if w.status!="READY" or w.section_cut_areas.size()!=1 or absf(float(w.section_cut_areas[0])-0.5208333333333333)>0.000001:
+        print("HYD AUTO FINITE BINDING FAILURE ",w)
+        return false
+    var next: Dictionary=main.implicit_profile(7,3)
+    var old_curve: PackedInt64Array=prior.capacity_samples_ml
+    var new_curve: PackedInt64Array=next.capacity_samples_ml
+    var model: RefCounted=main.implicit_water_model(7,3)
+    if next.floor_ticks!=prior.floor_ticks or new_curve.slice(0,old_curve.size())!=old_curve or not is_instance_valid(model):
+        return false
+    if not model.water_contains(7,3,Vector3(8.5,0.5,7.5)) or model.water_contains(7,3,Vector3(10.25,1,0.25)):
+        return false
+    print("HYD AUTO FINITE CUT BINDING PASS prefix_exact=true remote_preserved=true receiver_excluded=true base_ml=",prior.capacity_ml," expanded_ml=",next.capacity_ml)
+    return true
+
 func _run() -> void:
     if not check(_native_boundary_case(),"native boundary recovery"):
         return
     if "--native" in OS.get_cmdline_user_args():
         if not check(ClassDB.class_exists("DomainSnapshotProbe") and _native_binding_case(),"native binding receipt"):
+            return
+        if not check(_native_finite_binding_case(),"finite cut native binding"):
             return
     var g:=Geo.new()
     var old:=finish(make_job(g,false,50))

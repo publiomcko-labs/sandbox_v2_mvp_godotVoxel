@@ -18,7 +18,124 @@ static std::vector<std::uint8_t> terrain(bool carved=false){
     }
     return bytes;
 }
+// A finite saddle in a winding source: the same plane also crosses a
+// separate portion of that SAME connected reservoir far outside the mouth.
+// No test coordinates participate in the production algorithm.
+static double winding_bed(int x,int z,bool bypass){
+    double h=5;
+    if(x>=-4&&x<=4&&z>=-2&&z<=9)h=0;
+    if(x>=3&&x<=9&&z>=6&&z<=9)h=0; // connected remote lobe on other side
+    if(x>=4&&x<=12&&std::abs(z)<=1)h=std::min(h,x<=5?double((x-3)):std::max(0.0,2.0-(x-5)*0.5));
+    if(bypass&&x>=8&&x<=9&&z>=1&&z<=6)h=std::min(h,2.125);
+    return h;
+}
+static std::vector<std::uint8_t> winding_field(const DependencyRoot& origin,const DependencyRoot& size,bool transpose,bool bypass){
+    std::vector<std::uint8_t> bytes;
+    for(int z=origin[2];z<origin[2]+size[2];++z)for(int x=origin[0];x<origin[0]+size[0];++x)for(int y=origin[1];y<origin[1]+size[1];++y){
+        const auto raw=static_cast<std::uint16_t>(int(64*(y-winding_bed(transpose?z:x,transpose?x:z,bypass))));
+        bytes.push_back(std::uint8_t(raw&255));bytes.push_back(std::uint8_t(raw>>8));
+    }
+    return bytes;
+}
+static bool finite_case(bool transpose,bool bypass,int budget){
+    const DependencyRoot origin{-10,-2,-10},size{30,10,30};
+    const auto bytes=winding_field(origin,size,transpose,bypass);
+    const Sdf16Capture field{origin,size,7,true,bytes};
+    const Point seed{0.125,0.125,0.125};
+    const Basin::SectionCut cut=transpose?Basin::SectionCut{0,5,0,1,2.5,2.5,2}:Basin::SectionCut{5,0,1,0,2.5,2.5,2};
+    Basin base(field,3,seed,32);
+    if(!run(base,budget))return false;
+    Basin finite(field,3,seed,36,Basin::Limits{},std::nullopt,{cut});
+    const bool ready=run(finite,budget);
+    if(bypass)return !ready&&finite.state()==Basin::State::Invalid&&std::string(finite.failure().reason)=="CUT_BYPASS_REACHED";
+    if(!ready){std::cerr<<"finite failure "<<finite.failure().reason<<" state="<<int(finite.state())<<" u="<<finite.failure().u<<"\n";return false;}
+    const auto prior=base.profile(),next=finite.profile();
+    if(!prior||!next||next->floor_ticks!=prior->floor_ticks||!std::equal(prior->ml.begin(),prior->ml.end(),next->ml.begin()))return false;
+    implicit_view::WaterModel water(finite,*next);
+    const Point remote=transpose?Point{7.5,0.5,8.5}:Point{8.5,0.5,7.5};
+    const Point receiver=transpose?Point{0.25,1.0,10.25}:Point{10.25,1.0,0.25};
+    if(!water.contains(remote)||water.contains(receiver)||!water.covers(remote[0],remote[2])||water.covers(receiver[0],receiver[2]))return false;
+    // Independent analytic opening: 2 m flat base + two sloping banks.
+    const double expected=0.5+0.25*0.25/3.0;
+    if(std::abs(finite.section_cut_areas()[0]-expected)>1e-8){
+        std::cerr<<"finite area "<<finite.section_cut_areas()[0]<<" expected "<<expected<<"\n";return false;
+    }
+    // Seed may itself lie on the other side of the infinite plane in a
+    // winding source: identity comes from connected volume, not a sign.
+    Basin remote_seed(field,3,remote,36,Basin::Limits{},std::nullopt,{cut});
+    if(!run(remote_seed,budget)||remote_seed.profile()->ml.back()!=next->ml.back())return false;
+    std::cout<<"HYD VARIABLE FINITE CUT CASE transpose="<<transpose<<" budget="<<budget<<" base_ml="<<prior->ml.back()<<" expanded_ml="<<next->ml.back()<<" area_m2="<<finite.section_cut_areas()[0]<<"\n";
+    return true;
+}
+static bool finite_independent(){
+    const DependencyRoot origin{-10,-2,-10},size{30,10,30};
+    const auto bytes=winding_field(origin,size,false,false);
+    const Sdf16Capture field{origin,size,7,true,bytes};
+    // Fractional cut crosses native tetra interiors; exact ownership
+    // on opposite sides must not be inferred from the shared root ID.
+    const Basin::SectionCut a{5.25,0,1,0,2.5,2.5,1.875},b{5.25,0,-1,0,2.5,2.5,1.875};
+    Basin left(field,3,{.125,.125,.125},36,Basin::Limits{},std::nullopt,{a});
+    Basin right(field,3,{10.25,.125,.125},36,Basin::Limits{},std::nullopt,{b});
+    if(!run(left)||!run(right))return false;
+    implicit_view::WaterModel l(left,*left.profile()),r(right,*right.profile());
+    if(l.overlaps(r)||r.overlaps(l)||!l.overlaps(l)||!r.overlaps(r))return false;
+    if(!l.contains({5.125,2.1,0.25})||l.contains({5.375,2.1,0.25})||
+       !r.contains({5.375,2.1,0.25})||r.contains({5.125,2.1,0.25}))return false;
+    // Whole unpartitioned connected basin is the independent volume
+    // oracle: two disjoint finite controls must partition it exactly.
+    Basin whole(field,3,{.125,.125,.125},36);
+    if(!run(whole)||std::abs(left.profile()->ml.back()+right.profile()->ml.back()-whole.profile()->ml.back())>1)return false;
+    std::cout<<"HYD VARIABLE FINITE OWNERSHIP CORE PASS independent=true self_overlap=true union_ml="<<whole.profile()->ml.back()<<" exact_split=true\n";
+    return true;
+}
+static bool finite_oblique_winding(){
+    const DependencyRoot origin{-10,-2,-10},size{30,10,30};
+    const auto bytes=winding_field(origin,size,false,false);
+    const Sdf16Capture field{origin,size,7,true,bytes};
+    const Point seed{.125,.125,.125};
+    // This section is oblique to the lattice and crosses the far source
+    // lobe as well. Use a known closed base level strictly below the saddle.
+    const Basin::SectionCut cut{5,0,std::sqrt(1-.12*.12),.12,2.5,2.5,1.7};
+    Basin base(field,3,seed,27),finite(field,3,seed,36,Basin::Limits{},std::nullopt,{cut});
+    if(!run(base)||!run(finite)){
+        std::cerr<<"oblique finite "<<finite.failure().reason<<" u="<<finite.failure().u<<"\n";return false;
+    }
+    const auto old=base.profile(),next=finite.profile();
+    if(!old||!next||old->floor_ticks!=next->floor_ticks||!std::equal(old->ml.begin(),old->ml.end(),next->ml.begin()))return false;
+    implicit_view::WaterModel water(finite,*next);
+    if(!water.contains({8.5,.5,7.5})||water.contains({10.25,1,.25})||finite.section_cut_areas()[0]<=0)return false;
+    std::cout<<"HYD VARIABLE FINITE OBLIQUE CORE PASS area_m2="<<finite.section_cut_areas()[0]<<" prefix_exact=true remote_connected=true\n";return true;
+}
+static bool finite_two_mouths(){
+    const DependencyRoot origin{-10,-2,-10},size{30,10,30};
+    std::vector<std::uint8_t> bytes;
+    for(int z=origin[2];z<origin[2]+size[2];++z)for(int x=origin[0];x<origin[0]+size[0];++x)for(int y=origin[1];y<origin[1]+size[1];++y){
+        double h=winding_bed(x,z,false);
+        if(x>=5&&z>=4)h=x<=12&&std::abs(z-7)<=1?std::max(0.0,2-(x-5)*0.5):5.0;
+        const auto raw=static_cast<std::uint16_t>(int(64*(y-h)));
+        bytes.push_back(std::uint8_t(raw&255));bytes.push_back(std::uint8_t(raw>>8));
+    }
+    const Sdf16Capture field{origin,size,7,true,bytes};
+    const Point seed{.125,.125,.125};
+    const std::vector<Basin::SectionCut> cuts{{5,0,1,0,2.5,2.5,2},{5,7,1,0,2.5,2.5,2}};
+    Basin base(field,3,seed,32),finite(field,3,seed,36,Basin::Limits{},std::nullopt,cuts);
+    if(!run(base)||!run(finite))return false;
+    const auto old=base.profile(),next=finite.profile();
+    if(!old||!next||old->floor_ticks!=next->floor_ticks||!std::equal(old->ml.begin(),old->ml.end(),next->ml.begin()))return false;
+    const auto& areas=finite.section_cut_areas();
+    if(areas.size()!=2||std::abs(areas[0]-areas[1])>1e-8||std::abs(areas[0]-(.5+.25*.25/3))>1e-8)return false;
+    std::cout<<"HYD VARIABLE FINITE COPLANAR CORE PASS areas="<<areas[0]<<","<<areas[1]<<" independent=true\n";return true;
+}
 int main(){
+    CHECK(finite_case(false,false,256));
+    CHECK(finite_case(false,false,17));
+    CHECK(finite_case(true,false,256));
+    CHECK(finite_case(false,true,256));
+    CHECK(finite_case(true,true,17));
+    CHECK(finite_independent());
+    CHECK(finite_two_mouths());
+    CHECK(finite_oblique_winding());
+    std::cout<<"HYD VARIABLE FINITE CUT CORE PASS remote_connected=true prefix_exact=true transposed=true bypass_rejected=true budget_stable=true\n";
     const auto bytes=terrain();
     const DependencyRoot origin{-7,10,-17},size{15,7,19};
     const Sdf16Capture field{origin,size,7,true,bytes};

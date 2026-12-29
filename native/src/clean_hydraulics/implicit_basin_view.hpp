@@ -130,7 +130,7 @@ public:
         for(const auto& p:pieces_){
             const Point local{world[0]-p.root[0],world[1]-p.root[1],world[2]-p.root[2]};
             if(local[0]<0||local[0]>1||local[1]<0||local[1]>1||local[2]<0||local[2]>1)continue;
-            if((p.full||(contains_tetra(local,p.part)&&p.sdf(local)>epsilon))&&std::all_of(p.section_cuts.begin(),p.section_cuts.end(),[&](const auto& cut){return cut.eval(world)>=0;}))return true;
+            if((p.full||(contains_tetra(local,p.tetra_part())&&p.sdf(local)>epsilon))&&std::all_of(p.section_cuts.begin(),p.section_cuts.end(),[&](const auto& cut){return cut.eval(world)>=0;}))return true;
         }
         return false;
     }
@@ -202,6 +202,20 @@ public:
         if(!std::is_sorted(result.profile_.ml.begin(),result.profile_.ml.end()))return {};
         return result;
     }
+    // Intersection in a common conforming tetra (or a full native root).
+    // Used for split ownership and for edit reconciliation of clipped pieces.
+    static double common_volume(const ImplicitBasin::Piece& a,const ImplicitBasin::Piece& b,double h){
+        if(a.root!=b.root||(!a.full&&!b.full&&a.tetra_part()!=b.tetra_part()))return 0;
+        if(a.full&&b.full)return a.below(h);
+        const auto& clipped=a.full?b:a;
+        const auto& remaining=a.full?a:b;
+        const Point offset{double(a.root[0]),double(a.root[1]),double(a.root[2])};
+        auto poly=clip_polyhedron(clipped.solid_cut,[&](const Point& v){return h-offset[1]-v[1];});
+        if(!remaining.full)poly=clip_polyhedron(poly,remaining.sdf);
+        for(const auto& cut:remaining.section_cuts)
+            poly=clip_polyhedron(poly,[&](const Point& v){return cut.eval(add(v,offset));});
+        return volume(poly);
+    }
     // Conservative guard for a bounded control-volume reobservation after
     // a mouth edit. Every formerly wet piece must have a surviving counterpart;
     // don't silently pour a trapped old pocket into the source. A missing piece
@@ -215,26 +229,35 @@ public:
             const auto it=by_root.find(prior.root);if(it==by_root.end())return false;
             bool found=false;
             for(const auto* next:it->second){
-                if(!prior.full&&!next->full&&prior.part!=next->part)continue;
+                if(!prior.full&&!next->full&&prior.tetra_part()!=next->tetra_part())continue;
+                const bool split=!prior.section_cuts.empty()||!next->section_cuts.empty();
+                if(split&&common_volume(prior,*next,old_head)<=epsilon)continue;
                 found=true;
                 if(next->activation<new_head-epsilon)continue;
                 // At a lowered common head, surviving old wet material
                 // below its new drainage saddle cannot be assigned elsewhere.
                 const double h=std::min(old_head,next->activation);
-                if(prior.below(h)>epsilon&&next->below(h)>epsilon)return false;
+                if(split?common_volume(prior,*next,h)>epsilon:prior.below(h)>epsilon&&next->below(h)>epsilon)return false;
             }
             if(!found)return false;
         }
         return true;
     }
     bool overlaps(const WaterModel& other)const{
-        // Same epoch/conforming tessellation: a common positive-volume
-        // settled piece is an alias. A full root also aliases any part.
-        std::map<ImplicitBasin::Root,unsigned> masks;
-        for(const auto& p:pieces_)masks[p.root]|=p.full?63u:(1u<<unsigned(p.part));
+        // Same epoch/conforming SDF. A finite seam can divide ONE tetra
+        // between two independent reservoirs. Part IDs alone would alias
+        // them. Test positive shared wet volume for split pieces; preserve
+        // the fast root/tetra test for ordinary unsplit pieces.
+        std::map<ImplicitBasin::Root,std::vector<const ImplicitBasin::Piece*>> by_root;
+        for(const auto& p:pieces_)by_root[p.root].push_back(&p);
+        const double h=std::min(ceiling(),other.ceiling());
         for(const auto& p:other.pieces_){
-            const auto it=masks.find(p.root);
-            if(it!=masks.end()&&(it->second&(p.full?63u:(1u<<unsigned(p.part)))))return true;
+            const auto found=by_root.find(p.root);if(found==by_root.end())continue;
+            for(const auto* q:found->second){
+                if(!q->full&&!p.full&&q->tetra_part()!=p.tetra_part())continue;
+                if(q->section_cuts.empty()&&p.section_cuts.empty())return true;
+                if(common_volume(p,*q,h)>epsilon)return true;
+            }
         }
         return false;
     }

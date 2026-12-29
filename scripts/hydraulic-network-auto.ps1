@@ -23,7 +23,7 @@ if ((Get-Content -LiteralPath "$prior/source.txt" -First 1).Trim() -ne $base) { 
 git merge-base --is-ancestor $base HEAD
 if ($LASTEXITCODE -ne 0) { throw 'Prior receipt not ancestral' }
 $changed=@(git diff --name-only $base HEAD -- native third_party godot/bin godot/project.godot)
-$allowedNative=@('native/src/clean_hydraulics/implicit_basin.hpp','native/src/domain_snapshot_probe.cpp')
+$allowedNative=@('native/src/clean_hydraulics/implicit_basin.hpp','native/src/clean_hydraulics/implicit_basin_view.hpp','native/src/domain_snapshot_probe.cpp')
 if ($LASTEXITCODE -ne 0 -or @($changed | Where-Object { $_ -notin $allowedNative }).Count -ne 0) { throw 'Unexpected Native/engine project inputs changed' }
 foreach ($entry in @(
     @{File='core_verdict.txt';Pattern='^HYD VARIABLE CORE PASS'},
@@ -44,7 +44,7 @@ Write-Host "EVIDENCE=$out"
 $head | Set-Content "$out/source.txt"
 $prior | Set-Content "$out/reuse_fixture.txt"
 Get-FileHash -LiteralPath $godot -Algorithm SHA256 | Out-File "$out/engine.txt"
-# Only the two authenticated sources above changed. Rebuild Native
+# Only the bounded Native sources above changed. Rebuild Native
 # incrementally; never build the engine. SCons retains the existing cache.
 if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
     $vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
@@ -64,7 +64,7 @@ try {
     & .\variable_discharge.exe *> core.log
     $coreRun=$LASTEXITCODE
     Get-Content core.log
-    if ($coreRun -ne 0 -or -not (Select-String -LiteralPath core.log -Pattern '^HYD VARIABLE NATIVE BOUNDARY FOCAL PASS' -Quiet) -or -not (Select-String -LiteralPath core.log -Pattern '^HYD VARIABLE DISCHARGE CORE PASS' -Quiet)) { throw 'HYD AUTO NATIVE BOUNDARY CORE FAIL' }
+    if ($coreRun -ne 0 -or -not (Select-String -LiteralPath core.log -Pattern '^HYD VARIABLE NATIVE BOUNDARY FOCAL PASS' -Quiet) -or -not (Select-String -LiteralPath core.log -Pattern '^HYD VARIABLE FINITE CUT CORE PASS' -Quiet) -or -not (Select-String -LiteralPath core.log -Pattern '^HYD VARIABLE FINITE OWNERSHIP CORE PASS' -Quiet) -or -not (Select-String -LiteralPath core.log -Pattern '^HYD VARIABLE FINITE COPLANAR CORE PASS' -Quiet) -or -not (Select-String -LiteralPath core.log -Pattern '^HYD VARIABLE FINITE OBLIQUE CORE PASS' -Quiet) -or -not (Select-String -LiteralPath core.log -Pattern '^HYD VARIABLE DISCHARGE CORE PASS' -Quiet)) { throw 'HYD AUTO NATIVE BOUNDARY CORE FAIL' }
 } finally {
     Pop-Location
     $ErrorActionPreference='Stop'
@@ -80,7 +80,7 @@ Get-FileHash -LiteralPath $dll -Algorithm SHA256 | Out-File "$out/dll.txt"
 foreach ($case in @(
     @{Name='network';Script='test_hydraulic_auto_network.gd';Markers=@('HYD AUTO UNCAPPED LINK FOCAL PASS','HYD AUTO DIAMOND FOCAL PASS','HYD AUTO CASCADE CHAIN FOCAL PASS','HYD AUTO EXTENDED CASCADE FOCAL PASS','HYD AUTO REVERSIBLE MERGE FOCAL PASS','HYD AUTO REMERGE FOCAL PASS','HYD AUTO INTERFACE FOCAL PASS')},
     @{Name='adapter';Script='test_hydraulic_auto_session.gd';Markers=@('HYD AUTO ADAPTER FOCAL PASS','HYD AUTO EAGER VISUAL FOCAL PASS','HYD AUTO PACING FOCAL PASS','HYD AUTO EARLY RECEIVER FOCAL PASS','HYD AUTO DOWNSTREAM SEED FOCAL PASS','HYD AUTO LOCAL CUT VISUAL FOCAL PASS','HYD AUTO MICROSCOPIC DELIVERY FOCAL PASS','HYD AUTO SURFACE GUARD FOCAL PASS','HYD AUTO REPLAY CORRIDOR FOCAL PASS','HYD AUTO REPLAY SOURCE FOCAL PASS','HYD AUTO CAPACITY PREFETCH FOCAL PASS','HYD AUTO LINK FLOW FOCAL PASS','HYD AUTO GEOMETRIC RECEIVER FOCAL PASS','HYD AUTO DOM CONTROL SEED FOCAL PASS')},
-    @{Name='bank_recovery';Script='test_hydraulic_bank_recovery.gd';Markers=@('HYD AUTO BANK SECTION FOCAL PASS','HYD AUTO BANK CAP FOCAL PASS','HYD AUTO NATIVE BOUNDARY RECOVERY FOCAL PASS','HYD AUTO NATIVE BOUNDARY BINDING PASS')},
+    @{Name='bank_recovery';Script='test_hydraulic_bank_recovery.gd';Markers=@('HYD AUTO BANK SECTION FOCAL PASS','HYD AUTO BANK CAP FOCAL PASS','HYD AUTO NATIVE BOUNDARY RECOVERY FOCAL PASS','HYD AUTO NATIVE BOUNDARY BINDING PASS','HYD AUTO FINITE CUT BINDING PASS')},
     @{Name='cut_recovery';Script='test_hydraulic_cut_recovery.gd';Markers=@('HYD AUTO CUT RECOVERY FOCAL PASS')},
     @{Name='geometric_scout';Script='test_hydraulic_geometric_scout.gd';Markers=@('HYD GEOMETRIC SCOUT VALLEY PASS','HYD GEOMETRIC SCOUT GUARDS PASS')},
     @{Name='scout_batch';Script='test_hydraulic_scout_batch.gd';Markers=@('HYD SCOUT BATCH POLICY FOCAL PASS','HYD SCOUT BATCH MOTION FOCAL PASS','HYD SCOUT COLLIDER WAIT FOCAL PASS')}
