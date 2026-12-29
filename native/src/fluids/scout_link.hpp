@@ -390,10 +390,24 @@ struct Mouth {
     // Optional RPL-parity orifice law: Q = min(max_lps, coef * area * sqrt(2 g h)).
     bool orifice = false;
     double area_m2 = 0, coefficient = 0.62, max_lps = inf;
+    // Open section above the first lip: crest width measured on the terrain at sill + h (non-decreasing in h).
+    // Empty = constant weir_width_m (edit holes, test fixtures).
+    std::vector<std::pair<double, double>> width_curve;
+    double width_at(double h) const {
+        if (width_curve.empty()) return weir_width_m;
+        if (h <= width_curve.front().first) return width_curve.front().second;
+        for (std::size_t i = 1; i < width_curve.size(); ++i)
+            if (h <= width_curve[i].first) {
+                const auto& a = width_curve[i - 1];
+                const auto& b = width_curve[i];
+                return a.second + (b.second - a.second) * (h - a.first) / (b.first - a.first);
+            }
+        return width_curve.back().second;
+    }
     double law_lps(double h) const {
         if (h <= 0) return 0;
         const double q = orifice ? 1000.0 * coefficient * area_m2 * std::sqrt(2.0 * 9.81 * h)
-                                 : 1000.0 * cw * weir_width_m * std::pow(h, 1.5);
+                                 : 1000.0 * cw * width_at(h) * std::pow(h, 1.5);
         return std::min(q, max_lps);
     }
 };

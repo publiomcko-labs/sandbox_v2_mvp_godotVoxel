@@ -182,13 +182,13 @@ inline void ext_bounds(const PitExtension& e, Vec3& lo, Vec3& hi) {
 
 // Width of the free passage at the lip of a spill/breach, measured across the exit direction at 0.5 m above the sill:
 // the weir crest width. A 3 m hole discharges more than a 1 m notch (Q = Cw * w * h^1.5).
-inline double crest_width(const Twin& tw, Vec3 at, Vec3 dir, double sill_y) {
+inline double crest_width(const Twin& tw, Vec3 at, Vec3 dir, double sill_y, double rise = 0.5) {
     if (!tw.terrain) return 1.0;
     const TerrainView tv = tw.terrain->view();
     const double n = std::sqrt(dir.x * dir.x + dir.z * dir.z);
     if (n < 1e-9) return 1.0;
     const Vec3 perp{-dir.z / n, 0, dir.x / n};
-    const double y = sill_y + 0.5, step = 0.25, reach = 12.0;
+    const double y = sill_y + rise, step = 0.25, reach = 12.0;
     auto free_at = [&](double t) {
         const auto sd = tv.sdf({at.x + perp.x * t, y, at.z + perp.z * t});
         return sd && *sd > 0.0;
@@ -205,6 +205,17 @@ inline double crest_width(const Twin& tw, Vec3 at, Vec3 dir, double sill_y) {
     while (hi - t0 < reach && free_at(hi + step)) hi += step;
     while (t0 - lo < reach && free_at(lo - step)) lo -= step;
     return std::clamp(hi - lo + step, 0.5, 2.0 * reach);
+}
+
+// The section above the first lip opens up with the level: width measured at sill + h for a few heights.
+inline std::vector<std::pair<double, double>> width_curve_for(const Twin& tw, Vec3 at, Vec3 dir, double sill_y) {
+    std::vector<std::pair<double, double>> c;
+    double prev = 0.5;
+    for (const double h : {0.5, 1.0, 2.0, 4.0, 8.0, 16.0}) {
+        prev = std::max(prev, crest_width(tw, at, dir, sill_y, h));
+        c.emplace_back(h, prev);
+    }
+    return c;
 }
 
 inline std::optional<Certified> make_scout_basin(Twin& tw, Vec3 pit, const std::string& forced_id = "") {
@@ -431,6 +442,7 @@ inline std::optional<Certified> make_scout_basin(Twin& tw, Vec3 pit, const std::
         m.outward = ext.spill_dir;
         m.sill_head_m = ext.spill_y;
         m.weir_width_m = crest_width(tw, ext.spill_at, ext.spill_dir, ext.spill_y);
+        if (ext.reason.rfind("breach", 0) != 0) m.width_curve = width_curve_for(tw, ext.spill_at, ext.spill_dir, ext.spill_y);
         if (ext.reason.rfind("breach", 0) == 0) m.weir_width_m = std::min(m.weir_width_m, 3.5);  // an edit hole, not a crest
         c.mouths.push_back(std::move(m));
     }
@@ -524,6 +536,7 @@ inline void apply_certified_mouths(Twin& tw) {
         m.outward = st.spill_dir;
         m.sill_head_m = sill_head;
         m.weir_width_m = crest_width(tw, st.spill_at, st.spill_dir, st.spill_y);
+        if (st.reason.rfind("breach", 0) != 0) m.width_curve = width_curve_for(tw, st.spill_at, st.spill_dir, st.spill_y);
         if (st.reason.rfind("breach", 0) == 0) m.weir_width_m = std::min(m.weir_width_m, 3.5);
         tw.graph->add_mouth(std::move(m));
         st.mouth_added = true;
