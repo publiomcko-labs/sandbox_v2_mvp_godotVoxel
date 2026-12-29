@@ -122,12 +122,21 @@ func _early_case(terrain: Node3D,changed: bool,geometric: bool=false) -> bool:
     if geometric:
         plan["scout_method"]="GEOMETRIC"
     var rest:=Vector3(10,0,0)
+    var dom_seed: Variant=Vector3(10.03125,0.09375,0.03125) if geometric else null
+    var child_mouths: Array[Dictionary]=[]
+    if geometric:
+        child_mouths.append({"status":"OBSERVED_LOCAL_RIM","authorized":false,"certified":false,"position":Vector3(11,3.8,0),"approach":Vector3(10,3.5,0),"downstream":Vector3(12,3.5,0)})
     var trajectory:=PackedVector3Array([plan.start,Vector3(2,3.5,0),rest])
     var view:=_preview(terrain,10)
     var old_stock:=s.ledger.stocks[0]
     if s.record_early(key,plan,PackedVector3Array([plan.start,Vector3(2,3.5,0),Vector3.ZERO]),Vector3.ZERO,Model.new(1),empty,view):
         return false # a Scout returning to its own source is not an outlet
-    if not s.record_early(key,plan,trajectory,rest,Model.new(1),empty,view):
+    if geometric:
+        if s.record_early(key,plan,trajectory,rest,Model.new(1),child_mouths,view) or s.record_early(key,plan,trajectory,rest,Model.new(1),child_mouths,view,Vector3.ZERO) or s.record_early(key,plan,trajectory,rest,Model.new(1),child_mouths,view,Vector3.INF):
+            return false
+        if s.admit(Model.new(1),child_mouths,rest,Vector3.ZERO)>=0 or s.nodes.size()!=1 or s.ledger.stocks[0]!=old_stock:
+            return false
+    if not s.record_early(key,plan,trajectory,rest,Model.new(1),child_mouths,view,dom_seed):
         return false
     if s.nodes.size()!=1 or s.ledger.links.size()!=0 or not s.step() or s.ledger.stocks[0]!=old_stock or s.ledger.transit_ml()!=0 or not view.get_child(1).visible:
         return false
@@ -148,6 +157,8 @@ func _early_case(terrain: Node3D,changed: bool,geometric: bool=false) -> bool:
             return false
     else:
         if s.nodes.size()!=2 or s.ledger.links.size()!=1 or s.ledger.links[0].receipt.scout_method!=("GEOMETRIC" if geometric else "GRAVITY") or s.ledger.stocks[1]!=0 or s.nodes[1].preview!=view or view.is_queued_for_deletion() or s.ports[key].state!="LINKED" or s.candidate()!=Vector2i(-1,-1) or s.ledger.links[0].receipt.route[0]!=plan.cut or s.ledger.links[0].receipt.local_prefix_samples!=plan.prefix.size() or s.ledger.links[0].receipt.route[plan.prefix.size()]!=plan.start:
+            return false
+        if geometric and (s.nodes[1].rest!=rest or s.nodes[1].control_seed!=dom_seed or s.nodes[1].control._seed!=dom_seed or s.ledger.links[0].receipt.route[-1]!=rest):
             return false
     s.close()
     return true
@@ -334,6 +345,7 @@ func _run() -> void:
         quit(1)
         return
     print("HYD AUTO GEOMETRIC RECEIVER FOCAL PASS provenance=true canonical_revalidation=true changed_cut_rejected=true dry_before_link=true conserved=true")
+    print("HYD AUTO DOM CONTROL SEED FOCAL PASS same_native_seed=true separate_route_endpoint=true missing_or_foreign_rejected=true preserved_on_promotion=true conserved=true")
     print("HYD AUTO LOCAL CUT VISUAL FOCAL PASS before_native_cut=true profile_line=true filled_vertical_section=true crest_marker=true xray_toggle=true")
     print("HYD AUTO EARLY RECEIVER FOCAL PASS before_native_cut=true no_water_before_cut=true source_return_rejected=true retained_preview=true exact_plan_promoted=true changed_plan_rejected=true")
     var s:=SESSION.new(Geo.new(),terrain,0,1)

@@ -282,6 +282,7 @@ var _implicit_edge_mouths: Array[Dictionary]=[]
 var _implicit_routes: Array[PackedVector3Array]=[]
 var _implicit_link_nodes: Array[MeshInstance3D]=[]
 var _implicit_current_model: RefCounted
+var _implicit_control_seed: Variant=null
 var _implicit_mouth: Dictionary={}
 var _implicit_current_mouth: Dictionary={}
 var _implicit_receiver:=false
@@ -806,6 +807,7 @@ func _clear_visuals() -> void:
     _surface_path=PackedVector3Array()
     _implicit_view=null
     _implicit_current_model=null
+    _implicit_control_seed=null
     _implicit_packets=null
     _implicit_cursor=0
     _implicit_final_shell=PackedVector3Array()
@@ -1581,6 +1583,20 @@ func _implicit_frame(result: Dictionary,now: int) -> void:
         if not _geometric_fallback("DOM_MODEL_UNAVAILABLE"):
             _inconclusive("Modelo de agua implicito indisponivel",true)
         return
+    _implicit_control_seed=null
+    if _geometric_candidate:
+        var dom_seed: Variant=source.get("implicit_dom_seed")
+        if typeof(dom_seed)!=TYPE_VECTOR3 or not Vector3(dom_seed).is_finite() or not _implicit_current_model.water_contains(_launch_revision,_launch_generation,dom_seed):
+            if not _geometric_fallback("DOM_CONTROL_SEED_UNAVAILABLE"):
+                _auto_abort("DOM_CONTROL_SEED_UNAVAILABLE")
+            return
+        _implicit_control_seed=dom_seed
+    if _auto_mode:
+        var survey_receipt: Dictionary=source.get("rim_survey",{})
+        print("HYD_LAB AUTO_CANDIDATE_RIM rest=",_rest," scout_method=","GEOMETRIC" if _geometric_candidate else "GRAVITY"," cap_m=",float(_implicit_final_ceiling)/16.0," survey_crest=",survey_receipt.get("crest",Vector3.INF)," survey_downstream=",survey_receipt.get("downstream",Vector3.INF)," mouth_count=",_network_current.size()," partial=",_network_partial," minimum_proven=false")
+        for i in _network_current.size():
+            var mouth: Dictionary=_network_current[i]
+            print("HYD_LAB AUTO_CANDIDATE_MOUTH index=",i+1," crest=",mouth.get("position",Vector3.INF)," approach=",mouth.get("approach",Vector3.INF)," downstream=",mouth.get("downstream",Vector3.INF)," activation_ticks=",mouth.get("activation_ticks",-1)," provisional=true")
     _last_total=int(profile.parts)
     _surface_relocated=source.get("seed_provenance") in ["OBSERVED_SUBLEVEL_DESCENT_FROM_ACTUAL_REST","OBSERVED_SUBLEVEL_DESCENT_FROM_GEOMETRIC_SEED"]
     _draw_surface_scout(source.get("rim_survey",{}).get("descent_path",PackedVector3Array()))
@@ -2705,6 +2721,7 @@ func _discard_overflow_candidate() -> void:
     _selected_mark=null
     _selected_material=null
     _implicit_current_model=null
+    _implicit_control_seed=null
     _implicit_current_mouth={}
     _implicit_final_shell=PackedVector3Array()
     _implicit_final_top=PackedVector3Array()
@@ -2800,6 +2817,7 @@ func _start_overflow_attempt() -> void:
     _implicit_final_shell=PackedVector3Array()
     _implicit_final_top=PackedVector3Array()
     _implicit_current_model=null
+    _implicit_control_seed=null
     _implicit_current_mouth={}
     _last_total=-1
     _cell_snapshots=0
@@ -2968,6 +2986,7 @@ func _begin_implicit_merge() -> void:
     _implicit_final_shell=PackedVector3Array()
     _implicit_final_top=PackedVector3Array()
     _implicit_current_model=null
+    _implicit_control_seed=null
     _implicit_current_mouth={}
     _cell_snapshots=0
     _cell_changes=0
@@ -5233,7 +5252,7 @@ func _auto_admit() -> void:
         _auto.set_xray(_xray)
         _auto.set_search_visible(_show_cubes)
     if not first and _auto.is_early(_auto_key):
-        if not _auto.record_early(_auto_key,_overflow_plan,_implicit_route,_rest,_implicit_current_model,_adaptive_mouths,_implicit_view):
+        if not _auto.record_early(_auto_key,_overflow_plan,_implicit_route,_rest,_implicit_current_model,_adaptive_mouths,_implicit_view,_implicit_control_seed):
             if not _geometric_fallback("EARLY_RECEIVER_REJECTED"):
                 _auto_abort("EARLY_RECEIVER_REJECTED")
             return
@@ -5242,7 +5261,7 @@ func _auto_admit() -> void:
         _implicit_view=null # provisional session owns this blue reference
         _auto_finish_candidate()
         return
-    var id: int=_auto.admit(_implicit_current_model,_adaptive_mouths,_rest)
+    var id: int=_auto.admit(_implicit_current_model,_adaptive_mouths,_rest,_implicit_control_seed)
     if id<0:
         if first:
             _auto=null

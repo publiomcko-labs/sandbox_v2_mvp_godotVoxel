@@ -496,6 +496,12 @@ func work() -> bool:
         var old_curve: PackedInt64Array=prior.capacity_samples_ml
         var new_curve: PackedInt64Array=next.capacity_samples_ml
         if next.floor_ticks!=prior.floor_ticks or new_curve.size()<old_curve.size() or new_curve.slice(0,old_curve.size())!=old_curve:
+            var mismatch:=-1
+            for i in mini(old_curve.size(),new_curve.size()):
+                if old_curve[i]!=new_curve[i]:
+                    mismatch=i
+                    break
+            print("HYD_LAB VARIABLE_CUT_PREFIX_DETAIL seed=",_seed," old_floor_ticks=",prior.floor_ticks," new_floor_ticks=",next.floor_ticks," old_samples=",old_curve.size()," new_samples=",new_curve.size()," first_mismatch_index=",mismatch," old_ml=",old_curve[mismatch] if mismatch>=0 else -1," new_ml=",new_curve[mismatch] if mismatch>=0 else -1," old_capacity_ml=",prior.capacity_ml," new_capacity_ml=",next.capacity_ml," cap_ticks=",_requested)
             return _retry_cuts("SOURCE_PREFIX_MISMATCH")
     elif not candidate_model.water_retains_wet_connection(model,level(),height_at(next,stock_ml)):
         return _fail("WET_TOPOLOGY_RECONCILE_REQUIRED")

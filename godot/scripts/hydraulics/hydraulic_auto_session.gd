@@ -288,8 +288,20 @@ func set_xray(enabled: bool) -> void:
             else:
                 mark.material_override.no_depth_test=enabled
 
-func admit(model: RefCounted,mouths: Array[Dictionary],rest: Vector3) -> int:
+# A route endpoint is not necessarily the seed used by native DOM. In
+# particular, different free tetrahedra can yield different initial activation.
+func _control_seed(model: RefCounted,rest: Vector3,dom_seed: Variant) -> Vector3:
+    if dom_seed==null:
+        return rest
+    if typeof(dom_seed)!=TYPE_VECTOR3 or not Vector3(dom_seed).is_finite() or not model.water_contains(revision,generation,dom_seed):
+        return Vector3.INF
+    return dom_seed
+
+func admit(model: RefCounted,mouths: Array[Dictionary],rest: Vector3,dom_seed: Variant=null) -> int:
     if not current() or not _disjoint(model) or not model.water_contains(revision,generation,rest):
+        return -1
+    var control_seed:=_control_seed(model,rest,dom_seed)
+    if not control_seed.is_finite():
         return -1
     var base: Dictionary=model.storage_profile(revision,generation)
     if not STORAGE.valid(base) or base.get("partitioned_water",false):
@@ -299,10 +311,12 @@ func admit(model: RefCounted,mouths: Array[Dictionary],rest: Vector3) -> int:
     if id<0:
         return -1
     var ctl:=VARIABLE.new()
-    ctl.open(geo,base,mouths,rest,initial,model,3)
-    nodes.append({"model":model,"base":true,"control":ctl,"sections":[],"routes":[],"mouths":mouths.duplicate(true),"surface":_mesh(STORAGE.CURRENT_COLOR),"render_head":NAN,"render_stock":-1,"render_state":"","ready_count":0,"wide_retry":false,"extension_failed":false,"fault":"","history_models":[model],"preview":null,"marks":[],"survey":{},"rest":rest,"label":_label(rest+Vector3.UP*1.0,"Bacia %d | %s"%[id+1,"vazia" if initial==0 else "origem"],Color(0.4,0.85,1.0))})
+    ctl.open(geo,base,mouths,control_seed,initial,model,3)
+    nodes.append({"model":model,"base":true,"control":ctl,"sections":[],"routes":[],"mouths":mouths.duplicate(true),"surface":_mesh(STORAGE.CURRENT_COLOR),"render_head":NAN,"render_stock":-1,"render_state":"","ready_count":0,"wide_retry":false,"extension_failed":false,"fault":"","history_models":[model],"preview":null,"marks":[],"survey":{},"rest":rest,"control_seed":control_seed,"label":_label(rest+Vector3.UP*1.0,"Bacia %d | %s"%[id+1,"vazia" if initial==0 else "origem"],Color(0.4,0.85,1.0))})
     nodes[id].surface.visible=false
     _mouth_visuals(id)
+    if dom_seed!=null:
+        print("HYD_LAB AUTO_DOM_CONTROL_SEED PASS basin=",id+1," route_rest=",rest," native_seed=",control_seed," floor_ticks=",base.floor_ticks," ceiling_ticks=",base.ceiling_ticks," capacity_ml=",base.capacity_ml)
     print("HYD_LAB AUTO_INITIAL_CONTROL basin=",id+1," requested_ticks=",ctl._requested," wide_limit_ticks=",ctl.initial_wide_limit," status=",ctl.status)
     print("HYD_LAB AUTO_BASIN PASS id=",id+1," base_ml=",base.capacity_ml," initial_ml=",initial," mouths=",mouths.size()," conserved=",ledger.conserved())
     return id
@@ -522,7 +536,7 @@ func reject(key: Vector2i,reason: String) -> void:
         ports[key].reason=reason
     print("HYD_LAB AUTO_ROUTE_PENDING port=",key," reason=",reason," conserved=",ledger.conserved())
 
-func record_early(key: Vector2i,plan: Dictionary,path: PackedVector3Array,rest: Vector3,model: RefCounted=null,mouths: Array[Dictionary]=[],view: Node3D=null) -> bool:
+func record_early(key: Vector2i,plan: Dictionary,path: PackedVector3Array,rest: Vector3,model: RefCounted=null,mouths: Array[Dictionary]=[],view: Node3D=null,dom_seed: Variant=null) -> bool:
     if not current() or not is_early(key) or not OVERFLOW.departure(plan,path,rest,nodes[key.x].model,revision,generation).ok:
         return false
     var target:=receiver_at(rest)
@@ -531,11 +545,16 @@ func record_early(key: Vector2i,plan: Dictionary,path: PackedVector3Array,rest: 
     if target<0:
         if not _disjoint(model) or not model.water_contains(revision,generation,rest) or not STORAGE.valid(model.storage_profile(revision,generation)) or not is_instance_valid(view) or view.top_count<=0:
             return false
+        if plan.get("scout_method","GRAVITY")=="GEOMETRIC" and (dom_seed==null or not _control_seed(model,rest,dom_seed).is_finite()):
+            return false
+        if dom_seed!=null and not _control_seed(model,rest,dom_seed).is_finite():
+            return false
     var e: Dictionary=early[key.x]
     e.state="OBSERVED"
     e.plan=plan.duplicate(true)
     e.path=path.duplicate()
     e.rest=rest
+    e.dom_seed=dom_seed
     e.model=model
     e.mouths=mouths.duplicate(true)
     e.preview=view
@@ -593,7 +612,7 @@ func _reconcile_early(id: int) -> void:
         if not is_instance_valid(view) or view.top_count<=0 or view.is_queued_for_deletion():
             _drop_early(id,"PREVIEW_UNAVAILABLE")
             return
-        target=admit(e.model,e.mouths,e.rest)
+        target=admit(e.model,e.mouths,e.rest,e.get("dom_seed"))
         if target<0:
             _drop_early(id,"RECEIVER_OVERLAP_OR_PROFILE")
             return

@@ -578,6 +578,10 @@ func work(ops: int, us: int) -> int:
                 _stop("INCONCLUSIVE")
                 return 1
             _receipt.source["water_model"]=water
+            # Exact point supplied to native begin_implicit, including any
+            # relocation by the survey. Keep route rest separate from this seed.
+            if _request.get("lab_geometric_seed",false):
+                _receipt.source["implicit_dom_seed"]=(Vector3(_seed)+Vector3.ONE*0.5)/16.0
             _receipt.source["rim_join_reason"]="TRIAL_CEILING_ONLY_MOUTH_NOT_QUALIFIED"
             # The surveyed route is known in the pinned snapshot. Join the
             # approach to the actual connected 3D section, reject downstream
