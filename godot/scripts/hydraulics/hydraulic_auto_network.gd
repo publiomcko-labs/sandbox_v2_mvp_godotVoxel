@@ -16,6 +16,106 @@ var blocked_ml:=0
 var delivered_ml:=0
 var tick:=0
 var _dose_rem:=0.0
+# Experimental forward transport: the receiving storage curve does not
+# throttle an already observed downhill route. Arrived but unaccommodated
+# water waits in a single integer per link; it is not lake volume.
+var streaming_forward:=false
+var flow_cache:=PackedInt64Array()
+# Only the adapter may arm an edge after a positive crest witness.
+var cache_edges: Dictionary={}
+
+func waiting_total_ml() -> int:
+    var total:=0
+    for e in links:
+        total+=int(e.get("waiting_ml",0))
+    return total
+
+func cache_total_ml() -> int:
+    var total:=0
+    for v in flow_cache:
+        total+=v
+    return total
+
+func incoming_ml(i: int) -> int:
+    var ids:=members(i)
+    var total:=0
+    for p in packets:
+        if ids.has(int(p.b)):
+            total+=int(p.ml)
+    for e in links:
+        if ids.has(int(e.b)):
+            total+=int(e.get("waiting_ml",0))
+    return total
+
+func arm_cache(i: int,edge: int) -> bool:
+    if not streaming_forward or i<0 or i>=profiles.size() or edge<0 or edge>=links.size() or links[edge].a!=i or links[edge].reciprocal or links[edge].internal or links[edge].get("reciprocal_pending",false) or members(i).size()!=1:
+        return false
+    cache_edges[i]=edge
+    return true
+
+func _cache_edge_open(i: int,rates: PackedFloat64Array) -> bool:
+    if not streaming_forward or not cache_edges.has(i) or members(i).size()!=1:
+        return false
+    var j:=int(cache_edges[i])
+    if j<0 or j>=links.size():
+        return false
+    var e:=links[j]
+    return e.a==i and not e.internal and not e.reciprocal and not e.get("reciprocal_pending",false) and rates[j]>0.0 and level(e.b)<float(e.sill) and level(i)>float(e.sill)
+
+func _credit_delivery(edge: int,ml: int) -> void:
+    delivered_ml+=ml
+    links[edge].delivered_ml+=ml
+
+# Move due forward packets into per-link arrival queues. Admit only real
+# volume into the lake; use the separate through-flow account exclusively
+# at a witnessed crest, where a current downhill link remains open.
+func _receive_forward(rates: PackedFloat64Array) -> PackedInt64Array:
+    var fresh:=PackedInt64Array()
+    fresh.resize(profiles.size())
+    for i in range(packets.size()-1,-1,-1):
+        var p:=packets[i]
+        if p.due>tick:
+            continue
+        if links[p.edge].reciprocal:
+            var ids:=members(p.b)
+            if _sum(ids)+int(p.ml)>_vol(ids,_cap(ids)):
+                continue
+            _distribute(ids,_sum(ids)+int(p.ml))
+            _credit_delivery(p.edge,int(p.ml))
+            packets.remove_at(i)
+            continue
+        links[p.edge].waiting_ml+=int(p.ml)
+        fresh[p.b]+=int(p.ml)
+        packets.remove_at(i)
+    # Reabsorb retained through-flow when a new curve/ordinary outflow
+    # creates real storage room; never lose it on a policy change.
+    for i in flow_cache.size():
+        if flow_cache[i]<=0:
+            continue
+        var take:=mini(flow_cache[i],room(i))
+        if take>0:
+            var ids:=members(i)
+            _distribute(ids,_sum(ids)+take)
+            flow_cache[i]-=take
+    for j in links.size():
+        var e:=links[j]
+        var amount:=int(e.waiting_ml)
+        if amount<=0:
+            continue
+        var b:=int(e.b)
+        var take:=mini(amount,room(b))
+        if take>0:
+            var ids:=members(b)
+            _distribute(ids,_sum(ids)+take)
+            e.waiting_ml-=take
+            _credit_delivery(j,take)
+        if e.waiting_ml>0 and _cache_edge_open(b,rates) and stocks[b]==int(profiles[b].capacity_ml):
+            var excess:=int(e.waiting_ml)
+            flow_cache[b]+=excess
+            e.waiting_ml=0
+            _credit_delivery(j,excess)
+    return fresh
+
 
 static func valid_curve(p: Dictionary) -> bool:
     var c: PackedInt64Array=p.get("capacity_samples_ml",PackedInt64Array())
@@ -31,6 +131,7 @@ func add_basin(p: Dictionary,initial: int=0) -> int:
         return -1
     profiles.append(p.duplicate(true))
     stocks.append(initial)
+    flow_cache.append(0)
     input_ml+=initial
     return profiles.size()-1
 
@@ -40,7 +141,7 @@ func add_link(a: int,b: int,port: int,sill: float,delay: int,reciprocal: bool=fa
     for e in links:
         if e.a==a and e.port==port:
             return -1
-    links.append({"a":a,"b":b,"port":port,"sill":sill,"delay":delay,"reciprocal":reciprocal,"internal":false,"q_lps":0.0,"sent_ml":0,"delivered_ml":0,"remainder":0.0,"receipt":receipt.duplicate(true)})
+    links.append({"a":a,"b":b,"port":port,"sill":sill,"delay":delay,"reciprocal":reciprocal,"internal":false,"q_lps":0.0,"sent_ml":0,"delivered_ml":0,"remainder":0.0,"waiting_ml":0,"cache_sent_ml":0,"receipt":receipt.duplicate(true)})
     return links.size()-1
 
 # Qualification, not a simulation rule: require two actual forward
@@ -89,10 +190,18 @@ func transit_ml() -> int:
     var total:=0
     for packet in packets:
         total+=int(packet.ml)
-    return total
+    return total+waiting_total_ml()
 
 func conserved() -> bool:
-    var total:=transit_ml()
+    var total:=transit_ml()+cache_total_ml()
+    if flow_cache.size()!=stocks.size():
+        return false
+    for v in flow_cache:
+        if v<0:
+            return false
+    for e in links:
+        if int(e.get("waiting_ml",0))<0:
+            return false
     for i in stocks.size():
         if stocks[i]<0 or stocks[i]>int(profiles[i].capacity_ml):
             return false
@@ -172,7 +281,7 @@ func _distribute(ids: Array[int],v: int) -> bool:
 func _reserved(ids: Array[int]) -> int:
     var total:=0
     for p in packets:
-        if ids.has(int(p.b)):
+        if ids.has(int(p.b)) and (not streaming_forward or links[p.edge].reciprocal):
             total+=int(p.ml)
     return total
 
@@ -214,6 +323,9 @@ func try_merge(edge: int) -> bool:
     ids.append_array(b)
     ids.sort()
     var total:=_sum(ids)
+    for i in ids:
+        if flow_cache[i]>0:
+            return false
     if total+_reserved(ids)>_vol(ids,_cap(ids)):
         return false
     var h:=_head(ids,total)
@@ -259,17 +371,24 @@ func step(source: int,dose_lps: float,rates: PackedFloat64Array) -> bool:
         if not is_finite(rates[i]) or absf(rates[i])>1000000.0 or (rates[i]<0.0 and not links[i].reciprocal):
             return false
     tick+=1
-    for i in range(packets.size()-1,-1,-1):
-        var p:=packets[i]
-        if p.due>tick:
-            continue
-        var ids:=members(p.b)
-        if _sum(ids)+int(p.ml)>_vol(ids,_cap(ids)):
-            continue
-        _distribute(ids,_sum(ids)+int(p.ml))
-        delivered_ml+=int(p.ml)
-        links[p.edge].delivered_ml+=int(p.ml)
-        packets.remove_at(i)
+    var fresh:=PackedInt64Array()
+    fresh.resize(profiles.size())
+    if streaming_forward:
+        fresh=_receive_forward(rates)
+        if _cache_edge_open(source,rates):
+            fresh[source]+=floori(dose_lps*100.0)
+    else:
+        for i in range(packets.size()-1,-1,-1):
+            var p:=packets[i]
+            if p.due>tick:
+                continue
+            var ids:=members(p.b)
+            if _sum(ids)+int(p.ml)>_vol(ids,_cap(ids)):
+                continue
+            _distribute(ids,_sum(ids)+int(p.ml))
+            delivered_ml+=int(p.ml)
+            links[p.edge].delivered_ml+=int(p.ml)
+            packets.remove_at(i)
     var staged_out: Dictionary={}
     var staged_in: Dictionary={}
     var moves: Array[Dictionary]=[]
@@ -297,9 +416,10 @@ func step(source: int,dose_lps: float,rates: PackedFloat64Array) -> bool:
         var dest:=members(b)
         var destkey:=dest[0]
         var room_ml:=maxi(0,room(b)-int(staged_in.get(destkey,0)))
-        if room_ml<take:
-            e.flow_limit="RECEIVER_ROOM"
-        take=mini(take,room_ml)
+        if not streaming_forward or e.reciprocal:
+            if room_ml<take:
+                e.flow_limit="RECEIVER_ROOM"
+            take=mini(take,room_ml)
         if e.reciprocal:
             var before_b:=_sum(dest)+int(staged_in.get(destkey,0))
             var lo:=0
@@ -314,20 +434,31 @@ func step(source: int,dose_lps: float,rates: PackedFloat64Array) -> bool:
                 e.flow_limit="RECIPROCAL_HEAD"
             take=lo
         e.remainder=requested-floor(requested)
-        if take<=0:
+        # Supplemental due volume is debited exclusively from the
+        # crest through-flow account, not from the physical reservoir.
+        var extra:=0
+        if a==e.a and cache_edges.get(a,-1)==i and _cache_edge_open(a,rates) and flow_cache[a]>0:
+            # Do not dump an arbitrarily large accumulated backlog in
+            # one frame. Match observed arriving throughput or nominal Q.
+            extra=mini(flow_cache[a],maxi(fresh[a],floori(requested)))
+            flow_cache[a]-=extra
+            e.cache_sent_ml+=extra
+            if extra>0:
+                e.flow_limit="CREST_CACHE"
+        if take+extra<=0:
             continue
         staged_out[key]=int(staged_out.get(key,0))+take
-        staged_in[destkey]=int(staged_in.get(destkey,0))+take
-        moves.append({"edge":i,"b":b,"ml":take})
-        e.sent_ml+=take
-        e.q_lps=float(take)/100.0*signf(rates[i])
+        staged_in[destkey]=int(staged_in.get(destkey,0))+take+extra
+        moves.append({"edge":i,"b":b,"ml":take+extra})
+        e.sent_ml+=take+extra
+        e.q_lps=float(take+extra)/100.0*signf(rates[i])
     for key in staged_out:
         var ids:=members(key)
         _distribute(ids,_sum(ids)-int(staged_out[key]))
         _split_at_sill(ids)
     for m in moves:
         var e:=links[m.edge]
-        if e.delay>0 or room(m.b)<int(m.ml):
+        if (streaming_forward and not e.reciprocal) or e.delay>0 or room(m.b)<int(m.ml):
             packets.append({"edge":m.edge,"b":m.b,"ml":m.ml,"due":tick+maxi(1,int(e.delay))})
         else:
             var ids:=members(m.b)
@@ -339,8 +470,12 @@ func step(source: int,dose_lps: float,rates: PackedFloat64Array) -> bool:
     _dose_rem=ask-floor(ask)
     var ids:=members(source)
     _distribute(ids,_sum(ids)+dose)
-    input_ml+=dose
-    blocked_ml+=floori(ask)-dose
+    var accepted_cache:=0
+    if floori(ask)>dose and _cache_edge_open(source,rates) and stocks[source]==int(profiles[source].capacity_ml):
+        accepted_cache=floori(ask)-dose
+        flow_cache[source]+=accepted_cache
+    input_ml+=dose+accepted_cache
+    blocked_ml+=floori(ask)-dose-accepted_cache
     for i in links.size():
         try_merge(i)
     return conserved()

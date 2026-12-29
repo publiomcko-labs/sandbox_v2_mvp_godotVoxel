@@ -13,7 +13,49 @@ func curve(floor_tick: int,cap_tick: int,per_tick: int) -> Dictionary:
         c.append(i*per_tick)
     return {"floor_ticks":floor_tick,"ceiling_ticks":cap_tick,"capacity_samples_ml":c,"capacity_ml":c[-1]}
 
+func streaming_case() -> bool:
+    var n:=NETWORK.new()
+    n.streaming_forward=true
+    n.add_basin(curve(0,64,100000),5000000)
+    n.add_basin(curve(0,16,625))
+    n.add_basin(curve(-64,32,1000000))
+    n.add_link(0,1,0,1.0,2)
+    n.add_link(1,2,0,0.25,3)
+    # No invented volume or rate on an unvalidated mouth. Due packets
+    # are compacted in one per-link waiting account, not lost or frozen
+    # upstream. A higher curve then admits arrivals without loss.
+    for i in 15:
+        if not n.step(0,1000.0,PackedFloat64Array([1000.0,0.0])) or n.links[0].q_lps!=1000.0 or n.cache_total_ml()!=0:
+            return false
+    if n.stocks[1]!=10000 or n.waiting_total_ml()<=0 or n.packets.size()>2 or not n.conserved():
+        return false
+    var before:=n.waiting_total_ml()
+    if not n.replace_profile(1,curve(0,32,625)) or not n.step(0,1000.0,PackedFloat64Array([1000.0,0.0])) or n.stocks[1]!=20000 or n.waiting_total_ml()!=before+90000:
+        return false
+    # Real flow cache, separate from storage and transit. The adapter
+    # would arm only after a witnessed crest + complete local inventory.
+    if not n.arm_cache(1,1) or n.arm_cache(1,0):
+        return false
+    var max_q:=0.0
+    for i in 350:
+        if not n.step(0,1000.0,PackedFloat64Array([1000.0,50.0])) or not n.conserved() or n.stocks[1]>20000 or n.packets.size()>5:
+            return false
+        max_q=maxf(max_q,float(n.links[1].q_lps))
+    if n.waiting_total_ml()!=0 or n.links[1].cache_sent_ml<=0 or max_q<=50.0 or max_q>1050.01 or absf(float(n.links[1].q_lps)-1000.0)>0.01:
+        return false
+    var cache_before:=n.flow_cache[1]
+    var sent_before:=int(n.links[1].cache_sent_ml)
+    n.cache_edges.clear()
+    # Invalidated proof: no more extra discharge. Account preserved
+    # and reabsorbed as storage becomes available.
+    if not n.step(0,0.0,PackedFloat64Array([0.0,50.0])) or n.links[1].cache_sent_ml!=sent_before or n.flow_cache[1]>cache_before or not n.conserved():
+        return false
+    return true
+
 func _initialize() -> void:
+    if not check(streaming_case(),"forward arrival/cache/geometry expansion"):
+        return
+    print("HYD AUTO STREAMING CACHE FOCAL PASS no_receiver_throttle=true pending_separate=true curve_growth=true crest_extra=true bounded_pacing=true invalidation=true conserved=true")
     var high:=NETWORK.new()
     var big:=curve(0,64,100000)
     high.add_basin(big,5000000)

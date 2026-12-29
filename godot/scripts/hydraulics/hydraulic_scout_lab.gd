@@ -1591,6 +1591,19 @@ func _implicit_frame(result: Dictionary,now: int) -> void:
                 _auto_abort("DOM_CONTROL_SEED_UNAVAILABLE")
             return
         _implicit_control_seed=dom_seed
+        if _auto_mode and _implicit_receiver and not _implicit_current_model.water_contains(_launch_revision,_launch_generation,_rest):
+            var joined:=OVERFLOW.geometric_dom_tail(_implicit_route,_rest,source.get("rim_survey",{}),dom_seed,_implicit_current_model,_auto.nodes[_auto_key.x].model,_launch_revision,_launch_generation)
+            if not joined.is_empty():
+                var old_rest:=_rest
+                _implicit_route=joined
+                _rest=joined[-1]
+                _implicit_route_steps=joined.size()-1
+                _implicit_route_length=0.0
+                for k in range(1,joined.size()):
+                    _implicit_route_length+=joined[k-1].distance_to(joined[k])
+                print("HYD_LAB GEOMETRIC_DOM_TAIL PASS old_rest=",old_rest," receiver_rest=",_rest," points=",joined.size()," physical_route=false")
+            else:
+                print("HYD_LAB GEOMETRIC_DOM_TAIL INCONCLUSIVE reason=DESCENT_CONNECTION_NOT_OBSERVED rest=",_rest," native_seed=",dom_seed)
     if _auto_mode:
         var survey_receipt: Dictionary=source.get("rim_survey",{})
         print("HYD_LAB AUTO_CANDIDATE_RIM rest=",_rest," scout_method=","GEOMETRIC" if _geometric_candidate else "GRAVITY"," cap_m=",float(_implicit_final_ceiling)/16.0," survey_crest=",survey_receipt.get("crest",Vector3.INF)," survey_downstream=",survey_receipt.get("downstream",Vector3.INF)," mouth_count=",_network_current.size()," partial=",_network_partial," minimum_proven=false")
@@ -3499,7 +3512,7 @@ func _session_summary() -> void:
         print("HYD_LAB AUTO_CASCADE_CHAIN_CLOSE ", "PASS" if not chain.is_empty() else "INCONCLUSIVE"," distinct_forward_chain=",chain," minimum_per_edge_ml=1000"," conserved=",l.conserved())
         var extended: Dictionary=l.extended_cascade_chain()
         print("HYD_LAB AUTO_EXTENDED_CASCADE_CLOSE ", "PASS" if not extended.is_empty() else "INCONCLUSIVE"," distinct_forward_chain=",extended," minimum_per_edge_ml=1000 conserved=",l.conserved())
-        print("HYD_LAB AUTO_SESSION ", "PASS" if criterion and _auto.prelaunches>0 and l.conserved() and _auto.fault.is_empty() and _no_authority() and (not _fixture or diamond) else "INCONCLUSIVE"," diamond=",diamond," basins=",l.profiles.size()," links=",l.links.size()," groups=",l.groups()," input_ml=",l.input_ml," transit_ml=",l.transit_ml()," delivered_ml=",l.delivered_ml," prelaunches=",_auto.prelaunches," reused=",_auto.returned_receivers," history=",l.history.size()," source_on=",_auto.source_on," source_lps=",_auto.source_lps," replay_wait=",_auto.replay_source_pending," replay_started=",_auto.replay_source_started," conserved=",l.conserved()," no_authority=",_no_authority())
+        print("HYD_LAB AUTO_SESSION ", "PASS" if criterion and _auto.prelaunches>0 and l.conserved() and _auto.fault.is_empty() and _no_authority() and (not _fixture or diamond) else "INCONCLUSIVE"," diamond=",diamond," basins=",l.profiles.size()," links=",l.links.size()," groups=",l.groups()," input_ml=",l.input_ml," transit_ml=",l.transit_ml()," waiting_ml=",l.waiting_total_ml()," flow_cache_ml=",l.cache_total_ml()," delivered_ml=",l.delivered_ml," prelaunches=",_auto.prelaunches," reused=",_auto.returned_receivers," history=",l.history.size()," source_on=",_auto.source_on," source_lps=",_auto.source_lps," replay_wait=",_auto.replay_source_pending," replay_started=",_auto.replay_source_started," conserved=",l.conserved()," no_authority=",_no_authority())
         return
     if _mode=="VOO" and not _last_scout_dwell.is_empty():
         print("HYD_LAB SCOUT_REST_AT_CLOSE scenario=",_scenario," ",_last_scout_dwell)
@@ -5251,6 +5264,7 @@ func _auto_admit() -> void:
     var first:=not is_instance_valid(_auto)
     if first:
         _auto=AUTO_SESSION.new(runtime.geometry_query,runtime.terrain,_launch_revision,_launch_generation)
+        _auto.ledger.streaming_forward=true
         _auto.set_xray(_xray)
         _auto.set_search_visible(_show_cubes)
     if not first and _auto.is_early(_auto_key):
@@ -5382,7 +5396,7 @@ func _auto_frame(now: int) -> void:
         stock+=amount
     if l.tick-_auto_last_log>=100:
         _auto_last_log=l.tick
-        print("HYD_LAB AUTO_PROGRESS tick=",l.tick," basins=",l.profiles.size()," links=",l.links.size()," groups=",l.groups()," stock_ml=",stock," input_ml=",l.input_ml," transit_ml=",l.transit_ml()," delivered_ml=",l.delivered_ml," blocked_ml=",l.blocked_ml," source_on=",_auto.source_on," source_lps=",_auto.source_lps," source_stock_ml=",l.stocks[0]," source_head_m=",l.level(0)," replay_wait=",_auto.replay_source_pending," conserved=",l.conserved())
+        print("HYD_LAB AUTO_PROGRESS tick=",l.tick," basins=",l.profiles.size()," links=",l.links.size()," groups=",l.groups()," stock_ml=",stock," input_ml=",l.input_ml," transit_ml=",l.transit_ml()," waiting_ml=",l.waiting_total_ml()," flow_cache_ml=",l.cache_total_ml()," delivered_ml=",l.delivered_ml," blocked_ml=",l.blocked_ml," source_on=",_auto.source_on," source_lps=",_auto.source_lps," source_stock_ml=",l.stocks[0]," source_head_m=",l.level(0)," replay_wait=",_auto.replay_source_pending," conserved=",l.conserved())
     if _mode!="AUTO_NETWORK":
         return
     if pending_text.is_empty():
@@ -5398,9 +5412,9 @@ func _auto_frame(now: int) -> void:
     for i in mini(3,l.links.size()):
         var e: Dictionary=l.links[i]
         var tag: String=str(e.get("flow_limit",""))
-        var limit: String=" | receptor cheio/reservado" if tag=="RECEIVER_ROOM" else (" | estoque sobre soleira" if tag=="SOURCE_STOCK_ABOVE_SILL" else (" | remanso" if tag=="RECIPROCAL_HEAD" else ""))
+        var limit: String=" | receptor cheio/reservado" if tag=="RECEIVER_ROOM" else (" | cache" if tag=="CREST_CACHE" else (" | estoque sobre soleira" if tag=="SOURCE_STOCK_ABOVE_SILL" else (" | remanso" if tag=="RECIPROCAL_HEAD" else "")))
         flows.append("%d->%d %.1f L/s%s"%[int(e.a)+1,int(e.b)+1,float(e.q_lps),limit])
-    _show("%d bacias | %d grupos | %d links | %d eventos merge/split\nOrigem %.3f m | estoque total %.1f L | transito %.1f L\nFonte %s %.0f L/s | %dx | entregue %.1f L\n%s\n%s"%[l.profiles.size(),l.groups(),l.links.size(),l.history.size(),l.level(0),stock/1000.0,l.transit_ml()/1000.0,"ligada" if _auto.source_on else "desligada",_auto.source_lps,_auto.speed,l.delivered_ml/1000.0," / ".join(flows),pending_text])
+    _show("%d bacias | %d grupos | %d links | %d eventos merge/split\nOrigem %.3f m | estoque %.1f L | transito %.1f L\nPendencia %.1f L | cache de fluxo %.1f L\nFonte %s %.0f L/s | %dx | entregue %.1f L\n%s\n%s"%[l.profiles.size(),l.groups(),l.links.size(),l.history.size(),l.level(0),stock/1000.0,l.transit_ml()/1000.0,l.waiting_total_ml()/1000.0,l.cache_total_ml()/1000.0,"ligada" if _auto.source_on else "desligada",_auto.source_lps,_auto.speed,l.delivered_ml/1000.0," / ".join(flows),pending_text])
 
 
 func _auto_archive() -> void:
@@ -5422,8 +5436,8 @@ func _auto_archive() -> void:
     # on a future world load; this is not a production checkpoint.
     var leaves: Array[Dictionary]=[]
     for node: Dictionary in _auto.nodes:
-        leaves.append({"mouths":node.mouths,"sections":node.sections,"routes":node.routes,"base":node.base})
-    var archive: Dictionary={"leaves":leaves,"revision":_auto.revision,"generation":_auto.generation,"profiles":l.profiles,"stocks":l.stocks,"links":l.links,"packets":l.packets,"history":l.history,"input_ml":l.input_ml,"tick":l.tick,"conserved":l.conserved()}
+        leaves.append({"mouths":node.mouths,"sections":node.sections,"routes":node.routes,"base":node.base,"flow_cache_receipt":node.control.cache_receipt})
+    var archive: Dictionary={"leaves":leaves,"revision":_auto.revision,"generation":_auto.generation,"profiles":l.profiles,"stocks":l.stocks,"links":l.links,"packets":l.packets,"flow_cache":l.flow_cache,"streaming_forward":l.streaming_forward,"history":l.history,"input_ml":l.input_ml,"tick":l.tick,"conserved":l.conserved()}
     file.store_var(archive)
     file.close()
     var readback:=FileAccess.open(path,FileAccess.READ)

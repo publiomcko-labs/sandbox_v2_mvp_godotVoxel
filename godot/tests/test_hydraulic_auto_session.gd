@@ -88,13 +88,17 @@ func _downstream_case() -> bool:
 
 # Reproduce a source still in native GEOMETRY after the first local route.
 # With no accepted cut, the dry DOM receipt cannot create stock or a link.
-func _early_case(terrain: Node3D,changed: bool,geometric: bool=false) -> bool:
+func _early_case(terrain: Node3D,changed: bool,geometric: bool=false,reuse_native: bool=false) -> bool:
     var s:=SESSION.new(Geo.new(),terrain,0,1)
     var empty: Array[Dictionary]=[]
     if s.admit(Model.new(0),empty,Vector3.ZERO)!=0:
         return false
     var section: Dictionary={"anchor":Vector3(0,3.8,0),"forward":Vector2.RIGHT,"normal":Vector2(0,1),"route_outlet_index":1,"control_m":3.8,"level_m":4.0,"native_rating":{"area_m2":0.2,"floor_m":3.8,"strips":PackedFloat64Array([3.8,4.0,0.0,2.0,3.8])},"native_faces":PackedFloat64Array([-1.0,3.8,1.0,4.0,-1.0,4.0,3.8])}
     var route:=PackedVector3Array([Vector3(-1,3.6,0),Vector3(0,3.8,0),Vector3(1,3.7,0),Vector3(2,3.5,0)])
+    if reuse_native:
+        section.left=PackedFloat64Array([3.8,4.1])
+        section.right=PackedFloat64Array([3.8,4.1])
+        section.step_m=1.0
     section.points=PackedVector3Array([Vector3(0,4.1,-1),Vector3(0,3.8,0),Vector3(0,4.1,1)])
     var c: RefCounted=s.nodes[0].control
     c._candidate.assign([section])
@@ -152,7 +156,7 @@ func _early_case(terrain: Node3D,changed: bool,geometric: bool=false) -> bool:
     c.status="READY"
     if not s._publish(0) or not s.ledger.conserved() or s.ledger.stocks[0]!=old_stock or not s.early.is_empty():
         return false
-    if changed:
+    if changed and not reuse_native:
         if s.nodes.size()!=1 or s.ledger.links.size()!=0 or s.candidate()!=key or not view.is_queued_for_deletion():
             return false
     else:
@@ -162,6 +166,23 @@ func _early_case(terrain: Node3D,changed: bool,geometric: bool=false) -> bool:
             return false
     s.close()
     return true
+
+func _geometric_tail_case() -> bool:
+    var start:=Vector3(2,3.0,0)
+    var stop:=Vector3(8.5,2.5,0)
+    var seed:=Vector3(10.03125,0.09375,0.03125)
+    var trace:=PackedVector3Array([start,stop])
+    var tail:=PackedVector3Array([Vector3(8.5,2.5,0),Vector3(9,1.9,0),Vector3(9.5,0.9,0),Vector3(10,0.0,0)])
+    var survey:={"status":"RIM_CANDIDATE","relocated":true,"authorized":false,"revision":0,"generation":1,"descent_path":tail,"source_surface":tail[-1]}
+    var joined:=SESSION.OVERFLOW.geometric_dom_tail(trace,stop,survey,seed,Model.new(1),Model.new(0),0,1)
+    if joined.size()!=trace.size()+tail.size()+1 or joined[-1]!=seed:
+        return false
+    survey.generation=2
+    if not SESSION.OVERFLOW.geometric_dom_tail(trace,stop,survey,seed,Model.new(1),Model.new(0),0,1).is_empty():
+        return false
+    survey.generation=1
+    survey.descent_path=PackedVector3Array([tail[0],tail[-1]])
+    return SESSION.OVERFLOW.geometric_dom_tail(trace,stop,survey,seed,Model.new(1),Model.new(0),0,1).is_empty()
 
 # Validate the mapping and fixed streaming anchor independently of the
 # custom Voxel engine. The Windows replay still has to observe real colliders.
@@ -310,9 +331,51 @@ func _prefetch_case(terrain: Node3D) -> bool:
     s.close()
     return true
 
+func _crest_cache_policy(terrain: Node3D) -> bool:
+    var s:=SESSION.new(Geo.new(),terrain,0,1)
+    var empty: Array[Dictionary]=[]
+    s.admit(Model.new(0),empty,Vector3.ZERO)
+    s.admit(Model.new(1),empty,Vector3(10,0,0))
+    s.ledger.streaming_forward=true
+    s.nodes[0].base=false
+    var c: RefCounted=s.nodes[0].control
+    var proof:={"port":0,"revision":0,"generation":1,"inventory_complete":true,"cap_m":4.0,"anchor":Vector3.ZERO,"forward":Vector2.RIGHT}
+    s.nodes[0].sections=[{"anchor":Vector3.ZERO,"forward":Vector2.RIGHT}]
+    s.ledger.add_link(0,1,0,3.0,3)
+    s.ports[Vector2i(0,0)]={"state":"LINKED","edge":0}
+    c.reason="OBSERVED_BANK_CAP_LIMIT"
+    c.cache_receipt=proof.duplicate()
+    s._refresh_flow_cache()
+    if not s.ledger.cache_edges.is_empty():
+        return false
+    c.reason="CREST_FLOW_CACHE_OBSERVED"
+    s._refresh_flow_cache()
+    if s.ledger.cache_edges.get(0,-1)!=0:
+        return false
+    s.ports[Vector2i(0,1)]={"state":"UNSEEN"}
+    s._refresh_flow_cache()
+    if not s.ledger.cache_edges.is_empty():
+        return false
+    s.ports.erase(Vector2i(0,1))
+    c.cache_receipt.revision=1
+    s._refresh_flow_cache()
+    if not s.ledger.cache_edges.is_empty():
+        return false
+    c.cache_receipt.revision=0
+    s.ledger.links[0].reciprocal_pending=true
+    s._refresh_flow_cache()
+    var ok:=s.ledger.cache_edges.is_empty() and s.ledger.conserved()
+    s.close()
+    return ok
+
 func _run() -> void:
     var terrain:=Node3D.new()
     root.add_child(terrain)
+    if not _crest_cache_policy(terrain):
+        push_error("HYD AUTO CREST CACHE POLICY FAIL")
+        quit(1)
+        return
+    print("HYD AUTO CREST CACHE POLICY FOCAL PASS positive_proof=true budget_not_proof=true pending_route_guard=true stale_guard=true reciprocal_guard=true")
     if not _replay_case(terrain):
         push_error("HYD AUTO ADAPTER FAIL replay corridor")
         quit(1)
@@ -344,6 +407,11 @@ func _run() -> void:
         push_error("HYD AUTO ADAPTER FAIL geometric early route reconciliation")
         quit(1)
         return
+    if not _early_case(terrain,true,true,true) or not _geometric_tail_case():
+        push_error("HYD AUTO NATIVE GEOMETRIC REUSE FAIL")
+        quit(1)
+        return
+    print("HYD AUTO NATIVE GEOMETRIC REUSE FOCAL PASS changed_ray=true native_witness=true connected_dom_tail=true stale_and_gap_rejected=true")
     print("HYD AUTO GEOMETRIC RECEIVER FOCAL PASS provenance=true canonical_revalidation=true changed_cut_rejected=true dry_before_link=true conserved=true")
     print("HYD AUTO DOM CONTROL SEED FOCAL PASS same_native_seed=true separate_route_endpoint=true missing_or_foreign_rejected=true preserved_on_promotion=true conserved=true")
     print("HYD AUTO LOCAL CUT VISUAL FOCAL PASS before_native_cut=true profile_line=true filled_vertical_section=true crest_marker=true xray_toggle=true")

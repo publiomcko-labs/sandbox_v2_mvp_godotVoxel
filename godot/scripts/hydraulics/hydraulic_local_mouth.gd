@@ -562,6 +562,38 @@ func work(budget: int=24,time_us: int=2000) -> bool:
             _right=hs
     return false
 
+# A budget failure is NOT evidence of a ridge. Require an actual peak
+# on the failed transverse side, close to the last admitted waterline,
+# with measured descent beyond it. A wall/unknown/flat bank cannot arm
+# the optional through-flow approximation.
+static func observed_bank_crest(s: Dictionary,cap: float) -> Dictionary:
+    if s.get("reason")!="NO_DRY_BANK_WITHIN_OBSERVED_ENVELOPE" or not s.get("anchor_locked",false) or not is_finite(cap):
+        return {}
+    var side:=int(s.get("bank_side",0))
+    if side not in [-1,1]:
+        return {}
+    var hs: PackedFloat64Array=s.get("left" if side<0 else "right",PackedFloat64Array())
+    if hs.size()<5:
+        return {}
+    var peak:=-INF
+    var at:=-1
+    for i in hs.size():
+        if not is_finite(hs[i]):
+            return {}
+        if hs[i]>=peak:
+            peak=hs[i]
+            at=i
+    if at<1 or at>hs.size()-3 or peak<cap-0.001 or peak>cap+0.0626 or peak-hs[0]<0.05 or peak-hs[-1]<0.125:
+        return {}
+    var step:=float(s.get("step_m",0.0))
+    if step<=0.0 or float(hs.size()-1-at)*step<0.5:
+        return {}
+    var a: Vector3=s.anchor
+    var normal: Vector2=s.normal
+    var point:=a+Vector3(normal.x,0,normal.y)*step*at*side
+    point.y=peak
+    return {"peak_m":peak,"point":point,"side":side,"drop_m":peak-hs[-1],"span_m":float(hs.size()-1-at)*step,"anchor":a,"forward":s.forward,"cap_m":cap}
+
 func result() -> Dictionary:
     var r:=super.result()
     r["anchor"]=_crest

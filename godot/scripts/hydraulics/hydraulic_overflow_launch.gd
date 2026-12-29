@@ -119,6 +119,25 @@ static func departure(plan: Dictionary, trace: PackedVector3Array, rest: Vector3
     var ok:=crossed and outside and separated
     return {"ok":ok,"reason":"OUTWARD_DEPARTURE" if ok else "RETURNED_TO_SOURCE" if not outside else "RIM_NOT_CROSSED","peak_m":peak,"crossed":crossed,"outside":outside}
 
+# Continue a massless geometric trace through a DOM's independently
+# observed sublevel descent. No physical trajectory is fabricated.
+# A high geometric local stop cannot serve as a wet receiver endpoint.
+static func geometric_dom_tail(trace: PackedVector3Array,rest: Vector3,survey: Dictionary,seed: Vector3,model: RefCounted,upstream: RefCounted,revision: int,generation: int) -> PackedVector3Array:
+    if trace.size()<2 or not trace[-1].is_equal_approx(rest) or survey.get("status")!="RIM_CANDIDATE" or not survey.get("relocated",false) or survey.get("revision")!=revision or survey.get("generation")!=generation or survey.get("authorized",true) or not seed.is_finite() or not is_instance_valid(model) or not is_instance_valid(upstream):
+        return PackedVector3Array()
+    var tail: PackedVector3Array=survey.get("descent_path",PackedVector3Array())
+    if tail.size()<2 or horizontal(tail[0]-rest).length()>0.36 or absf(tail[0].y-rest.y)>0.75 or tail[-1].distance_to(Vector3(survey.get("source_surface",Vector3.INF)))>0.001 or horizontal(seed-tail[-1]).length()>0.15 or absf(seed.y-tail[-1].y)>0.2 or not model.water_contains(revision,generation,seed):
+        return PackedVector3Array()
+    for i in tail.size():
+        if not tail[i].is_finite() or upstream.water_covers(revision,generation,tail[i]) or tail[i].y>tail[0].y+0.0626:
+            return PackedVector3Array()
+        if i>0 and absf(horizontal(tail[i]-tail[i-1]).length()-0.5)>0.001:
+            return PackedVector3Array()
+    var joined:=trace.duplicate()
+    joined.append_array(tail)
+    joined.append(seed)
+    return joined
+
 # A retry never edits the full ledger, even after returning from candidate DOM.
 static func same_full_stock(before: Dictionary, after: Dictionary) -> bool:
     return same_idle_stock(before,after) and after.get("full",false)

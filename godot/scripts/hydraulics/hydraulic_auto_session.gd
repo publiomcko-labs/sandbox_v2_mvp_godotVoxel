@@ -5,6 +5,8 @@ const NETWORK=preload("res://scripts/hydraulics/hydraulic_auto_network.gd")
 const VARIABLE=preload("res://scripts/hydraulics/hydraulic_variable_discharge.gd")
 const INTERFACE=preload("res://scripts/hydraulics/hydraulic_auto_interface.gd")
 const OVERFLOW=preload("res://scripts/hydraulics/hydraulic_overflow_launch.gd")
+const PARTITION=preload("res://scripts/hydraulics/hydraulic_variable_partition.gd")
+const RATING=preload("res://scripts/hydraulics/hydraulic_variable_native_rating.gd")
 const STORAGE=preload("res://scripts/hydraulics/hydraulic_storage_control.gd")
 var ledger:=NETWORK.new()
 var nodes: Array[Dictionary]=[]
@@ -299,7 +301,9 @@ func _control_seed(model: RefCounted,rest: Vector3,dom_seed: Variant) -> Vector3
     return dom_seed
 
 func admit(model: RefCounted,mouths: Array[Dictionary],rest: Vector3,dom_seed: Variant=null) -> int:
-    if not current() or not _disjoint(model) or not model.water_contains(revision,generation,rest):
+    var why:="STALE" if not current() else "MODEL_OVERLAP_OR_MISSING" if not _disjoint(model) else "REST_OUTSIDE_RETAINED_POOL" if not model.water_contains(revision,generation,rest) else ""
+    if not why.is_empty():
+        print("HYD_LAB AUTO_RECEIVER_REJECT reason=",why," rest=",rest," native_seed=",dom_seed," basins=",nodes.size())
         return -1
     var control_seed:=_control_seed(model,rest,dom_seed)
     if not control_seed.is_finite():
@@ -411,12 +415,14 @@ func _growth_need(i: int) -> Dictionary:
     # Preserve the old physical-level fallback; forecast does not allow
     # unobserved capacity or manufacture mass. No expansion from a dry,
     # un-fed receiver or from a settled zero-net-flow condition.
-    if not near and net<=0.0:
-        return {}
     var room_ml:=ledger.room(i)
-    if not near and float(room_ml)>net*1000.0*horizon:
+    var incoming:=ledger.incoming_ml(i) if ledger.streaming_forward else 0
+    var effective_room:=maxi(0,room_ml-incoming)
+    if not near and net<=0.0 and (incoming<=0 or effective_room>0):
         return {}
-    var reserved_ml:=int(ledger.profiles[i].capacity_ml)-ledger.stocks[i]-room_ml
+    if not near and float(effective_room)>maxf(0.0,net)*1000.0*horizon:
+        return {}
+    var reserved_ml:=incoming if ledger.streaming_forward else int(ledger.profiles[i].capacity_ml)-ledger.stocks[i]-room_ml
     return {"reason":"NEAR_CAP" if near else "COMMITTED_LOOKAHEAD","head_m":head,"cap_m":cap,"stock_ml":ledger.stocks[i],"reserved_ml":reserved_ml,"room_ml":room_ml,"net_lps":net,"horizon_sim_s":horizon}
 
 func work() -> void:
@@ -522,7 +528,7 @@ func started(key: Vector2i) -> void:
         var launch_plans:=plans(key)
         var c: RefCounted=nodes[key.x].control
         sill=float(c._candidate[key.y].control_m)
-        early[key.x]={"key":key,"state":"SCOUT","plans":launch_plans,"revision":revision,"generation":generation}
+        early[key.x]={"key":key,"state":"SCOUT","plans":launch_plans,"section":c._candidate[key.y].duplicate(true),"survey_path":c._paths[key.y].duplicate(),"revision":revision,"generation":generation}
         phase="LOCAL_WITNESS"
         print("HYD_LAB AUTO_EARLY_QUEUED basin=",key.x+1," mouth=",key.y+1," tick=",ledger.tick," control_state=",c.status," no_transfer=true")
     if h<sill:
@@ -580,6 +586,31 @@ func _drop_early(id: int,why: String) -> void:
 func _same_plan(a: Dictionary,b: Dictionary) -> bool:
     return Vector3(a.start).is_equal_approx(b.start) and Vector3(a.direction).is_equal_approx(b.direction) and Vector3(a.forward).is_equal_approx(b.forward) and is_equal_approx(float(a.min_advance),float(b.min_advance)) and is_equal_approx(float(a.speed),float(b.speed)) and a.get("crest")==b.get("crest") and a.get("prefix")==b.get("prefix")
 
+# A remesured bank can change the chosen launch ray without invalidating
+# the complete earlier observed path. Reuse ONLY a geometric Scout on the
+# same locked plane, with positive current native face support and the
+# original local path/seed still valid outside the published source.
+func _revalidate_geometric_plan(id: int,port: int,e: Dictionary) -> bool:
+    if e.plan.get("scout_method","GRAVITY")!="GEOMETRIC":
+        return false
+    var old: Dictionary=e.get("section",{})
+    var path: PackedVector3Array=e.get("survey_path",PackedVector3Array())
+    var next: Dictionary=nodes[id].sections[port]
+    if old.is_empty() or path.size()<3 or old.anchor!=next.anchor or old.forward!=next.forward:
+        return false
+    var faces: PackedFloat64Array=next.get("native_faces",PackedFloat64Array())
+    if faces.is_empty() or faces.size()%7!=0 or not next.has("left") or not next.has("right") or not next.has("step_m"):
+        return false
+    var witness:=PARTITION.crossing(next,path)
+    if witness.is_empty() or not RATING.supports(faces,witness.u,witness.bed,float(next.level_m)):
+        return false
+    var section:=next.duplicate(true)
+    section.route_outlet_index=old.route_outlet_index
+    for plan in OVERFLOW.plans_after_crest(section,path,nodes[id].model,revision,generation):
+        if _same_plan(plan,e.plan) and OVERFLOW.departure(plan,e.path,e.rest,nodes[id].model,revision,generation).ok:
+            return true
+    return false
+
 func _reconcile_early(id: int) -> void:
     if not early.has(id):
         return
@@ -595,12 +626,19 @@ func _reconcile_early(id: int) -> void:
         var key:=Vector2i(id,j)
         if not ports.has(key) or ports[key].state!="UNSEEN":
             continue
+        var matches:=false
         for plan in plans(key):
             if _same_plan(plan,e.plan) and OVERFLOW.departure(plan,e.path,e.rest,nodes[id].model,revision,generation).ok:
-                if match_key.x>=0 and match_key!=key:
-                    _drop_early(id,"AMBIGUOUS_CANONICAL_ROUTE")
-                    return
-                match_key=key
+                matches=true
+                break
+        if not matches and _revalidate_geometric_plan(id,j,e):
+            matches=true
+            print("HYD_LAB AUTO_EARLY_NATIVE_REUSE PASS basin=",id+1," port=",j+1," same_cut=true native_witness=true original_trace=true")
+        if matches:
+            if match_key.x>=0 and match_key!=key:
+                _drop_early(id,"AMBIGUOUS_CANONICAL_ROUTE")
+                return
+            match_key=key
     if match_key.x<0:
         _drop_early(id,"CANONICAL_ROUTE_CHANGED")
         return
@@ -684,7 +722,7 @@ func _reciprocal_links() -> void:
         var e: Dictionary=ledger.links[i]
         if e.reciprocal:
             continue
-        var pending:=false
+        var pending:=int(e.get("waiting_ml",0))>0
         for packet in ledger.packets:
             pending=pending or packet.edge==i
         var a: Dictionary=nodes[e.a].sections[e.port]
@@ -705,6 +743,43 @@ func _reciprocal_links() -> void:
                 ports[key]={"state":"LINKED","edge":i}
                 print("HYD_LAB AUTO_RECIPROCAL PASS edge=",i+1," receiver_port=",j+1)
                 break
+
+func _refresh_flow_cache() -> void:
+    var old: Dictionary=ledger.cache_edges.duplicate()
+    ledger.cache_edges.clear()
+    if not ledger.streaming_forward:
+        return
+    for i in nodes.size():
+        var n:=nodes[i]
+        var c: RefCounted=n.control
+        if n.base or n.extension_failed or c.cache_receipt.is_empty() or c.reason!="CREST_FLOW_CACHE_OBSERVED":
+            continue
+        var proof: Dictionary=c.cache_receipt
+        var j:=int(proof.port)
+        if proof.revision!=revision or proof.generation!=generation or not proof.inventory_complete or absf(float(ledger.profiles[i].ceiling_ticks)/16.0-float(proof.cap_m))>0.0001 or j>=n.sections.size() or j<0 or n.sections[j].anchor!=proof.anchor or n.sections[j].forward!=proof.forward:
+            continue
+        var key:=Vector2i(i,j)
+        if not ports.has(key) or ports[key].state!="LINKED":
+            continue
+        # Do not shortcut a pending new mouth, unknown route or reciprocal
+        # topology. The selected outgoing edge retains its existing delay.
+        var pending:=false
+        for other: Vector2i in ports:
+            if other.x==i and ports[other].state!="LINKED":
+                pending=true
+                break
+        for e in ledger.links:
+            if (e.a==i or e.b==i) and (e.reciprocal or e.get("reciprocal_pending",false)):
+                pending=true
+                break
+        if not pending:
+            ledger.arm_cache(i,int(ports[key].edge))
+    for id in ledger.cache_edges:
+        if old.get(id,-1)!=ledger.cache_edges[id]:
+            print("HYD_LAB AUTO_CREST_CACHE_ARMED basin=",int(id)+1," edge=",int(ledger.cache_edges[id])+1," tick=",ledger.tick," proof=",nodes[id].control.cache_receipt," provisional=true")
+    for id in old:
+        if not ledger.cache_edges.has(id):
+            print("HYD_LAB AUTO_CREST_CACHE_DISARMED basin=",int(id)+1," tick=",ledger.tick," retained_ml=",ledger.flow_cache[id])
 
 func step() -> bool:
     if not current() or not fault.is_empty():
@@ -731,6 +806,7 @@ func step() -> bool:
                 free=VARIABLE.port_rate(s,a)
             var dest: int=e.a if q<0.0 else e.b
             samples.append({"a":e.a,"b":e.b,"head_m":a,"receiver_head_m":b,"sill_m":e.sill,"cap_m":s.level_m,"free_lps":free.get("free_lps",-1.0),"rating_status":free.get("status","INCONCLUSIVE"),"area_m2":free.get("area_m2",-1.0),"requested_lps":q,"sent_before_ml":e.sent_ml,"source_stock_ml":ledger.stocks[e.a],"receiver_stock_ml":ledger.stocks[e.b],"receiver_room_ml":ledger.room(dest),"reciprocal":e.reciprocal,"internal":e.internal,"reciprocal_pending":e.get("reciprocal_pending",false)})
+    _refresh_flow_cache()
     if not ledger.step(0,source_lps if source_on else 0.0,rates):
         fault="LEDGER"
         return false
@@ -750,7 +826,7 @@ func step() -> bool:
             receipt["flow_limit"]=e.get("flow_limit","UNKNOWN")
             receipt["conserved"]=ledger.conserved()
             last_flow_samples.append(receipt)
-            print("HYD_LAB AUTO_LINK_FLOW tick=",receipt.tick," edge=",receipt.edge," from=",int(receipt.a)+1," to=",int(receipt.b)+1," head_m=",receipt.head_m," receiver_head_m=",receipt.receiver_head_m," sill_m=",receipt.sill_m," cap_m=",receipt.cap_m," free_lps=",receipt.free_lps," area_m2=",receipt.area_m2," requested_lps=",receipt.requested_lps," sent_lps=",receipt.sent_lps," sent_total_ml=",receipt.sent_total_ml," delivered_total_ml=",receipt.delivered_total_ml," source_stock_ml=",receipt.source_stock_ml," receiver_stock_ml=",receipt.receiver_stock_ml," receiver_room_ml=",receipt.receiver_room_ml," reciprocal=",receipt.reciprocal," internal=",receipt.internal," reciprocal_pending=",receipt.reciprocal_pending," rating_status=",receipt.rating_status," flow_limit=",receipt.flow_limit," conserved=",receipt.conserved)
+            print("HYD_LAB AUTO_LINK_FLOW tick=",receipt.tick," edge=",receipt.edge," from=",int(receipt.a)+1," to=",int(receipt.b)+1," head_m=",receipt.head_m," receiver_head_m=",receipt.receiver_head_m," sill_m=",receipt.sill_m," cap_m=",receipt.cap_m," free_lps=",receipt.free_lps," area_m2=",receipt.area_m2," requested_lps=",receipt.requested_lps," sent_lps=",receipt.sent_lps," sent_total_ml=",receipt.sent_total_ml," delivered_total_ml=",receipt.delivered_total_ml," source_stock_ml=",receipt.source_stock_ml," receiver_stock_ml=",receipt.receiver_stock_ml," receiver_room_ml=",receipt.receiver_room_ml," reciprocal=",receipt.reciprocal," internal=",receipt.internal," reciprocal_pending=",receipt.reciprocal_pending," rating_status=",receipt.rating_status," flow_limit=",receipt.flow_limit," waiting_ml=",e.get("waiting_ml",0)," receiver_cache_ml=",ledger.flow_cache[e.b]," cache_sent_total_ml=",e.get("cache_sent_ml",0)," conserved=",receipt.conserved)
     for i in ledger.links.size():
         var e:=ledger.links[i]
         if int(e.delivered_ml)>0 and not _first_deliveries.has(i):

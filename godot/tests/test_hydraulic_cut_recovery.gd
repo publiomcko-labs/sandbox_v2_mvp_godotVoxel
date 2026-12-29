@@ -251,6 +251,21 @@ func outlet_case() -> bool:
     var group:=PARTITION.committed_groups(t.sections,measured,paths)
     return group==[[0],[1]] and t.profile.ceiling_ticks==16 and not t._start_outlet_scan()
 
+func crest_case() -> bool:
+    var sample:={"reason":"NO_DRY_BANK_WITHIN_OBSERVED_ENVELOPE","anchor_locked":true,"bank_side":-1,"left":PackedFloat64Array([0.5,0.8,1.03,0.98,0.88,0.8]),"step_m":0.25,"anchor":Vector3.ZERO,"forward":Vector2.RIGHT,"normal":Vector2(0,1)}
+    var witness:=DRIVER.MOUTH.observed_bank_crest(sample,1.0)
+    if witness.is_empty() or witness.side!=-1 or absf(float(witness.peak_m)-1.03)>0.00001:
+        return false
+    sample.reason="SDF_CELL_UNAVAILABLE"
+    if not DRIVER.MOUTH.observed_bank_crest(sample,1.0).is_empty():
+        return false
+    sample.reason="NO_DRY_BANK_WITHIN_OBSERVED_ENVELOPE"
+    sample.left=PackedFloat64Array([0.5,0.8,0.9,1.0,1.02,1.03])
+    if not DRIVER.MOUTH.observed_bank_crest(sample,1.0).is_empty():
+        return false
+    sample.left=PackedFloat64Array([0.5,0.8,1.03,0.98,NAN,0.8])
+    return DRIVER.MOUTH.observed_bank_crest(sample,1.0).is_empty()
+
 func _run() -> void:
     var sections: Array[Dictionary]=[section(0),section(0.8)]
     var a:=receipt(0,-0.75)
@@ -296,6 +311,8 @@ func _run() -> void:
     var extension_witness:=extension_case(false,true)
     var higher_outlet:=outlet_case()
     var actual_inventory:=inventory_case() and inventory_case(true) and inventory_case(false,true)
-    var all_ok:=extension and extension_prefix and extension_witness and higher_outlet and actual_inventory
+    var crest_ok:=crest_case()
+    print("HYD AUTO CREST WITNESS FOCAL ","PASS" if crest_ok else "FAIL"," downhill_after_peak=true monotone_and_unknown_rejected=true")
+    var all_ok:=extension and extension_prefix and extension_witness and higher_outlet and actual_inventory and crest_ok
     print("HYD AUTO COMMITTED EXTENSION FOCAL ","PASS" if all_ok else "FAIL"," canonical_retained=",extension," prefix_guard=",extension_prefix," witness_guard=",extension_witness," higher_outlet_candidate=",higher_outlet," higher_inventory_guard=",actual_inventory)
     quit(0 if ok and driver_ok and witness_driver and prefix_guard and epoch_guard and all_ok else 1)

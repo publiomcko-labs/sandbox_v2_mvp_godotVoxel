@@ -73,6 +73,8 @@ var _bank_min_ticks:=0
 var _frontier_activation_m:=INF
 var _outlet_scan: RefCounted
 var _outlet_scanned_caps: Dictionary={}
+var _ridge_candidate: Dictionary={}
+var cache_receipt: Dictionary={}
 
 func _retaining_cuts() -> bool:
     return _same_epoch_extension and model!=null and not sections.is_empty() and model_revision==revision
@@ -106,9 +108,8 @@ func _work_outlet_scan() -> bool:
     var receipt: Dictionary=_outlet_scan.result()
     _outlet_scan=null
     var added:=0
+    var unresolved:=0
     for mouth: Dictionary in receipt.get("mouths",[]):
-        if jobs.size()>=MAX_PORTS:
-            break
         var duplicate:=false
         for known in _mouths:
             if Vector3(known.position).distance_to(Vector3(mouth.position))<0.25:
@@ -116,23 +117,54 @@ func _work_outlet_scan() -> bool:
                 break
         if duplicate:
             continue
+        if jobs.size()>=MAX_PORTS:
+            unresolved+=1
+            continue
         var job:=MOUTH.new()
         if not job.open_anchor(geo,mouth,revision,generation,true):
+            unresolved+=1
             continue
         _mouths.append(mouth.duplicate(true))
         jobs.append(job)
         _bank_min_ticks=maxi(_bank_min_ticks,floori(float(mouth.position.y)*16.0)+1)
         added+=1
-    print("HYD_LAB VARIABLE_OUTLET_SCAN_RESULT added=",added," partial=",receipt.get("partial",true)," samples=",receipt.get("samples",0)," cap_ticks=",limit_ticks)
+    print("HYD_LAB VARIABLE_OUTLET_SCAN_RESULT added=",added," unresolved=",unresolved," partial=",receipt.get("partial",true)," samples=",receipt.get("samples",0)," cap_ticks=",limit_ticks)
     if added==0:
+        # Only positive crest evidence, a complete local inventory with
+        # no new outlet, and the unchanged admitted control can arm it.
+        if unresolved==0 and not receipt.get("partial",true) and _ridge_matches_cap() and jobs.size()==sections.size():
+            cache_receipt=_ridge_candidate.duplicate(true)
+            cache_receipt["inventory_complete"]=true
+            print("HYD_LAB VARIABLE_CREST_CACHE_OBSERVED port=",int(cache_receipt.port)+1," cap_m=",cache_receipt.cap_m," peak_m=",cache_receipt.peak_m," drop_m=",cache_receipt.drop_m," revision=",revision," generation=",generation," provisional=true")
+            return _fail("CREST_FLOW_CACHE_OBSERVED")
         return _fail("HIGHER_OUTLET_NOT_OBSERVED")
     port_ml.resize(jobs.size())
     actual_lps.resize(jobs.size())
     _remainder.resize(jobs.size())
     _bank_failed_ticks=2147483647
     _frontier_activation_m=INF
+    _ridge_candidate.clear()
     return _request(maxi(limit_ticks+3,_bank_min_ticks))
 
+
+func _ridge_matches_cap() -> bool:
+    if _ridge_candidate.is_empty() or not current() or not _retaining_cuts():
+        return false
+    var i:=int(_ridge_candidate.port)
+    return i>=0 and i<sections.size() and not sections[i].has("alias_of") and _ridge_candidate.revision==revision and _ridge_candidate.generation==generation and absf(float(limit_ticks)/16.0-float(_ridge_candidate.cap_m))<0.0001 and _ridge_candidate.anchor==sections[i].anchor and _ridge_candidate.forward==sections[i].forward
+
+func _remember_ridge(s: Dictionary) -> void:
+    if not _retaining_cuts() or _scan>=sections.size() or sections[_scan].has("alias_of") or jobs.size()!=sections.size():
+        return
+    if s.get("anchor")!=sections[_scan].anchor or s.get("forward")!=sections[_scan].forward:
+        return
+    var observed:=MOUTH.observed_bank_crest(s,float(limit_ticks)/16.0)
+    if observed.is_empty():
+        return
+    observed.merge({"port":_scan,"revision":revision,"generation":generation})
+    _ridge_candidate=observed
+    _frontier_activation_m=minf(_frontier_activation_m,float(observed.peak_m))
+    print("HYD_LAB VARIABLE_BANK_CREST port=",_scan+1," cap_m=",observed.cap_m," peak_m=",observed.peak_m," drop_m=",observed.drop_m," point=",observed.point)
 
 # Failure to find dry banks is not a closed wall. Seek a smaller, still
 # positive head band above the last exact storage prefix. Never retract a
@@ -144,7 +176,7 @@ func _bank_retry(why: String, native_geometry: bool=false) -> bool:
     var retained:=int(_base.ceiling_ticks) if model==null else limit_ticks
     var minimum:=maxi(retained+1,_bank_min_ticks)
     if _requested<=minimum:
-        if why.begins_with("SOURCE_CAPTURE_LIMIT_") and _start_outlet_scan():
+        if (why.begins_with("SOURCE_CAPTURE_LIMIT_") or (why.contains("NO_DRY_BANK_WITHIN_") and _ridge_matches_cap())) and _start_outlet_scan():
             return true
         return _fail(why)
     var span:=_requested-retained
@@ -245,6 +277,7 @@ func _request(wanted: int) -> bool:
     if not current() or wanted<=int(_base.ceiling_ticks):
         return _fail("REQUEST_EPOCH_OR_LIMIT")
     _requested=wanted
+    cache_receipt.clear()
     _lo=origin
     _hi=upper
     _hi.y=maxi(_hi.y,ceili(float(wanted)/16.0)+1)
@@ -290,6 +323,8 @@ func edit(bounds: AABB,next_revision: int,command: int) -> bool:
     _bank_failed_ticks=2147483647
     _frontier_activation_m=INF
     _outlet_scanned_caps.clear()
+    _ridge_candidate.clear()
+    cache_receipt.clear()
     for job in jobs:
         if job.apply_epoch(revision,generation,[event])=="UNAVAILABLE":
             return _fail("PORT_EDIT_EPOCH")
@@ -596,6 +631,7 @@ func work() -> bool:
             return false
         var s: Dictionary=job.result()
         if s.get("status")!="OBSERVED_ADAPTIVE_SECTION":
+            _remember_ridge(s)
             return _bank_retry("PORT_"+str(_scan+1)+"_"+str(s.get("reason")))
         var q:=STORAGE.rate(s,float(_requested)/16.0)
         if q.status!="OBSERVED_LOCAL_ESTIMATE":
