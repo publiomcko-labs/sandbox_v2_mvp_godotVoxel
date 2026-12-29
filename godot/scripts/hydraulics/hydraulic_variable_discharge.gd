@@ -63,6 +63,29 @@ var _same_epoch_extension:=false
 var blocked_input_ml:=0
 var ready_count:=0
 var initial_wide_limit:=0
+var bank_recovery_enabled:=false
+var _bank_failed_ticks:=2147483647
+var _bank_min_ticks:=0
+
+# Failure to find dry banks is not a closed wall. Seek a smaller, still
+# positive head band above the last exact storage prefix. Never retract a
+# published capacity or alter a previously admitted cut direction.
+func _bank_retry(why: String) -> bool:
+    if not bank_recovery_enabled or not why.contains("NO_DRY_BANK_WITHIN_"):
+        return _fail(why)
+    _bank_failed_ticks=mini(_bank_failed_ticks,_requested)
+    var retained:=int(_base.ceiling_ticks) if model==null else limit_ticks
+    var minimum:=maxi(retained+1,_bank_min_ticks)
+    if _requested<=minimum:
+        return _fail(why)
+    var span:=_requested-retained
+    var next:=maxi(minimum,_requested-1 if span<=4 else retained+(span>>1))
+    print("HYD_LAB VARIABLE_BANK_CAP_RETRY reason=",why," previous_ticks=",_requested," next_ticks=",next," retained_ticks=",retained," stock_ml=",stock_ml," revision=",revision)
+    return _request(next)
+
+func can_retry_wide() -> bool:
+    return initial_wide_limit<_bank_failed_ticks
+
 
 func conserved() -> bool:
     var total:=0
@@ -111,7 +134,7 @@ func _fail(why: String,allow_base: bool=true) -> bool:
 func current() -> bool:
     return is_instance_valid(geo) and geo.revision==revision and geo._generation_matches(generation)
 
-func open(g: RefCounted,base: Dictionary,mouths: Array[Dictionary],seed: Vector3,initial: int,retained_base: RefCounted=null,initial_band_ticks: int=9) -> bool:
+func open(g: RefCounted,base: Dictionary,mouths: Array[Dictionary],seed: Vector3,initial: int,retained_base: RefCounted=null,initial_band_ticks: int=9,network_bank_recovery: bool=false) -> bool:
     if not STORAGE.valid(base) or base.get("partitioned_water",false) or mouths.is_empty() or mouths.size()>MAX_PORTS or initial<0 or initial>int(base.capacity_ml):
         return _fail("BASE_OR_PORT_INVENTORY")
     geo=g
@@ -119,6 +142,8 @@ func open(g: RefCounted,base: Dictionary,mouths: Array[Dictionary],seed: Vector3
     base_model=retained_base
     _mouths=mouths.duplicate(true)
     _seed=seed
+    bank_recovery_enabled=network_bank_recovery
+    _bank_min_ticks=int(base.ceiling_ticks)+1
     revision=int(base.revision)
     generation=int(base.generation)
     stock_ml=initial
@@ -137,6 +162,7 @@ func open(g: RefCounted,base: Dictionary,mouths: Array[Dictionary],seed: Vector3
             return _fail("PORT_ANCHOR")
         jobs.append(j)
         var crest:=ceili(float(mouth.position.y)*16.0)
+        _bank_min_ticks=maxi(_bank_min_ticks,floori(float(mouth.position.y)*16.0)+1)
         min_limit=maxi(min_limit,crest+band-1)
         initial_wide_limit=maxi(initial_wide_limit,crest+8)
     port_ml.resize(jobs.size())
@@ -172,20 +198,27 @@ func _request(wanted: int) -> bool:
     _probe=null
     actual_lps.fill(0)
     reason=""
+    if bank_recovery_enabled:
+        for job in jobs:
+            job.configure_bank_search(origin,upper,model==null)
     status="PORTS"
     return jobs[0].request_absolute(float(_requested)/16.0) or _fail("PORT_REQUEST")
 
 func expand() -> bool:
     if status!="READY" or not current():
         return false
+    var wanted:=mini(limit_ticks+8,_bank_failed_ticks-1)
+    if wanted<=limit_ticks:
+        return _fail("OBSERVED_BANK_CAP_LIMIT")
     _same_epoch_extension=true
-    return _request(limit_ticks+8)
+    return _request(wanted)
 
 func edit(bounds: AABB,next_revision: int,command: int) -> bool:
     if next_revision!=revision+1 or status!="READY" or not geo._generation_matches(generation):
         return _fail("EDIT_SEQUENCE_OR_EPOCH")
     var event: Dictionary={"bounds":bounds,"revision":next_revision,"command":command}
     revision=next_revision
+    _bank_failed_ticks=2147483647
     for job in jobs:
         if job.apply_epoch(revision,generation,[event])=="UNAVAILABLE":
             return _fail("PORT_EDIT_EPOCH")
@@ -218,6 +251,7 @@ func base_tick() -> bool:
 func retry_base() -> bool:
     if status!="BASE_ONLY" or not base_available():
         return false
+    _bank_failed_ticks=2147483647
     return _request(_requested)
 
 # Local free-outfall estimate; the highest observed longitudinal bed is a
@@ -348,7 +382,7 @@ func work() -> bool:
             return false
         var s: Dictionary=job.result()
         if s.get("status")!="OBSERVED_ADAPTIVE_SECTION":
-            return _fail("PORT_"+str(_scan+1)+"_"+str(s.get("reason")))
+            return _bank_retry("PORT_"+str(_scan+1)+"_"+str(s.get("reason")))
         var q:=STORAGE.rate(s,float(_requested)/16.0)
         if q.status!="OBSERVED_LOCAL_ESTIMATE":
             return _fail("PORT_SECTION_RATE")

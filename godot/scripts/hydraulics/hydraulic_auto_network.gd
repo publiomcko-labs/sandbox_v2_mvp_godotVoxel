@@ -60,6 +60,31 @@ func cascade_chain(source: int=0,minimum_ml: int=CASCADE_MIN_DELIVERED_ML) -> Di
             return {"basins":[source+1,int(e.a)+1,int(e.b)+1],"edges":[first+1,i+1],"delivered_ml":[links[first].delivered_ml,e.delivered_ml]}
     return {}
 
+# Separate qualification of a fourth basin. A diamond or a return
+# cycle must not pass as an extended forward cascade. Inspect delivered
+# integer doses only, never links that merely exist or have transit.
+func extended_cascade_chain(source: int=0,minimum_ml: int=CASCADE_MIN_DELIVERED_ML) -> Dictionary:
+    var outgoing: Dictionary={}
+    for i in links.size():
+        var e:=links[i]
+        if e.reciprocal or e.delivered_ml<minimum_ml:
+            continue
+        if not outgoing.has(e.a):
+            outgoing[e.a]=[]
+        outgoing[e.a].append(i)
+    for a: int in outgoing.get(source,[]):
+        var b: int=links[a].b
+        for second: int in outgoing.get(b,[]):
+            var c: int=links[second].b
+            if c==source or c==b:
+                continue
+            for third: int in outgoing.get(c,[]):
+                var d: int=links[third].b
+                if d==source or d==b or d==c:
+                    continue
+                return {"basins":[source+1,b+1,c+1,d+1],"edges":[a+1,second+1,third+1],"delivered_ml":[links[a].delivered_ml,links[second].delivered_ml,links[third].delivered_ml]}
+    return {}
+
 func transit_ml() -> int:
     var total:=0
     for packet in packets:

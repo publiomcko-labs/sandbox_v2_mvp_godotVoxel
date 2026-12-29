@@ -38,6 +38,64 @@ var _extent_left:=1
 var _extent_right:=1
 var _intervals:=0
 var _minimum:=INF
+# Auto-network only: the retained DOM capture provides a finite envelope
+# for a genuinely wider section. The standalone editable-mouth lab keeps
+# its existing locked 32 m policy. No unobserved endpoint is made dry.
+const BANK_ALTERNATIVES:=3
+var _bank_network:=false
+var _bank_reorient:=false
+var _bank_envelope:=Rect2()
+var _bank_choices: Array[Dictionary]=[]
+var _bank_trial:=0
+var _bank_side:=0
+
+func configure_bank_search(lo: Vector3i,hi: Vector3i,allow_reorient: bool) -> void:
+    _bank_network=true
+    _bank_reorient=allow_reorient
+    _bank_envelope=Rect2(Vector2(lo.x,lo.z),Vector2(hi.x-lo.x,hi.z-lo.z))
+
+func _select_bank_cut(trial: Dictionary) -> void:
+    _calibration_receipt=trial.duplicate(true)
+    _crest=trial.center
+    _forward=trial.forward
+    _normal=trial.normal
+    _extent_left=1
+    _extent_right=1
+    _left.clear()
+    _right.clear()
+    _minimum=INF
+    _intervals=0
+
+func _bank_extension_allowed(p: Vector2,side_samples: int) -> bool:
+    if side_samples<LOCAL_MAX_SIDE:
+        return true
+    # Require the actual point AND its interpolation neighbourhood to
+    # remain in the retained observation envelope. The regular cache and
+    # MAX_SIDE resource guards still apply; every sample is reread at H.
+    return _bank_network and side_samples<MAX_SIDE and _bank_envelope.has_point(p.floor()) and _bank_envelope.has_point(p.floor()+Vector2(0.9999,0.9999))
+
+func _bank_alternative(side: int) -> bool:
+    _bank_side=side
+    var r:=_bank_detail()
+    if _bank_network:
+        print("HYD_LAB VARIABLE_BANK_LIMIT anchor=",_crest," forward=",_forward," level_m=",_level," side=",side," left_end=",r.left_end," right_end=",r.right_end," left_span_m=",r.left_span_m," right_span_m=",r.right_span_m," envelope=",_bank_envelope," trial=",_bank_trial+1," tiles=",_tiles.size())
+    if not _bank_reorient or _bank_trial+1>=mini(_bank_choices.size(),BANK_ALTERNATIVES+1):
+        return false
+    _bank_trial+=1
+    _select_bank_cut(_bank_choices[_bank_trial])
+    _bank_side=0
+    print("HYD_LAB VARIABLE_BANK_REORIENT trial=",_bank_trial+1," anchor=",_crest," forward=",_forward," level_m=",_level)
+    return true
+
+func _bank_detail() -> Dictionary:
+    var l:=maxi(0,_left.size()-1)*STEP
+    var r:=maxi(0,_right.size()-1)*STEP
+    var a:=_crest-Vector3(_normal.x*l,0,_normal.y*l)
+    var b:=_crest+Vector3(_normal.x*r,0,_normal.y*r)
+    a.y=_left[-1] if not _left.is_empty() else INF
+    b.y=_right[-1] if not _right.is_empty() else INF
+    return {"left_end":a,"right_end":b,"left_span_m":l,"right_span_m":r,"bank_side":_bank_side,"bank_trial":_bank_trial+1}
+
 
 # Rendering only: never extrude a vertical side from the fixed cap.
 # The caller may instead supply a fresh native section at the same H.
@@ -97,6 +155,8 @@ func _start_calibration() -> void:
     _calibration_trials=0
     _calibration_unknown=0
     _calibration_best={}
+    _bank_choices.clear()
+    _bank_trial=0
     _calibration_heights.clear()
     _calibration_receipt={}
 
@@ -167,25 +227,33 @@ func _calibrate_step() -> void:
         _calibration_center+=1
         _calibration_angle=0
         _calibration_best={}
+        _bank_choices.clear()
         return
     var angle: float=CALIBRATION_ANGLES[_calibration_angle]
     _calibration_trials+=1
     var trial:=_test_cut(center,h,angle)
-    if not trial.is_empty() and (_calibration_best.is_empty() or trial.score>float(_calibration_best.score)+EPS):
-        _calibration_best=trial
+    if not trial.is_empty():
+        if _bank_network:
+            _bank_choices.append(trial)
+        if _calibration_best.is_empty() or trial.score>float(_calibration_best.score)+EPS:
+            _calibration_best=trial
     _calibration_angle+=1
     if _calibration_angle<CALIBRATION_ANGLES.size():
         return
     if _calibration_best.is_empty():
         _calibration_center+=1
         _calibration_angle=0
+        _bank_choices.clear()
         return
     # Nearest viable centre (distance-ordered); stable XZ and normal from
     # this point onward, including level changes, edits and re-selection.
-    _calibration_receipt=_calibration_best.duplicate(true)
-    _crest=_calibration_receipt.center
-    _forward=_calibration_receipt.forward
-    _normal=_calibration_receipt.normal
+    if _bank_network:
+        # Original winner first; fallback cuts at this SAME calibrated
+        # centre, independently witnessed on both sides of the saddle.
+        _bank_choices.erase(_calibration_best)
+        _bank_choices.sort_custom(func(a: Dictionary,b: Dictionary)->bool: return float(a.score)>float(b.score))
+        _bank_choices.push_front(_calibration_best)
+    _select_bank_cut(_calibration_best)
     _anchor_locked=true
     _calibration_heights.clear()
     _column_reason=""
@@ -207,6 +275,10 @@ func request_absolute(level: float) -> bool:
     _column_failure=Vector2.INF
     _status="PENDING"
     _reason=""
+    _bank_side=0
+    if _bank_reorient and not _bank_choices.is_empty():
+        _bank_trial=0
+        _select_bank_cut(_bank_choices[0])
     if not _anchor_locked:
         _start_calibration()
     return true
@@ -408,13 +480,18 @@ func work(budget: int=24,time_us: int=2000) -> bool:
                 _fail("SECTION_SPLIT_NEEDS_TOPOLOGY")
             else:
                 _status="OBSERVED_ADAPTIVE_SECTION"
+                if _bank_network:
+                    var detail:=_bank_detail()
+                    print("HYD_LAB VARIABLE_BANK_SECTION PASS anchor=",_crest," forward=",_forward," level_m=",_level," left_end=",detail.left_end," right_end=",detail.right_end," left_span_m=",detail.left_span_m," right_span_m=",detail.right_span_m," trial=",_bank_trial+1)
             return true
         var side: int=-1 if not ld else 1
         var hs: PackedFloat64Array=_left if side<0 else _right
-        if hs.size()>=LOCAL_MAX_SIDE:
-            _fail("NO_DRY_BANK_WITHIN_LOCAL_32M")
-            return true
         var p:=Vector2(_crest.x,_crest.z)+_normal*(float(hs.size())*STEP*side)
+        if not _bank_extension_allowed(p,hs.size()):
+            if _bank_alternative(side):
+                continue
+            _fail("NO_DRY_BANK_WITHIN_OBSERVED_ENVELOPE" if _bank_network else "NO_DRY_BANK_WITHIN_LOCAL_32M")
+            return true
         var h:=_height(p)
         if not current() or not is_finite(h):
             _fail(_column_reason if not _column_reason.is_empty() else "STALE_OR_MISSING_COLUMN")
@@ -443,6 +520,7 @@ func result() -> Dictionary:
     r["capture_size"]=_capture_size
     r["left_span_m"]=maxi(0,_left.size()-1)*STEP
     r["right_span_m"]=maxi(0,_right.size()-1)*STEP
+    r.merge(_bank_detail(),true)
     r["model"]="ANCHORED_SDF16_FREE_OUTFALL"
     if r.status=="OBSERVED_ADAPTIVE_SECTION":
         # Anchor stays fixed in XZ even if the bed at that point changes.

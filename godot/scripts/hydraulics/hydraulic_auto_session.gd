@@ -31,6 +31,7 @@ var search_visible:=true
 var xray:=true
 var _first_deliveries: Dictionary={}
 var _cascade_reported:=false
+var _extended_cascade_reported:=false
 var _route_lengths: Array[PackedFloat64Array]=[]
 var last_flow_samples: Array[Dictionary]=[]
 const FLOW_SAMPLE_TICKS:=100
@@ -311,7 +312,7 @@ func admit(model: RefCounted,mouths: Array[Dictionary],rest: Vector3,dom_seed: V
     if id<0:
         return -1
     var ctl:=VARIABLE.new()
-    ctl.open(geo,base,mouths,control_seed,initial,model,3)
+    ctl.open(geo,base,mouths,control_seed,initial,model,3,true)
     nodes.append({"model":model,"base":true,"control":ctl,"sections":[],"routes":[],"mouths":mouths.duplicate(true),"surface":_mesh(STORAGE.CURRENT_COLOR),"render_head":NAN,"render_stock":-1,"render_state":"","ready_count":0,"wide_retry":false,"extension_failed":false,"fault":"","history_models":[model],"preview":null,"marks":[],"survey":{},"rest":rest,"control_seed":control_seed,"label":_label(rest+Vector3.UP*1.0,"Bacia %d | %s"%[id+1,"vazia" if initial==0 else "origem"],Color(0.4,0.85,1.0))})
     nodes[id].surface.visible=false
     _mouth_visuals(id)
@@ -443,7 +444,7 @@ func work() -> void:
             # Start close to the crest. If that narrow observed band
             # cannot validate, try the original larger band once. No
             # assumed bank, dropped cut or extrapolated capacity.
-            if n.base and not n.wide_retry and c.jobs.size()>0 and c._requested<c.initial_wide_limit:
+            if n.base and not n.wide_retry and c.jobs.size()>0 and c._requested<c.initial_wide_limit and c.can_retry_wide():
                 n.wide_retry=true
                 c._request(c.initial_wide_limit)
                 print("HYD_LAB AUTO_BANK_RETRY basin=",i+1," limit_ticks=",c.initial_wide_limit," policy=WIDE_FALLBACK")
@@ -758,6 +759,11 @@ func step() -> bool:
         if not chain.is_empty():
             _cascade_reported=true
             print("HYD_LAB AUTO_CASCADE_CHAIN PASS basins=",chain.basins," edges=",chain.edges," delivered_ml=",chain.delivered_ml," tick=",ledger.tick," conserved=",ledger.conserved())
+    if not _extended_cascade_reported and ledger.links.size()>=3:
+        var chain:=ledger.extended_cascade_chain()
+        if not chain.is_empty():
+            _extended_cascade_reported=true
+            print("HYD_LAB AUTO_EXTENDED_CASCADE PASS basins=",chain.basins," edges=",chain.edges," delivered_ml=",chain.delivered_ml," tick=",ledger.tick," conserved=",ledger.conserved())
     for i in range(_history_seen,ledger.history.size()):
         var event: Dictionary=ledger.history[i]
         print("HYD_LAB AUTO_",event.kind," PASS event=",event.id," members=",event.members," edge=",event.edge+1," head_m=",event.head_m," stock_ml=",event.stock_ml," conserved=",ledger.conserved())

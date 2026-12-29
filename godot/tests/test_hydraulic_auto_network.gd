@@ -56,6 +56,17 @@ func _initialize() -> void:
         return
     print("HYD AUTO CASCADE CHAIN FOCAL PASS three_distinct=true return_rejected=true delivered_ml=",back.cascade_chain().delivered_ml," conserved=true")
     print("HYD AUTO DIAMOND FOCAL PASS input_ml=",n.input_ml," transit_ml=",n.transit_ml()," delivered_ml=",n.delivered_ml," conserved=",n.conserved())
+    if not check(n.extended_cascade_chain().is_empty() and back.extended_cascade_chain().is_empty(),"reject diamond and returns as four leaves"):
+        return
+    back.add_basin(p)
+    back.add_link(2,3,0,0.1,3)
+    for i in 160:
+        if not check(back.step(0,2.0,PackedFloat64Array([1.0,0.0,1.0,0.5])),"fourth receiver"):
+            return
+    var extended:=back.extended_cascade_chain()
+    if not check(extended.get("basins")==[1,2,3,4] and back.conserved(),"four distinct delivered leaves"):
+        return
+    print("HYD AUTO EXTENDED CASCADE FOCAL PASS chain=",extended," diamond_rejected=true return_rejected=true conserved=true")
     var m:=NETWORK.new()
     m.add_basin(p,0)
     m.add_basin(p)
