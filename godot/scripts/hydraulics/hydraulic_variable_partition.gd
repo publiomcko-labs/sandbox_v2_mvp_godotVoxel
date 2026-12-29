@@ -74,6 +74,36 @@ static func groups(sections: Array[Dictionary],paths: Array[PackedVector3Array])
         g.sort_custom(func(a: int,b: int)->bool: return float(sections[a].control_m)<float(sections[b].control_m) if sections[a].control_m!=sections[b].control_m else a<b)
     return out
 
+# A published native cut is an identity, not a fresh nomination. In the
+# same terrain epoch old aliases must not become competing clipping planes.
+# New nominations may be grouped, but cannot replace a committed owner.
+static func committed_groups(previous: Array[Dictionary], measured: Array[Dictionary], paths: Array[PackedVector3Array]) -> Array:
+    if previous.is_empty() or measured.size()<previous.size() or paths.size()!=measured.size():
+        return []
+    var out: Array=[]
+    var owners: Dictionary={}
+    for i in previous.size():
+        if not previous[i].has("alias_of"):
+            owners[i]=out.size()
+            out.append([i])
+    for i in previous.size():
+        if previous[i].has("alias_of"):
+            var owner:=int(previous[i].alias_of)
+            if not owners.has(owner):
+                return []
+            out[owners[owner]].append(i)
+    var fresh: Array[Dictionary]=[]
+    var fresh_paths: Array[PackedVector3Array]=[]
+    for i in range(previous.size(),measured.size()):
+        fresh.append(measured[i])
+        fresh_paths.append(paths[i])
+    for group: Array in groups(fresh,fresh_paths):
+        var shifted: Array=[]
+        for i: int in group:
+            shifted.append(i+previous.size())
+        out.append(shifted)
+    return out
+
 # Recovery candidates are hypotheses, NOT hydraulic identities. A
 # representative can cover another nomination only if a current measured
 # route connects opposite sides of the representative at compatible

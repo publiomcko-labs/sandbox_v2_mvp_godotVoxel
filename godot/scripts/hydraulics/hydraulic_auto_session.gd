@@ -357,6 +357,7 @@ func _publish(id: int) -> bool:
     n.model=c.model
     n.history_models.append(c.model)
     n.base=false
+    n.mouths=c._mouths.duplicate(true)
     n.sections=c.sections.duplicate(true)
     n.routes=c.routes.duplicate(true)
     n.ready_count=c.ready_count
@@ -430,7 +431,7 @@ func work() -> void:
         if n.extension_failed:
             continue
         c.stock_ml=ledger.stocks[i]
-        if c.status in ["PORTS","ROUTE","GEOMETRY"]:
+        if c.status in ["PORTS","ROUTE","GEOMETRY","OUTLET_SCAN"]:
             c.work()
             _sync_local_visual(i)
             _cursor=(i+1)%nodes.size()

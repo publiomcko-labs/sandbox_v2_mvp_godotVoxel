@@ -6,6 +6,8 @@ const ROUTE=preload("res://scripts/hydraulics/hydraulic_variable_route.gd")
 const MOUTH=preload("res://scripts/hydraulics/hydraulic_local_mouth.gd")
 const PARTITION=preload("res://scripts/hydraulics/hydraulic_variable_partition.gd")
 const NATIVE_RATING=preload("res://scripts/hydraulics/hydraulic_variable_native_rating.gd")
+const INVENTORY=preload("res://scripts/hydraulics/hydraulic_lab_mouth_inventory.gd")
+const RIM=preload("res://scripts/hydraulics/hydraulic_lab_rim.gd")
 const SAMPLE_BUDGET:=262144
 const TICK_SECONDS:=0.1
 const MAX_PORTS:=16
@@ -68,6 +70,69 @@ var initial_wide_limit:=0
 var bank_recovery_enabled:=false
 var _bank_failed_ticks:=2147483647
 var _bank_min_ticks:=0
+var _frontier_activation_m:=INF
+var _outlet_scan: RefCounted
+var _outlet_scanned_caps: Dictionary={}
+
+func _retaining_cuts() -> bool:
+    return _same_epoch_extension and model!=null and not sections.is_empty() and model_revision==revision
+
+# A frontier at a new head can be another real outlet, not a dry wall.
+# Scan the last observed shore at the next 1/16 m band, not an assumed
+# extension. The native cut and exact prefix must still pass afterwards.
+func _start_outlet_scan() -> bool:
+    if not bank_recovery_enabled or not _retaining_cuts() or _outlet_scanned_caps.has(limit_ticks):
+        return false
+    var cap:=float(limit_ticks)/16.0
+    if not is_finite(_frontier_activation_m) or _frontier_activation_m<cap-0.0001 or _frontier_activation_m>cap+0.0626:
+        return false
+    _outlet_scanned_caps[limit_ticks]=true
+    var top: Dictionary=model.water_section(revision,generation,cap)
+    if top.get("status")!="OBSERVED_WATER_SECTION" or top.get("vertices",PackedVector3Array()).is_empty():
+        return false
+    var rim:=RIM.new()
+    if not rim.begin(geo,_seed,revision,generation):
+        return false
+    _outlet_scan=INVENTORY.new()
+    _outlet_scan.begin(rim,model,top.vertices,{},revision,generation,limit_ticks,false)
+    status="OUTLET_SCAN"
+    _probe=null
+    print("HYD_LAB VARIABLE_OUTLET_SCAN cap_m=",cap," activation_m=",_frontier_activation_m," revision=",revision)
+    return true
+
+func _work_outlet_scan() -> bool:
+    if not _outlet_scan.work(64,1500):
+        return false
+    var receipt: Dictionary=_outlet_scan.result()
+    _outlet_scan=null
+    var added:=0
+    for mouth: Dictionary in receipt.get("mouths",[]):
+        if jobs.size()>=MAX_PORTS:
+            break
+        var duplicate:=false
+        for known in _mouths:
+            if Vector3(known.position).distance_to(Vector3(mouth.position))<0.25:
+                duplicate=true
+                break
+        if duplicate:
+            continue
+        var job:=MOUTH.new()
+        if not job.open_anchor(geo,mouth,revision,generation,true):
+            continue
+        _mouths.append(mouth.duplicate(true))
+        jobs.append(job)
+        _bank_min_ticks=maxi(_bank_min_ticks,floori(float(mouth.position.y)*16.0)+1)
+        added+=1
+    print("HYD_LAB VARIABLE_OUTLET_SCAN_RESULT added=",added," partial=",receipt.get("partial",true)," samples=",receipt.get("samples",0)," cap_ticks=",limit_ticks)
+    if added==0:
+        return _fail("HIGHER_OUTLET_NOT_OBSERVED")
+    port_ml.resize(jobs.size())
+    actual_lps.resize(jobs.size())
+    _remainder.resize(jobs.size())
+    _bank_failed_ticks=2147483647
+    _frontier_activation_m=INF
+    return _request(maxi(limit_ticks+3,_bank_min_ticks))
+
 
 # Failure to find dry banks is not a closed wall. Seek a smaller, still
 # positive head band above the last exact storage prefix. Never retract a
@@ -79,6 +144,8 @@ func _bank_retry(why: String, native_geometry: bool=false) -> bool:
     var retained:=int(_base.ceiling_ticks) if model==null else limit_ticks
     var minimum:=maxi(retained+1,_bank_min_ticks)
     if _requested<=minimum:
+        if why.begins_with("SOURCE_CAPTURE_LIMIT_") and _start_outlet_scan():
+            return true
         return _fail(why)
     var span:=_requested-retained
     var next:=maxi(minimum,_requested-1 if span<=4 else retained+(span>>1))
@@ -204,15 +271,15 @@ func _request(wanted: int) -> bool:
         for job in jobs:
             job.configure_bank_search(origin,upper,model==null)
     status="PORTS"
-    return jobs[0].request_absolute(float(_requested)/16.0) or _fail("PORT_REQUEST")
+    return _next_port()
 
 func expand() -> bool:
     if status!="READY" or not current():
         return false
+    _same_epoch_extension=true
     var wanted:=mini(limit_ticks+8,_bank_failed_ticks-1)
     if wanted<=limit_ticks:
-        return _fail("OBSERVED_BANK_CAP_LIMIT")
-    _same_epoch_extension=true
+        return _start_outlet_scan() or _fail("OBSERVED_BANK_CAP_LIMIT")
     return _request(wanted)
 
 func edit(bounds: AABB,next_revision: int,command: int) -> bool:
@@ -221,6 +288,8 @@ func edit(bounds: AABB,next_revision: int,command: int) -> bool:
     var event: Dictionary={"bounds":bounds,"revision":next_revision,"command":command}
     revision=next_revision
     _bank_failed_ticks=2147483647
+    _frontier_activation_m=INF
+    _outlet_scanned_caps.clear()
     for job in jobs:
         if job.apply_epoch(revision,generation,[event])=="UNAVAILABLE":
             return _fail("PORT_EDIT_EPOCH")
@@ -281,6 +350,10 @@ func _choose_cuts() -> void:
 
 func _retry_cuts(why: String) -> bool:
     print("HYD_LAB VARIABLE_CUT_REJECT reason=",why," active=",_active)
+    if _retaining_cuts():
+        # Reconciliation already established this identity. A new native
+        # witness must fit it; never substitute another cut to pass.
+        return _after_cut_trials(why)
     if _recovery_trial>=0:
         return _next_recovery_trial(why)
     if why.begins_with("PORT_NATIVE_CUT_WITNESS_") or why.begins_with("PORT_NATIVE_CUT_OCCLUDED_"):
@@ -313,7 +386,7 @@ func _retry_cuts(why: String) -> bool:
     return _after_cut_trials(why)
 
 func _after_cut_trials(why: String) -> bool:
-    if bank_recovery_enabled and (why.begins_with("SOURCE_CAPTURE_LIMIT_") or why in ["SOURCE_BOUNDARY_INVALID_CUT_OUTSIDE_LEFT_BANK","SOURCE_BOUNDARY_INVALID_CUT_OUTSIDE_RIGHT_BANK","SOURCE_BOUNDARY_INVALID_CUT_BELOW_BOTTOM","SOURCE_PREFIX_MISMATCH"]):
+    if bank_recovery_enabled and (why.begins_with("SOURCE_CAPTURE_LIMIT_") or (_retaining_cuts() and (why.begins_with("PORT_NATIVE_CUT_WITNESS_") or why.begins_with("PORT_NATIVE_CUT_OCCLUDED_") or why.begins_with("PORT_COMMITTED_"))) or why in ["SOURCE_BOUNDARY_INVALID_CUT_OUTSIDE_LEFT_BANK","SOURCE_BOUNDARY_INVALID_CUT_OUTSIDE_RIGHT_BANK","SOURCE_BOUNDARY_INVALID_CUT_BELOW_BOTTOM","SOURCE_PREFIX_MISMATCH"]):
         return _bank_retry(why,true)
     return _fail(why)
 
@@ -447,6 +520,9 @@ func _continue_capture(w: Dictionary) -> bool:
     var growth:=capture_growth(_lo,_hi,t)
     if _expansions>=NETWORK_MAX_RECAPTURES or growth.is_empty():
         var why:="SOURCE_CAPTURE_LIMIT_DISPATCH" if _expansions>=NETWORK_MAX_RECAPTURES else "SOURCE_CAPTURE_LIMIT_SAMPLES"
+        var activation:=float(w.get("boundary_activation_m",INF))
+        if is_finite(activation):
+            _frontier_activation_m=minf(_frontier_activation_m,activation)
         print("HYD_LAB VARIABLE_CAPTURE_LIMIT reason=",why," target=",t," activation_m=",w.get("boundary_activation_m",NAN)," cap_ticks=",_requested," retained_ticks=",int(_base.ceiling_ticks) if model==null else limit_ticks)
         return _retry_cuts(why)
     var lo: Vector3i=growth.lo
@@ -473,11 +549,47 @@ func _continue_capture(w: Dictionary) -> bool:
     print("HYD_LAB VARIABLE_CAPTURE_RESUMED target=",t," lo=",_lo," hi=",_hi," samples=",(_hi-_lo+Vector3i.ONE)," recaptures=",_expansions," same_frontier=true")
     return false
 
+# Keep historical aliases out of new SDF clipping and route searches.
+# They are not active flows. Their previous proof remains valid in the
+# same unchanged epoch; the canonical section is remeasured and checked.
+func _next_port() -> bool:
+    while _scan<jobs.size() and _retaining_cuts() and _scan<sections.size() and sections[_scan].has("alias_of"):
+        _candidate.append(sections[_scan].duplicate(true))
+        _paths.append(routes[_scan])
+        _scan+=1
+    if _scan<jobs.size():
+        status="PORTS"
+        return jobs[_scan].request_absolute(float(_requested)/16.0) or _fail("PORT_NEXT_REQUEST")
+    return _start_cuts()
+
+func _start_cuts() -> bool:
+    _groups=PARTITION.committed_groups(sections,_candidate,_paths) if _retaining_cuts() else PARTITION.groups(_candidate,_paths)
+    if _groups.is_empty():
+        return _fail("PORT_COMMITTED_PLAN_INVALID")
+    # Only active cut banks define the observation envelope.
+    for group: Array in _groups:
+        for index: int in group:
+            if _retaining_cuts() and index<sections.size() and sections[index].has("alias_of"):
+                continue
+            for v: Vector3 in _candidate[index].points:
+                _lo.x=mini(_lo.x,floori(v.x)-1)
+                _lo.z=mini(_lo.z,floori(v.z)-1)
+                _hi.x=maxi(_hi.x,ceili(v.x)+1)
+                _hi.z=maxi(_hi.z,ceili(v.z)+1)
+    _group_choice.resize(_groups.size())
+    _group_choice.fill(0)
+    _choose_cuts()
+    if _retaining_cuts():
+        print("HYD_LAB VARIABLE_COMMITTED_CUTS groups=",_groups," active=",_active," cap_ticks=",_requested)
+    return _capture()
+
 # One work dispatch per rendered frame; publish only after every section and
 # the entire bounded shape agree. Unlisted boundary is not a dry wall.
 func work() -> bool:
     if not current():
         return _fail("SOURCE_EPOCH")
+    if status=="OUTLET_SCAN":
+        return _work_outlet_scan()
     if status=="PORTS":
         var job: RefCounted=jobs[_scan]
         if not job.work(24,2000):
@@ -488,6 +600,17 @@ func work() -> bool:
         var q:=STORAGE.rate(s,float(_requested)/16.0)
         if q.status!="OBSERVED_LOCAL_ESTIMATE":
             return _fail("PORT_SECTION_RATE")
+        if _retaining_cuts() and _scan<sections.size() and not routes[_scan].is_empty():
+            var old: Dictionary=sections[_scan]
+            s.control_m=old.control_m
+            s.route_outlet_index=old.route_outlet_index
+            if s.anchor!=old.anchor or s.forward!=old.forward or float(s.sill_m)>float(old.control_m)+0.0001 or PARTITION.crossing(s,routes[_scan]).is_empty():
+                return _bank_retry("PORT_COMMITTED_ROUTE_"+str(_scan+1),true)
+            _candidate.append(s.duplicate(true))
+            _paths.append(routes[_scan])
+            _scan+=1
+            _next_port()
+            return false
         _route_section=s.duplicate(true)
         _route_job=ROUTE.new()
         if not _route_job.begin(job,s,_mouths[_scan]):
@@ -518,23 +641,7 @@ func work() -> bool:
         _route_section={}
         _route_job=null
         _scan+=1
-        if _scan<jobs.size():
-            if not jobs[_scan].request_absolute(float(_requested)/16.0):
-                return _fail("PORT_NEXT_REQUEST")
-            status="PORTS"
-            return false
-        # The full measured banks must lie inside the observation envelope.
-        for section in _candidate:
-            for v: Vector3 in section.points:
-                _lo.x=mini(_lo.x,floori(v.x)-1)
-                _lo.z=mini(_lo.z,floori(v.z)-1)
-                _hi.x=maxi(_hi.x,ceili(v.x)+1)
-                _hi.z=maxi(_hi.z,ceili(v.z)+1)
-        _groups=PARTITION.groups(_candidate,_paths)
-        _group_choice.resize(_groups.size())
-        _group_choice.fill(0)
-        _choose_cuts()
-        _capture()
+        _next_port()
         return false
     if status!="GEOMETRY":
         return status=="READY"
@@ -568,6 +675,8 @@ func work() -> bool:
             var index:=_active[i]
             var s: Dictionary=accepted[index]
             var q:=STORAGE.rate(s,float(_requested)/16.0)
+            if q.get("status")!="OBSERVED_LOCAL_ESTIMATE":
+                return _retry_cuts("PORT_COMMITTED_SECTION_RATE_"+str(index+1)) if _retaining_cuts() else _fail("PORT_SECTION_RATE")
             var rating:=NATIVE_RATING.prepare(faces[i],areas[i])
             if rating.is_empty():
                 return _retry_cuts("PORT_NATIVE_CUT_INCONSISTENT_"+str(index+1))
@@ -614,6 +723,12 @@ func work() -> bool:
             for alias in _groups[i]:
                 accepted[alias].alias_of=owner
             print("HYD_LAB VARIABLE_CUT_OCCLUDED_ALIAS mouth=",index+1," owner=",owner+1," native_area_m2=",areas[i])
+    if _retaining_cuts():
+        for i in sections.size():
+            var old: Dictionary=sections[i]
+            var now: Dictionary=accepted[i]
+            if int(now.get("alias_of",i))!=int(old.get("alias_of",i)) or (not old.has("alias_of") and (now.anchor!=old.anchor or now.forward!=old.forward or absf(float(now.control_m)-float(old.control_m))>0.0001)):
+                return _retry_cuts("PORT_COMMITTED_IDENTITY_"+str(i+1))
     var next:=expanded.duplicate(true)
     next.status="OBSERVED_STORAGE"
     next.origin=_lo
@@ -641,6 +756,8 @@ func work() -> bool:
     model_revision=revision
     profile=next
     limit_ticks=_requested
+    if _frontier_activation_m<float(limit_ticks)/16.0-0.0001:
+        _frontier_activation_m=INF
     origin=_lo
     upper=_hi
     sections=accepted

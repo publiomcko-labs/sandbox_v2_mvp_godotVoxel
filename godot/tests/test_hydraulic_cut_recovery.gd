@@ -7,7 +7,7 @@ func _initialize() -> void:
     call_deferred("_run")
 
 func section(x: float) -> Dictionary:
-    return {"status":"OBSERVED_ADAPTIVE_SECTION","anchor":Vector3(x,0,0),"forward":Vector2.RIGHT,"normal":Vector2(0,1),"sill_m":0.0,"control_m":0.0,"level_m":1.0,"step_m":0.25,"left":PackedFloat64Array([0.,0.,0.,0.,0.,0.5,1.1]),"right":PackedFloat64Array([0.,0.,0.,0.,0.,0.5,1.1]),"left_span_m":1.5,"right_span_m":1.5,"route_outlet_index":1}
+    return {"status":"OBSERVED_ADAPTIVE_SECTION","anchor":Vector3(x,0,0),"forward":Vector2.RIGHT,"normal":Vector2(0,1),"sill_m":0.0,"control_m":0.0,"level_m":1.0,"step_m":0.25,"left":PackedFloat64Array([0.,0.,0.,0.,0.,0.5,1.1]),"right":PackedFloat64Array([0.,0.,0.,0.,0.,0.5,1.1]),"left_span_m":1.5,"right_span_m":1.5,"route_outlet_index":1,"points":PackedVector3Array([Vector3(x,1,-1.5),Vector3(x,1,1.5)])}
 
 func receipt(x: float,z: float,up: float=1.0) -> Dictionary:
     return {"path":PackedVector3Array([Vector3(x-up,-0.05,z),Vector3(x,0,z),Vector3(x+2,-0.05,z)]),"control_m":0.0,"outlet_index":1}
@@ -126,6 +126,131 @@ func driver_case(bad_prefix: bool,stale: bool=false,witness_only: bool=false) ->
         return t.status=="READY" and t.captures>=2 and t.distinct_cuts()==1 and t.routes[0]!=t._paths[0] and DRIVER.port_rate(t.sections[0],0.5).free_lps>0.0
     return t.status=="READY" and t.captures>=3 and t.distinct_cuts()==1 and t.canonical_index(0)==1 and t.canonical_index(1)==1 and t.routes.size()==2 and DRIVER.port_rate(t.sections[0],0.5).free_lps==0.0 and DRIVER.port_rate(t.sections[1],0.5).free_lps>0.0
 
+# The same terrain epoch must not resurrect an alias when the water
+# reaches a new cap. Model double deliberately rejects competing cuts.
+func extension_case(bad_prefix: bool,occluded: bool=false) -> bool:
+    var t:=Trial.new()
+    t.geo=Geo.new()
+    t.revision=0
+    t.generation=1
+    t.model_revision=0
+    t.model=Model.new()
+    t.profile=curve(16)
+    t._base=curve(8)
+    t.limit_ticks=16
+    t._requested=24
+    t._same_epoch_extension=true
+    t.stock_ml=15000
+    t.input_ml=15000
+    t.sections.assign([section(0.0),section(0.8)])
+    t.sections[0].alias_of=1
+    t.routes.assign([receipt(0,0.75).path,receipt(0.8,0.75,0.4).path])
+    t._candidate.assign(t.sections.duplicate(true))
+    t._candidate[1].level_m=1.5
+    t._candidate[1].left=PackedFloat64Array([0.,0.,0.,0.,0.,0.5,1.6])
+    t._candidate[1].right=t._candidate[1].left.duplicate()
+    t._paths.assign(t.routes.duplicate())
+    t._lo=Vector3i(-3,0,-3)
+    t._hi=Vector3i(3,2,3)
+    t.shape=face(0.5,1.0)
+    t.target_profile=curve(24)
+    t.bad_prefix=bad_prefix
+    if occluded:
+        # Area inconsistent with face receipt must fail, not switch owner.
+        t.shape=PackedFloat64Array()
+    if not t._start_cuts() or t._active!=[1]:
+        return false
+    t.work()
+    if t.stock_ml!=15000 or not t.conserved() or t.captures!=1 or t.canonical_index(0)!=1:
+        return false
+    if bad_prefix or occluded:
+        return t.status!="READY" and t.profile.ceiling_ticks==16
+    return t.status=="READY" and t.profile.ceiling_ticks==24 and t.sections[1].control_m==0.0 and t.distinct_cuts()==1 and DRIVER.port_rate(t.sections[1],1.25).free_lps>DRIVER.port_rate(t.sections[1],0.5).free_lps
+
+# Actual inventory search at the last admitted shoreline. A higher saddle
+# with connected outward descent is discovered; a wall or unknown exterior
+# is never promoted to a mouth merely because capture reached a limit.
+class Shore extends RefCounted:
+    func water_covers(_r: int,_g: int,p: Vector3) -> bool:
+        return p.x>=0.0 and p.x<=0.5 and absf(p.z)<=0.5
+
+class HigherRim extends RefCounted:
+    var blocked:=false
+    var unknown:=false
+    func _height(id: Vector2i,_level: float) -> float:
+        if abs(id.y)>1 or id.x<0:
+            return 2.0
+        if id.x<=1:
+            return 0.9
+        if id.x==2:
+            return 1.04
+        if unknown:
+            return NAN
+        return 1.3 if blocked else maxf(0.4,1.04-float(id.x-2)*0.15)
+
+func inventory_case(blocked: bool=false,unknown: bool=false) -> bool:
+    var scan:=DRIVER.INVENTORY.new()
+    var rim:=HigherRim.new()
+    rim.blocked=blocked
+    rim.unknown=unknown
+    scan.begin(rim,Shore.new(),PackedVector3Array([Vector3(0,1,-0.5),Vector3(0.5,1,0),Vector3(0.5,1,0.5)]),{},0,1,16,false)
+    for i in 200:
+        if scan.work(64,1500):
+            break
+    var receipt: Dictionary=scan.result()
+    if receipt.status!="OBSERVED_LOCAL_INVENTORY":
+        return false
+    if blocked or unknown:
+        return receipt.mouths.is_empty()
+    if receipt.mouths.size()!=1:
+        return false
+    var m: Dictionary=receipt.mouths[0]
+    return m.position.x==1.0 and m.position.y>1.0 and m.downstream.y<m.position.y-0.19 and not m.authorized
+
+class OutletReceipt extends RefCounted:
+    var mouths: Array[Dictionary]=[]
+    func work(_n: int,_us: int) -> bool:
+        return true
+    func result() -> Dictionary:
+        return {"mouths":mouths,"partial":true,"samples":10}
+
+class ScanTrial extends DRIVER:
+    var requested:=0
+    func _request(wanted: int) -> bool:
+        requested=wanted
+        return true
+
+func outlet_case() -> bool:
+    var t:=ScanTrial.new()
+    t.geo=Geo.new()
+    t.revision=0
+    t.generation=1
+    t.model_revision=0
+    t.model=Model.new()
+    t.profile=curve(16)
+    t._base=curve(8)
+    t.limit_ticks=16
+    t._same_epoch_extension=true
+    t.bank_recovery_enabled=true
+    t.sections.assign([section(0)])
+    t._mouths.assign([{"position":Vector3.ZERO}])
+    t.jobs.append(Bed.new(0))
+    t.stock_ml=15000
+    t.input_ml=15000
+    t.port_ml.resize(1)
+    t._frontier_activation_m=1.03
+    if not t._start_outlet_scan() or t.status!="OUTLET_SCAN" or t._start_outlet_scan():
+        return false
+    var fake:=OutletReceipt.new()
+    fake.mouths.assign([{"position":Vector3.ZERO},{"status":"OBSERVED_LOCAL_RIM","authorized":false,"certified":false,"position":Vector3(5,1.04,0),"approach":Vector3(4.5,0.9,0),"downstream":Vector3(5.5,0.7,0),"revision":0,"generation":1}])
+    t._outlet_scan=fake
+    if not t._work_outlet_scan() or t.requested!=19 or t.jobs.size()!=2 or t.port_ml.size()!=2 or t.sections.size()!=1 or t.stock_ml!=15000 or not t.conserved():
+        return false
+    var measured: Array[Dictionary]=[section(0),section(5)]
+    var paths: Array[PackedVector3Array]=[receipt(0,0).path,receipt(5,0).path]
+    var group:=PARTITION.committed_groups(t.sections,measured,paths)
+    return group==[[0],[1]] and t.profile.ceiling_ticks==16 and not t._start_outlet_scan()
+
 func _run() -> void:
     var sections: Array[Dictionary]=[section(0),section(0.8)]
     var a:=receipt(0,-0.75)
@@ -166,4 +291,11 @@ func _run() -> void:
     var prefix_guard:=driver_case(true)
     var epoch_guard:=driver_case(false,true)
     print("HYD AUTO CUT RECOVERY FOCAL ","PASS" if ok and driver_ok and witness_driver and prefix_guard and epoch_guard else "FAIL"," hypotheses=",plans," alternatives=",alternatives.size()," native_witness=",proof.ok," clipped_rejected=",not reject.ok," independent_retained=",independent_proof.ok," no_unknown=",no_unknown," driver=",driver_ok," alternate_witness_driver=",witness_driver," prefix_guard=",prefix_guard," stale_guard=",epoch_guard)
-    quit(0 if ok and driver_ok and witness_driver and prefix_guard and epoch_guard else 1)
+    var extension:=extension_case(false)
+    var extension_prefix:=extension_case(true)
+    var extension_witness:=extension_case(false,true)
+    var higher_outlet:=outlet_case()
+    var actual_inventory:=inventory_case() and inventory_case(true) and inventory_case(false,true)
+    var all_ok:=extension and extension_prefix and extension_witness and higher_outlet and actual_inventory
+    print("HYD AUTO COMMITTED EXTENSION FOCAL ","PASS" if all_ok else "FAIL"," canonical_retained=",extension," prefix_guard=",extension_prefix," witness_guard=",extension_witness," higher_outlet_candidate=",higher_outlet," higher_inventory_guard=",actual_inventory)
+    quit(0 if ok and driver_ok and witness_driver and prefix_guard and epoch_guard and all_ok else 1)

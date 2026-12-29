@@ -516,8 +516,11 @@ func work(budget: int=24,time_us: int=2000) -> bool:
             _left.append(h)
             _right.append(h)
             continue
-        var ld:=_left.size()>_extent_left and _left[-1]>=_level
-        var rd:=_right.size()>_extent_right and _right[-1]>=_level
+        # A sample exactly at the waterline is not a dry-bank bracket.
+        # Observe the next genuinely dry sample for finite native cuts.
+        var dry_level:=_level+(0.001 if _bank_network else 0.0)
+        var ld:=_left.size()>_extent_left and _left[-1]>=dry_level
+        var rd:=_right.size()>_extent_right and _right[-1]>=dry_level
         if ld and rd:
             _extent_left=maxi(_extent_left,_left.size()-1)
             _extent_right=maxi(_extent_right,_right.size()-1)

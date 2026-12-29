@@ -81,7 +81,7 @@ foreach ($case in @(
     @{Name='network';Script='test_hydraulic_auto_network.gd';Markers=@('HYD AUTO UNCAPPED LINK FOCAL PASS','HYD AUTO DIAMOND FOCAL PASS','HYD AUTO CASCADE CHAIN FOCAL PASS','HYD AUTO EXTENDED CASCADE FOCAL PASS','HYD AUTO REVERSIBLE MERGE FOCAL PASS','HYD AUTO REMERGE FOCAL PASS','HYD AUTO INTERFACE FOCAL PASS')},
     @{Name='adapter';Script='test_hydraulic_auto_session.gd';Markers=@('HYD AUTO ADAPTER FOCAL PASS','HYD AUTO EAGER VISUAL FOCAL PASS','HYD AUTO PACING FOCAL PASS','HYD AUTO EARLY RECEIVER FOCAL PASS','HYD AUTO DOWNSTREAM SEED FOCAL PASS','HYD AUTO LOCAL CUT VISUAL FOCAL PASS','HYD AUTO MICROSCOPIC DELIVERY FOCAL PASS','HYD AUTO SURFACE GUARD FOCAL PASS','HYD AUTO REPLAY CORRIDOR FOCAL PASS','HYD AUTO REPLAY SOURCE FOCAL PASS','HYD AUTO CAPACITY PREFETCH FOCAL PASS','HYD AUTO LINK FLOW FOCAL PASS','HYD AUTO GEOMETRIC RECEIVER FOCAL PASS','HYD AUTO DOM CONTROL SEED FOCAL PASS')},
     @{Name='bank_recovery';Script='test_hydraulic_bank_recovery.gd';Markers=@('HYD AUTO CAPTURE RECOVERY FOCAL PASS','HYD AUTO BANK SECTION FOCAL PASS','HYD AUTO BANK CAP FOCAL PASS','HYD AUTO NATIVE BOUNDARY RECOVERY FOCAL PASS','HYD AUTO NATIVE BOUNDARY BINDING PASS','HYD AUTO FINITE CUT BINDING PASS','HYD AUTO FINITE RESUME BINDING PASS')},
-    @{Name='cut_recovery';Script='test_hydraulic_cut_recovery.gd';Markers=@('HYD AUTO CUT RECOVERY FOCAL PASS')},
+    @{Name='cut_recovery';Script='test_hydraulic_cut_recovery.gd';Markers=@('HYD AUTO CUT RECOVERY FOCAL PASS','HYD AUTO COMMITTED EXTENSION FOCAL PASS')},
     @{Name='geometric_scout';Script='test_hydraulic_geometric_scout.gd';Markers=@('HYD GEOMETRIC SCOUT VALLEY PASS','HYD GEOMETRIC SCOUT GUARDS PASS')},
     @{Name='scout_batch';Script='test_hydraulic_scout_batch.gd';Markers=@('HYD SCOUT BATCH POLICY FOCAL PASS','HYD SCOUT BATCH MOTION FOCAL PASS','HYD SCOUT COLLIDER WAIT FOCAL PASS')}
 )) {
@@ -91,11 +91,11 @@ foreach ($case in @(
     if ($case.Name -eq 'bank_recovery') { $argsList+=@('--','--native') }
     $f=Start-Process -FilePath $godot -ArgumentList $argsList -WorkingDirectory $root -RedirectStandardOutput $focalLog -RedirectStandardError $focalErr -PassThru
     if (-not $f.WaitForExit(60000)) { $f.Kill(); $f.WaitForExit(); throw "Auto focal timeout: $($case.Name)" }
-    Get-Content -LiteralPath $focalLog
-    if ($f.ExitCode -ne 0 -or (Select-String -LiteralPath $focalErr -Pattern 'SCRIPT ERROR|Parse Error|HYD AUTO .*FAIL|HYD SCOUT BATCH FAIL' -Quiet)) { Get-Content -LiteralPath $focalErr; throw "Auto focal failed: $($case.Name)" }
+    if ($f.ExitCode -ne 0 -or (Select-String -LiteralPath $focalErr -Pattern 'SCRIPT ERROR|Parse Error|HYD AUTO .*FAIL|HYD SCOUT BATCH FAIL' -Quiet)) { Get-Content -LiteralPath $focalLog -Tail 25; Get-Content -LiteralPath $focalErr -Tail 25; throw "Auto focal failed: $($case.Name)" }
     foreach ($marker in $case.Markers) {
         if (-not (Select-String -LiteralPath $focalLog -Pattern "^$marker" -Quiet)) { throw "Missing auto focal marker: $marker" }
     }
+    Write-Host "HYD AUTO FOCAL PASS $($case.Name) markers=$($case.Markers.Count)"
 }
 'HYD AUTO NETWORK FOCALS PASS' | Tee-Object -FilePath "$out/focal_verdict.txt"
 $flags=@{
@@ -155,15 +155,10 @@ Get-Content -LiteralPath $log | Where-Object { $_ -match '^HYD_LAB AUTO_LINK_FLO
 Write-Host "FLOW=$flowLog"
 $geometryLog="$out/scout_geometry.log"
 New-Item -ItemType File -Path $geometryLog -Force | Out-Null
-Get-Content -LiteralPath $log | Where-Object { $_ -match '^HYD_LAB (GEOMETRIC_|AUTO_CANDIDATE_(RIM|MOUTH)|AUTO_DOM_CONTROL_SEED|VARIABLE_CUT_PREFIX_DETAIL|VARIABLE_CUT_REJECT|AUTO_CONTROL_PENDING|VARIABLE_BANK_.*|VARIABLE_CAPTURE_.*|VARIABLE_NATIVE_.*|AUTO_EXTENDED_CASCADE.*|AUTO_LINK PASS)' } | Set-Content -LiteralPath $geometryLog
+Get-Content -LiteralPath $log | Where-Object { $_ -match '^HYD_LAB (GEOMETRIC_|AUTO_CANDIDATE_(RIM|MOUTH)|AUTO_DOM_CONTROL_SEED|VARIABLE_CUT_PREFIX_DETAIL|VARIABLE_CUT_REJECT|VARIABLE_COMMITTED_CUTS|VARIABLE_OUTLET_SCAN.*|AUTO_CONTROL_PENDING|VARIABLE_BANK_.*|VARIABLE_CAPTURE_.*|VARIABLE_NATIVE_.*|AUTO_EXTENDED_CASCADE.*|AUTO_LINK PASS)' } | Set-Content -LiteralPath $geometryLog
 Write-Host "GEOMETRY=$geometryLog"
-Get-Content -LiteralPath $geometryLog
 $summary="$out/runtime_summary.log"
-Get-Content -LiteralPath $log | Where-Object { $_ -match '^(HYD_LAB (WORLD_|LAUNCH PASS|GEOMETRIC_|SCOUT_RESULT|SCOUT_SPEED|SCOUT_COST|SCOUT_BATCH_PROGRESS|SCOUT_WATCHDOG_TIMEOUT|SCOUT_COLLIDER_WAIT_TIMEOUT|SCOUT_FAILURE|IMPLICIT_OVERFLOW_LAUNCH|IMPLICIT_OVERFLOW_REJECT|IMPLICIT_OVERFLOW_DEPARTURE|REST_CANDIDATE|IMPLICIT_FINAL|AUTO_(?!LINK_FLOW )|VARIABLE_ROUTE|VARIABLE_BANK_.*|VARIABLE_CAPTURE_.*|VARIABLE_NATIVE_.*|VARIABLE_CUT_(REJECT|RECONCILED|WITNESS_DETAIL|PREFIX_DETAIL|RECOVERY.*)|INCONCLUSIVE)|V3_RUNTIME_CLEAN_CLOSE_PASS)' } | Select-Object -Last 240 | Tee-Object -FilePath $summary
-if (Test-Path -LiteralPath $flowLog) {
-    Write-Host 'HYD AUTO LINK FLOW SAMPLES (last 30; full series in FLOW)'
-    Get-Content -LiteralPath $flowLog -Tail 30
-}
+Get-Content -LiteralPath $log | Where-Object { $_ -match '^(HYD_LAB (WORLD_|LAUNCH PASS|GEOMETRIC_|SCOUT_RESULT|SCOUT_SPEED|SCOUT_COST|SCOUT_BATCH_PROGRESS|SCOUT_WATCHDOG_TIMEOUT|SCOUT_COLLIDER_WAIT_TIMEOUT|SCOUT_FAILURE|IMPLICIT_OVERFLOW_LAUNCH|IMPLICIT_OVERFLOW_REJECT|IMPLICIT_OVERFLOW_DEPARTURE|REST_CANDIDATE|IMPLICIT_FINAL|AUTO_(?!LINK_FLOW )|VARIABLE_ROUTE|VARIABLE_COMMITTED_CUTS|VARIABLE_OUTLET_SCAN.*|VARIABLE_BANK_.*|VARIABLE_CAPTURE_.*|VARIABLE_NATIVE_.*|VARIABLE_CUT_(REJECT|RECONCILED|WITNESS_DETAIL|PREFIX_DETAIL|RECOVERY.*)|INCONCLUSIVE)|V3_RUNTIME_CLEAN_CLOSE_PASS)' } | Set-Content -LiteralPath $summary
 Write-Host "SUMMARY=$summary"
 Write-Host "FULL_LOG=$log"
 Write-Host "STDERR=$err"
@@ -192,3 +187,86 @@ if (Select-String -LiteralPath $log -Pattern '^HYD_LAB AUTO_MERGE PASS' -Quiet) 
 if (Select-String -LiteralPath $log -Pattern '^HYD_LAB AUTO_SPLIT PASS' -Quiet) { Write-Host 'HYD AUTO RUNTIME SPLIT OBSERVED' }
 'HYD GENERAL NETWORK NOT QUALIFIED (arbitrary edited controls, unmatched reciprocal cuts, long-route remanso and DOM8C authority pending)'
 if (-not $ok) { Get-Content -LiteralPath $err -Tail 60 }
+
+
+# Terminal scrollback is not evidence. Preserve the complete run and a
+# small causal diagnostic report independently of the console buffer.
+$report=Join-Path $out 'diagnostic_report.log'
+$lastFlow=@{}
+$firstFlow=@{}
+$peakSent=@{}
+$peakRequest=@{}
+$limits=@{}
+foreach ($line in (Get-Content -LiteralPath $flowLog)) {
+    if ($line -notmatch '\bedge=(\d+)\b') { continue }
+    $edge=[int]$Matches[1]
+    $lastFlow[$edge]=$line
+    if (-not $firstFlow.ContainsKey($edge)) { $firstFlow[$edge]=$line }
+    if ($line -match '\bsent_lps=([0-9.eE+\-]+)') {
+        $sent=[double]::Parse($Matches[1],[Globalization.CultureInfo]::InvariantCulture)
+        if (-not $peakSent.ContainsKey($edge) -or $sent -gt $peakSent[$edge]) { $peakSent[$edge]=$sent }
+    }
+    if ($line -match '\brequested_lps=([0-9.eE+\-]+)') {
+        $requested=[double]::Parse($Matches[1],[Globalization.CultureInfo]::InvariantCulture)
+        if (-not $peakRequest.ContainsKey($edge) -or $requested -gt $peakRequest[$edge]) { $peakRequest[$edge]=$requested }
+    }
+    if ($line -match '\bflow_limit=(\S+)') {
+        $key="$edge/$($Matches[1])"
+        if (-not $limits.ContainsKey($key)) { $limits[$key]=0 }
+        $limits[$key]++
+    }
+}
+$lastControls=@{}
+$lastPending=@{}
+$lastProgress=''
+$events=[System.Collections.Generic.List[string]]::new()
+foreach ($line in (Get-Content -LiteralPath $summary)) {
+    if ($line -match '^HYD_LAB AUTO_CONTROL PASS basin=(\d+)') {
+        $id=[int]$Matches[1]
+        $lastControls[$id]=$line
+        [void]$lastPending.Remove($id)
+    } elseif ($line -match '^HYD_LAB AUTO_CONTROL_PENDING basin=(\d+)') {
+        $lastPending[[int]$Matches[1]]=$line
+    } elseif ($line -match '^HYD_LAB AUTO_PROGRESS ') {
+        $lastProgress=$line
+    }
+    if ($line -match '^HYD_LAB (WORLD_|LAUNCH PASS|AUTO_BASIN PASS|AUTO_LINK PASS|AUTO_FIRST_DELIVERY PASS|AUTO_.*CASCADE.*PASS|AUTO_MERGE PASS|AUTO_SPLIT PASS|AUTO_HISTORY PASS|AUTO_SESSION |VARIABLE_OUTLET_SCAN_RESULT|AUTO_ROUTE_PENDING)') { $events.Add($line) }
+}
+$diagnostics=@(
+    "SOURCE=$head"
+    "EVIDENCE=$out"
+    "VERDICT=$verdict"
+    $(if (-not $Synthetic) { "EXTENDED=$extendedVerdict" })
+    $(if ($GeometricScout) { "GEOMETRIC=$geoVerdict" })
+    '--- CASCADE / DISCOVERY EVENTS ---'
+    $events.ToArray()
+    '--- LAST CONTROL AND PENDING REASON PER BASIN ---'
+    $(foreach ($id in ((@($lastControls.Keys)+@($lastPending.Keys)) | Sort-Object -Unique)) {
+        if ($lastControls.ContainsKey($id)) { $lastControls[$id] }
+        if ($lastPending.ContainsKey($id)) { $lastPending[$id] }
+    })
+    '--- LINK FLOW: PEAK AND LAST OBSERVED SAMPLE PER EDGE ---'
+    $(foreach ($edge in $lastFlow.Keys | Sort-Object) {
+        "edge=$edge peak_sent_lps=$($peakSent[$edge]) peak_requested_lps=$($peakRequest[$edge])"
+        $firstFlow[$edge]
+        $lastFlow[$edge]
+    })
+    $(foreach ($key in $limits.Keys | Sort-Object) { "flow_limit_samples $key=$($limits[$key])" })
+    '--- LAST PROGRESS ---'
+    $lastProgress
+    '--- LAST GEOMETRIC REJECTIONS (complete series in GEOMETRY) ---'
+    $(Get-Content -LiteralPath $geometryLog | Where-Object { $_ -match 'VARIABLE_CUT_REJECT|VARIABLE_CAPTURE_LIMIT|VARIABLE_OUTLET_SCAN_RESULT|AUTO_CONTROL_PENDING|VARIABLE_CUT_PREFIX_DETAIL' } | Select-Object -Last 12)
+    "SUMMARY=$summary"
+    "FLOW=$flowLog"
+    "GEOMETRY=$geometryLog"
+    "FULL_LOG=$log"
+    "STDERR=$err"
+    "HISTORY=$out/network_history.bin"
+)
+$diagnostics | Set-Content -LiteralPath $report -Encoding utf8
+Write-Host 'HYD AUTO FINAL STATUS (complete report on disk)'
+foreach ($edge in $lastFlow.Keys | Sort-Object) { Write-Host $lastFlow[$edge] }
+foreach ($id in $lastPending.Keys | Sort-Object) { Write-Host $lastPending[$id] }
+Write-Host $session
+Write-Host "DIAGNOSTIC_REPORT=$report"
+Write-Host 'Envie diagnostic_report.log como arquivo; runtime.log e scout_geometry.log preservam o historico completo.'
