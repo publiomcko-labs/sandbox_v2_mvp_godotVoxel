@@ -12,7 +12,7 @@ namespace godot {
 void DomainSnapshotProbe::_bind_methods(){
     ClassDB::bind_method(D_METHOD("begin_implicit","bytes","origin","size","revision","generation","seed","ceiling"),&DomainSnapshotProbe::begin_implicit);
     ClassDB::bind_method(D_METHOD("begin_implicit_cut","bytes","origin","size","revision","generation","seed","ceiling","bank_z","minimum"),&DomainSnapshotProbe::begin_implicit_cut);
-    ClassDB::bind_method(D_METHOD("begin_implicit_sections","bytes","origin","size","revision","generation","seed","ceiling","sections"),&DomainSnapshotProbe::begin_implicit_sections);
+    ClassDB::bind_method(D_METHOD("begin_implicit_sections","bytes","origin","size","revision","generation","seed","ceiling","sections","terminal_m"),&DomainSnapshotProbe::begin_implicit_sections,DEFVAL(std::numeric_limits<double>::quiet_NaN()));
     ClassDB::bind_method(D_METHOD("step_implicit","revision","generation","budget","time_us"),&DomainSnapshotProbe::step_implicit);
     ClassDB::bind_method(D_METHOD("extend_implicit","bytes","origin","size","revision","generation"),&DomainSnapshotProbe::extend_implicit);
     ClassDB::bind_method(D_METHOD("implicit_geometry_page","revision","generation","cursor","budget"),&DomainSnapshotProbe::implicit_geometry_page);
@@ -108,16 +108,16 @@ static Dictionary implicit_failure_receipt(const Implicit& basin){
     out["part"]=f.part;out["left_m"]=f.left;out["right_m"]=f.right;out["bottom_m"]=f.bottom;
     Array face;for(const auto& v:f.face)face.push_back(Vector3i(v[0],v[1],v[2]));out["face"]=face;
     out["u_m"]=f.u;out["activation_m"]=f.activation;
-    out["ceiling_ticks"]=basin.ceiling_ticks();
+    out["ceiling_ticks"]=basin.ceiling_ticks();out["ceiling_m"]=basin.ceiling_m();
     return out;
 }
-Dictionary DomainSnapshotProbe::begin_implicit_sections(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3 seed,int64_t ceiling,const PackedFloat64Array& sections){
+Dictionary DomainSnapshotProbe::begin_implicit_sections(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3 seed,int64_t ceiling,const PackedFloat64Array& sections,double terminal_m){
     auto out=implicit_observation(revision,generation);out["status"]="INVALID";
     if(water_model_||session_||surface_||implicit_||revision<0||generation<=0||sections.is_empty()||sections.size()%7||sections.size()>112)return out;
     try{
         std::vector<Implicit::SectionCut> cuts;
         for(int64_t i=0;i<sections.size();i+=7)cuts.push_back({sections[i],sections[i+1],sections[i+2],sections[i+3],sections[i+4],sections[i+5],sections[i+6]});
-        implicit_=std::make_unique<Implicit>(implicit_capture(bytes,origin,size,revision),uint64_t(generation),Implicit::Point{double(seed.x),double(seed.y),double(seed.z)},ceiling,Implicit::Limits{},std::nullopt,std::move(cuts));
+        implicit_=std::make_unique<Implicit>(implicit_capture(bytes,origin,size,revision),uint64_t(generation),Implicit::Point{double(seed.x),double(seed.y),double(seed.z)},ceiling,Implicit::Limits{},std::nullopt,std::move(cuts),terminal_m);
         implicit_revision_=revision;implicit_generation_=generation;implicit_partitioned_=true;
         out["status"]=implicit_status(implicit_->state());
         if(implicit_->state()==Implicit::State::Invalid)out["failure"]=implicit_failure_receipt(*implicit_);
@@ -138,7 +138,7 @@ Dictionary DomainSnapshotProbe::step_implicit(int64_t revision,int64_t generatio
         out["generated_parts"]=int64_t(m.generated_parts);out["queue_pops"]=int64_t(m.queue_pops);
         out["queue_peak"]=int64_t(m.queue_peak);out["expansions"]=int64_t(m.expansions);
         out["level_m"]=std::isfinite(implicit_->settled_level())?implicit_->settled_level():0.0;
-        out["ceiling_ticks"]=implicit_->ceiling_ticks();
+        out["ceiling_ticks"]=implicit_->ceiling_ticks();out["ceiling_m"]=implicit_->ceiling_m();
         out["cut_left"]=int64_t(m.cut_left);out["cut_right"]=int64_t(m.cut_right);
         PackedFloat64Array areas;for(const auto area:implicit_->section_cut_areas())areas.push_back(area);out["section_cut_areas"]=areas;
         if(implicit_->state()==Implicit::State::Ready&&!implicit_->section_cut_faces().empty()){
@@ -181,7 +181,7 @@ Dictionary DomainSnapshotProbe::implicit_geometry_page(int64_t revision,int64_t 
         for(std::size_t i=0;i<p->shell.size();++i){const auto& v=p->shell[i];shell_ptr[i]=Vector3(real_t(v[0]),real_t(v[1]),real_t(v[2]));}
         for(std::size_t i=0;i<p->top.size();++i){const auto& v=p->top[i];top_ptr[i]=Vector3(real_t(v[0]),real_t(v[1]),real_t(v[2]));}
         out["status"]="OBSERVED_GEOMETRY";out["cursor"]=int64_t(p->cursor);out["total"]=int64_t(p->total);
-        out["shell"]=shell;out["top"]=top;out["ceiling_ticks"]=implicit_->ceiling_ticks();
+        out["shell"]=shell;out["top"]=top;out["ceiling_ticks"]=implicit_->ceiling_ticks();out["ceiling_m"]=implicit_->ceiling_m();
     }catch(const std::exception&){out["status"]="RESOURCE_LIMIT";}
     return out;
 }
@@ -193,7 +193,7 @@ Dictionary DomainSnapshotProbe::implicit_profile(int64_t revision,int64_t genera
         const auto p=implicit_->profile(&failure);
         if(!p){out["status"]="INCONCLUSIVE";out["profile_reason"]=failure;return out;}
         PackedInt64Array curve;for(const auto v:p->ml)curve.push_back(v);
-        out["floor_ticks"]=p->floor_ticks;out["ceiling_ticks"]=p->ceiling_ticks;
+        out["floor_ticks"]=p->floor_ticks;out["ceiling_ticks"]=p->ceiling_ticks;out["ceiling_m"]=p->ceiling();
         out["capacity_ml"]=p->ml.back();out["capacity_samples_ml"]=curve;
         out["parts"]=int64_t(implicit_->settled().size());out["implicit_sdf"]=true;
         out["status"]="OBSERVED_PROFILE";out["containment_certified"]=false;out["partitioned_control"]=implicit_partitioned_;
@@ -225,7 +225,7 @@ Dictionary DomainSnapshotProbe::storage_profile(int64_t revision,int64_t generat
     const auto& p=editable_storage_->profile();
     PackedInt64Array curve;for(auto v:p.ml)curve.push_back(v);
     const auto& o=editable_storage_->origin();const auto& s=editable_storage_->size();
-    out["status"]="OBSERVED_STORAGE";out["floor_ticks"]=p.floor_ticks;out["ceiling_ticks"]=p.ceiling_ticks;
+    out["status"]="OBSERVED_STORAGE";out["floor_ticks"]=p.floor_ticks;out["ceiling_ticks"]=p.ceiling_ticks;out["ceiling_m"]=p.ceiling();
     out["capacity_ml"]=p.ml.back();out["capacity_samples_ml"]=curve;out["parts"]=int64_t(editable_storage_->parts());
     out["origin"]=Vector3i(o[0],o[1],o[2]);out["size"]=Vector3i(s[0],s[1],s[2]);
     const auto& partition=editable_storage_->partition();
@@ -297,7 +297,7 @@ Dictionary DomainSnapshotProbe::water_profile(int64_t revision,int64_t generatio
     const auto& p=water_model_->profile();
     PackedInt64Array curve;for(auto v:p.ml)curve.push_back(v);
     out["status"]="OBSERVED_PROFILE";out["implicit_sdf"]=true;out["floor_ticks"]=p.floor_ticks;
-    out["ceiling_ticks"]=p.ceiling_ticks;out["capacity_ml"]=p.ml.back();out["capacity_samples_ml"]=curve;
+    out["ceiling_ticks"]=p.ceiling_ticks;out["ceiling_m"]=p.ceiling();out["capacity_ml"]=p.ml.back();out["capacity_samples_ml"]=curve;
     out["parts"]=int64_t(water_model_->parts());out["containment_certified"]=false;out["partitioned_control"]=implicit_partitioned_;
     return out;
 }

@@ -48,6 +48,8 @@ var generation: int
 var model_revision: int
 var limit_ticks: int
 var _requested: int
+var _requested_exact:=NAN
+var _subband_attempted: Dictionary={}
 var _scan:=0
 var _expansions:=0
 var status:="IDLE"
@@ -76,6 +78,9 @@ var _outlet_scanned_caps: Dictionary={}
 var _ridge_candidate: Dictionary={}
 var _outlet_receipt: Dictionary={}
 var cache_receipt: Dictionary={}
+
+func _request_height() -> float:
+    return _requested_exact if is_finite(_requested_exact) else float(_requested)/16.0
 
 func _retaining_cuts() -> bool:
     return _same_epoch_extension and model!=null and not sections.is_empty() and model_revision==revision
@@ -107,13 +112,15 @@ func _start_outlet_scan() -> bool:
 # this cap. Keep its identity in the receipt, rather than treating it as
 # a lower escape or silently deleting it. Anything at/below the crest
 # remains unresolved unless its observed route crosses a known native cut.
-func _crest_inventory_proof(receipt: Dictionary) -> Dictionary:
+func _crest_inventory_proof(receipt: Dictionary,measured: Array[Dictionary]=[],paths: Array[PackedVector3Array]=[],exact_cap: float=NAN) -> Dictionary:
     if not _ridge_matches_cap() or receipt.get("status")!="OBSERVED_LOCAL_INVENTORY" or receipt.get("partial",true) or receipt.get("authorized",true):
         return {}
     var observed: Array=receipt.get("mouths",[])
+    var cuts:=sections if measured.is_empty() else measured
+    var cap:=float(_ridge_candidate.cap_m) if not is_finite(exact_cap) else exact_cap
     # A prior, still unpublished candidate cannot disappear merely because
     # this scan did not nominate it again.
-    for i in range(sections.size(),_mouths.size()):
+    for i in range(cuts.size(),_mouths.size()):
         var found:=false
         for candidate: Dictionary in observed:
             if candidate.get("position")==_mouths[i].get("position") and candidate.get("revision")==revision and candidate.get("generation")==generation:
@@ -137,8 +144,8 @@ func _crest_inventory_proof(receipt: Dictionary) -> Dictionary:
             if not path[k].is_finite() or absf(Vector2(path[k].x-path[k-1].x,path[k].z-path[k-1].z).length()-0.5)>0.001:
                 return {}
         var owner:=-1
-        for i in sections.size():
-            var cut: Dictionary=sections[i]
+        for i in cuts.size():
+            var cut: Dictionary=cuts[i]
             if cut.has("alias_of") or not cut.has("native_faces"):
                 continue
             var faces: PackedFloat64Array=cut.native_faces
@@ -151,11 +158,33 @@ func _crest_inventory_proof(receipt: Dictionary) -> Dictionary:
             if dir.dot(cut.forward)<0.7071 or absf(pos.y-float(cut.control_m))>PARTITION.MAX_CONTROL_DELTA:
                 continue
             for crossing in PARTITION.crossings(cut,path):
-                if float(crossing.y)<=float(_ridge_candidate.cap_m)+0.001 and NATIVE_RATING.supports(faces,crossing.u,crossing.bed,float(_ridge_candidate.cap_m)):
+                if float(crossing.y)<=cap+0.001 and (not is_finite(exact_cap) or float(cut.control_m)<cap) and NATIVE_RATING.supports(faces,crossing.u,crossing.bed,cap):
                     if owner>=0 and owner!=i:
                         return {}
                     owner=i
                     break
+        if owner<0 and is_finite(exact_cap) and paths.size()==cuts.size():
+            # A newly measured nomination may have a refined descent
+            # rather than the coarse inventory ray. Its exact nomination
+            # identity AND current native face/route must agree.
+            for k in range(sections.size(),mini(_mouths.size(),cuts.size())):
+                if _mouths[k].get("position")!=pos or _mouths[k].get("revision")!=revision or _mouths[k].get("generation")!=generation:
+                    continue
+                var j:=int(cuts[k].get("alias_of",k))
+                if j<0 or j>=cuts.size() or cuts[j].has("alias_of"):
+                    return {}
+                var cut: Dictionary=cuts[j]
+                var a: Vector3=cut.anchor
+                var direction:=Vector2(downstream.x-approach.x,downstream.z-approach.z).normalized()
+                var faces: PackedFloat64Array=cut.get("native_faces",PackedFloat64Array())
+                if faces.is_empty() or faces.size()%7!=0 or Vector2(pos.x-a.x,pos.z-a.z).length()>PARTITION.MAX_ANCHOR_DISTANCE or direction.dot(cut.forward)<0.7071 or absf(pos.y-float(cut.control_m))>PARTITION.MAX_CONTROL_DELTA or float(cut.control_m)>=cap:
+                    continue
+                for crossing in PARTITION.crossings(cut,paths[k]):
+                    if float(crossing.y)<=cap+0.001 and NATIVE_RATING.supports(faces,crossing.u,crossing.bed,cap):
+                        if owner>=0 and owner!=j:
+                            return {}
+                        owner=j
+                        break
         if owner>=0:
             continue
         if pos.y<=float(_ridge_candidate.peak_m)+0.001:
@@ -164,6 +193,10 @@ func _crest_inventory_proof(receipt: Dictionary) -> Dictionary:
         deferred.append(mouth.duplicate(true))
     var proof:=_ridge_candidate.duplicate(true)
     proof.inventory_complete=true
+    if is_finite(exact_cap):
+        proof.prior_cap_m=proof.cap_m
+        proof.cap_m=exact_cap
+        proof.subband=true
     proof.higher_candidates=deferred
     proof.inventory_samples=int(receipt.get("samples",0))
     return proof
@@ -180,6 +213,58 @@ func _finish_crest_cache() -> bool:
     print("HYD_LAB VARIABLE_CREST_CACHE_OBSERVED port=",int(proof.port)+1," cap_m=",proof.cap_m," peak_m=",proof.peak_m," drop_m=",proof.drop_m," revision=",revision," generation=",generation," higher_candidates=",proof.higher_candidates.size()," provisional=true")
     _fail("CREST_FLOW_CACHE_OBSERVED")
     return true
+
+# One exact terminal sample below the witnessed crest. No retry can
+# extrapolate above it, no new Scout is needed for the source basin.
+func _try_subband() -> bool:
+    if not _ridge_matches_cap() or _subband_attempted.has(limit_ticks) or _outlet_receipt.get("cap_ticks")!=limit_ticks or _outlet_receipt.get("revision")!=revision or _outlet_receipt.get("generation")!=generation:
+        return false
+    var receipt: Dictionary=_outlet_receipt.receipt
+    if receipt.get("status")!="OBSERVED_LOCAL_INVENTORY" or receipt.get("partial",true) or receipt.get("authorized",true):
+        return false
+    var peak:=float(_ridge_candidate.peak_m)
+    var cap:=minf(peak-0.002,float(limit_ticks+1)/16.0-0.000001)
+    if cap<=float(limit_ticks)/16.0+0.000001:
+        return false
+    var eligible:=0
+    var observed: Array=receipt.get("mouths",[])
+    for m: Dictionary in observed:
+        var pos: Vector3=m.get("position",Vector3.INF)
+        if not pos.is_finite() or m.get("status")!="OBSERVED_LOCAL_RIM" or m.get("authorized",true) or m.get("revision")!=revision or m.get("generation")!=generation:
+            return false
+        # An outlet between the safe terminal and the crest cannot be
+        # silently deferred. It needs finer observation/topology instead.
+        if pos.y>=cap and pos.y<=peak+0.001:
+            return false
+        if pos.y<cap:
+            eligible+=1
+    if eligible==0:
+        return false
+    var deferred: Array[int]=[]
+    for i in range(sections.size(),_mouths.size()):
+        var pos: Vector3=_mouths[i].position
+        var seen:=false
+        for m: Dictionary in observed:
+            if m.get("position")==pos:
+                seen=true
+                break
+        if not seen:
+            return false
+        if pos.y>peak+0.001:
+            if port_ml[i]!=0:
+                return false
+            deferred.append(i)
+    for k in range(deferred.size()-1,-1,-1):
+        var i:=deferred[k]
+        _mouths.remove_at(i)
+        jobs.remove_at(i)
+        port_ml.remove_at(i)
+        actual_lps.remove_at(i)
+        _remainder.remove_at(i)
+    _subband_attempted[limit_ticks]=true
+    _requested_exact=cap
+    print("HYD_LAB VARIABLE_SUBBAND_REQUEST prior_cap_m=",float(limit_ticks)/16.0," cap_m=",cap," peak_m=",peak," candidates=",eligible," high_deferred=",deferred.size()," stock_ml=",stock_ml," revision=",revision)
+    return _request(limit_ticks+1)
 
 func _work_outlet_scan() -> bool:
     if not _outlet_scan.work(64,1500):
@@ -214,11 +299,15 @@ func _work_outlet_scan() -> bool:
         added+=1
     print("HYD_LAB VARIABLE_OUTLET_SCAN_RESULT added=",added," unresolved=",unresolved," partial=",receipt.get("partial",true)," samples=",receipt.get("samples",0)," cap_ticks=",limit_ticks)
     if added==0:
+        if _try_subband():
+            return true
         return _fail("HIGHER_OUTLET_NOT_OBSERVED")
     port_ml.resize(jobs.size())
     actual_lps.resize(jobs.size())
     _remainder.resize(jobs.size())
     _bank_failed_ticks=2147483647
+    if unresolved==0 and _try_subband():
+        return true
     _frontier_activation_m=INF
     return _request(maxi(limit_ticks+3,_bank_min_ticks))
 
@@ -254,6 +343,8 @@ func _remember_ridge(s: Dictionary) -> void:
 # positive head band above the last exact storage prefix. Never retract a
 # published capacity or alter a previously admitted cut direction.
 func _bank_retry(why: String, native_geometry: bool=false) -> bool:
+    if is_finite(_requested_exact):
+        return _fail("SUBBAND_"+why)
     var crest_failure:=why.contains("OBSERVED_BANK_CREST_AT_RETAINED_CAP")
     if not bank_recovery_enabled or (not native_geometry and not why.contains("NO_DRY_BANK_WITHIN_") and not crest_failure):
         return _fail(why)
@@ -263,6 +354,8 @@ func _bank_retry(why: String, native_geometry: bool=false) -> bool:
     if _requested<=minimum or crest_failure:
         if _ridge_matches_cap() and _finish_crest_cache():
             return false
+        if _try_subband():
+            return true
         if (why.begins_with("SOURCE_CAPTURE_LIMIT_") or ((why.contains("NO_DRY_BANK_WITHIN_") or crest_failure) and _ridge_matches_cap())) and _start_outlet_scan():
             return true
         return _fail(why)
@@ -294,13 +387,15 @@ static func height_at(p: Dictionary,ml: int) -> float:
             lo=mid+1
         else:
             hi=mid
+    if v==c[-1]:
+        return STORAGE.cap_m(p)
     if lo==0 or c[lo]==v:
-        return float(int(p.floor_ticks)+lo)/16.0
-    return (float(int(p.floor_ticks)+lo-1)+float(v-c[lo-1])/float(c[lo]-c[lo-1]))/16.0
+        return STORAGE.sample_height(p,lo)
+    return lerpf(STORAGE.sample_height(p,lo-1),STORAGE.sample_height(p,lo),float(v-c[lo-1])/float(c[lo]-c[lo-1]))
 
 static func volume_at(p: Dictionary,h: float) -> int:
     var c: PackedInt64Array=p.capacity_samples_ml
-    var u:=clampf(h*16.0-float(p.floor_ticks),0.0,float(c.size()-1))
+    var u:=STORAGE.sample_coordinate(p,h)
     var i:=floori(u)
     if i>=c.size()-1:
         return c[-1]
@@ -363,6 +458,8 @@ func open(g: RefCounted,base: Dictionary,mouths: Array[Dictionary],seed: Vector3
 func _request(wanted: int) -> bool:
     if not current() or wanted<=int(_base.ceiling_ticks):
         return _fail("REQUEST_EPOCH_OR_LIMIT")
+    if is_finite(_requested_exact) and wanted!=limit_ticks+1:
+        return _fail("SUBBAND_REQUEST_CHANGED")
     _requested=wanted
     cache_receipt.clear()
     _lo=origin
@@ -388,14 +485,16 @@ func _request(wanted: int) -> bool:
     actual_lps.fill(0)
     reason=""
     if bank_recovery_enabled:
-        for job in jobs:
-            job.configure_bank_search(origin,upper,model==null)
+        for i in jobs.size():
+            jobs[i].configure_bank_search(origin,upper,model==null or i>=sections.size())
     status="PORTS"
     return _next_port()
 
 func expand() -> bool:
     if status!="READY" or not current():
         return false
+    if is_finite(_requested_exact):
+        return _fail("CREST_FLOW_CACHE_OBSERVED" if not cache_receipt.is_empty() else "SUBBAND_TERMINAL")
     _same_epoch_extension=true
     var wanted:=mini(limit_ticks+8,_bank_failed_ticks-1)
     if wanted<=limit_ticks:
@@ -403,6 +502,8 @@ func expand() -> bool:
     return _request(wanted)
 
 func edit(bounds: AABB,next_revision: int,command: int) -> bool:
+    if is_finite(_requested_exact):
+        return _fail("SUBBAND_EDIT_RECONCILE_REQUIRED")
     if next_revision!=revision+1 or status!="READY" or not geo._generation_matches(generation):
         return _fail("EDIT_SEQUENCE_OR_EPOCH")
     var event: Dictionary={"bounds":bounds,"revision":next_revision,"command":command}
@@ -617,7 +718,11 @@ func _capture() -> bool:
     _probe=ClassDB.instantiate("DomainSnapshotProbe")
     if not is_instance_valid(_probe) or not _probe.has_method("begin_implicit_sections"):
         return _fail("SOURCE_NATIVE_CUT_UNAVAILABLE")
-    var begin: Dictionary=_probe.begin_implicit_sections(data.bytes,_lo,size,revision,generation,_seed,_requested,cuts)
+    var begin: Dictionary
+    if is_finite(_requested_exact):
+        begin=_probe.begin_implicit_sections(data.bytes,_lo,size,revision,generation,_seed,_requested,cuts,_requested_exact)
+    else:
+        begin=_probe.begin_implicit_sections(data.bytes,_lo,size,revision,generation,_seed,_requested,cuts)
     if begin.get("status")=="INVALID" and begin.has("failure"):
         return _native_boundary_retry(begin.failure)
     if begin.get("status")!="PENDING":
@@ -684,13 +789,41 @@ func _next_port() -> bool:
         status="PORTS"
         if bank_recovery_enabled:
             jobs[_scan].configure_crest_cap(float(limit_ticks)/16.0 if _retaining_cuts() and _scan<sections.size() else NAN)
-        return jobs[_scan].request_absolute(float(_requested)/16.0) or _fail("PORT_NEXT_REQUEST")
+        return jobs[_scan].request_absolute(_request_height()) or _fail("PORT_NEXT_REQUEST")
     return _start_cuts()
 
 func _start_cuts() -> bool:
     _groups=PARTITION.committed_groups(sections,_candidate,_paths) if _retaining_cuts() else PARTITION.groups(_candidate,_paths)
     if _groups.is_empty():
         return _fail("PORT_COMMITTED_PLAN_INVALID")
+    # At the terminal sub-band, a new nomination can describe the same
+    # widening mouth instead of an independent cut. Only merge fresh
+    # groups into a unique committed owner with bidirectional measured
+    # route evidence; the final native inventory proof remains mandatory.
+    if is_finite(_requested_exact):
+        var committed_count:=sections.size()
+        for i in range(_groups.size()-1,-1,-1):
+            var group: Array=_groups[i]
+            if int(group[0])<committed_count:
+                continue
+            var owner:=-1
+            for j in _groups.size():
+                var canonical:=int(_groups[j][0])
+                if canonical>=committed_count:
+                    continue
+                var compatible:=true
+                for index: int in group:
+                    if not PARTITION.aliases(_candidate[canonical],_candidate[index],_paths[canonical],_paths[index]):
+                        compatible=false
+                        break
+                if compatible:
+                    if owner>=0:
+                        owner=-2
+                        break
+                    owner=j
+            if owner>=0:
+                _groups[owner].append_array(group)
+                _groups.remove_at(i)
     # Only active cut banks define the observation envelope.
     for group: Array in _groups:
         for index: int in group:
@@ -723,7 +856,7 @@ func work() -> bool:
         if s.get("status")!="OBSERVED_ADAPTIVE_SECTION":
             _remember_ridge(s)
             return _bank_retry("PORT_"+str(_scan+1)+"_"+str(s.get("reason")))
-        var q:=STORAGE.rate(s,float(_requested)/16.0)
+        var q:=STORAGE.rate(s,_request_height())
         if q.status!="OBSERVED_LOCAL_ESTIMATE":
             return _fail("PORT_SECTION_RATE")
         if _retaining_cuts() and _scan<sections.size() and not routes[_scan].is_empty():
@@ -800,13 +933,13 @@ func work() -> bool:
         for i in _active.size():
             var index:=_active[i]
             var s: Dictionary=accepted[index]
-            var q:=STORAGE.rate(s,float(_requested)/16.0)
+            var q:=STORAGE.rate(s,_request_height())
             if q.get("status")!="OBSERVED_LOCAL_ESTIMATE":
                 return _retry_cuts("PORT_COMMITTED_SECTION_RATE_"+str(index+1)) if _retaining_cuts() else _fail("PORT_SECTION_RATE")
             var rating:=NATIVE_RATING.prepare(faces[i],areas[i])
             if rating.is_empty():
                 return _retry_cuts("PORT_NATIVE_CUT_INCONSISTENT_"+str(index+1))
-            var cap:=float(_requested)/16.0
+            var cap:=_request_height()
             if areas[i]<=0.000001:
                 if float(s.sill_m)<cap:
                     occluded.append(i)
@@ -841,7 +974,7 @@ func work() -> bool:
                 if Vector2(a.x-b.x,a.z-b.z).length()>PARTITION.MAX_ANCHOR_DISTANCE or f.dot(target.forward)<0.7071 or absf(float(s.control_m)-float(target.control_m))>PARTITION.MAX_CONTROL_DELTA:
                     continue
                 var witness:=PARTITION.crossing(target,_paths[index])
-                if not witness.is_empty() and NATIVE_RATING.supports(faces[j],witness.u,witness.bed,float(_requested)/16.0):
+                if not witness.is_empty() and NATIVE_RATING.supports(faces[j],witness.u,witness.bed,_request_height()):
                     owner=other
                     break
             if owner<0:
@@ -859,7 +992,7 @@ func work() -> bool:
     next.status="OBSERVED_STORAGE"
     next.origin=_lo
     next.size=_hi-_lo+Vector3i.ONE
-    if not STORAGE.valid(next) or stock_ml>int(next.capacity_ml):
+    if not STORAGE.valid(next) or absf(STORAGE.cap_m(next)-_request_height())>0.0000001 or stock_ml>int(next.capacity_ml):
         return _fail("SOURCE_CAPACITY_OR_STOCK")
     if model==null or _same_epoch_extension:
         var prior: Dictionary=_base if model==null else profile
@@ -878,6 +1011,11 @@ func work() -> bool:
     var surface: Dictionary=candidate_model.water_section(revision,generation,height_at(next,stock_ml))
     if surface.get("status")!="OBSERVED_WATER_SECTION" or (stock_ml>0 and surface.get("vertices",PackedVector3Array()).is_empty()):
         return _fail("SOURCE_WATER_SECTION")
+    var terminal_proof: Dictionary={}
+    if is_finite(_requested_exact):
+        terminal_proof=_crest_inventory_proof(_outlet_receipt.get("receipt",{}),accepted,accepted_paths,_requested_exact)
+        if terminal_proof.is_empty() or port_rate(accepted[int(_ridge_candidate.port)],_requested_exact).get("free_lps",0.0)<=0.0:
+            return _fail("SUBBAND_INVENTORY_NOT_RECONCILED")
     model=candidate_model
     model_revision=revision
     profile=next
@@ -885,7 +1023,7 @@ func work() -> bool:
         _ridge_candidate.clear()
         _outlet_receipt.clear()
     limit_ticks=_requested
-    if _frontier_activation_m<float(limit_ticks)/16.0-0.0001:
+    if _frontier_activation_m<STORAGE.cap_m(profile)-0.0001:
         _frontier_activation_m=INF
     origin=_lo
     upper=_hi
@@ -896,6 +1034,10 @@ func work() -> bool:
     _probe=null
     _same_epoch_extension=false
     status="READY"
+    if not terminal_proof.is_empty():
+        cache_receipt=terminal_proof
+        reason="CREST_FLOW_CACHE_OBSERVED"
+        print("HYD_LAB VARIABLE_SUBBAND_COMMITTED PASS cap_m=",terminal_proof.cap_m," peak_m=",terminal_proof.peak_m," prior_cap_m=",terminal_proof.prior_cap_m," capacity_ml=",profile.capacity_ml," stock_ml=",stock_ml," ports=",distinct_cuts()," exact_prefix=true inventory_complete=true")
     ready_count+=1
     return true
 

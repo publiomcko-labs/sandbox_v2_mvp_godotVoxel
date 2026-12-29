@@ -316,6 +316,22 @@ func _native_finite_binding_case() -> bool:
     if continued.capacity_samples_ml!=new_curve or continued.floor_ticks!=next.floor_ticks:
         return false
     print("HYD AUTO FINITE RESUME BINDING PASS same_native_probe=true exact_profile=true receipt=true recaptures=",w.expansions)
+    var exact: RefCounted=ClassDB.instantiate("DomainSnapshotProbe")
+    var cap:=2.038
+    w=exact.begin_implicit_sections(bytes,origin,size,7,3,seed,33,PackedFloat64Array([5,0,1,0,2.5,2.5,2]),cap)
+    for i in 10000:
+        if w.status!="PENDING":
+            break
+        w=exact.step_implicit(7,3,17,2000)
+    if w.status!="READY" or absf(float(w.ceiling_m)-cap)>0.00000001 or w.section_cut_areas[0]<=0.0:
+        return false
+    var p: Dictionary=exact.implicit_profile(7,3)
+    var m: RefCounted=exact.implicit_water_model(7,3)
+    if not is_instance_valid(m) or p.capacity_samples_ml.slice(0,old_curve.size())!=old_curve or p.capacity_ml<=prior.capacity_ml or p.capacity_ml>=new_curve[old_curve.size()] or absf(float(m.water_profile(7,3).ceiling_m)-cap)>0.00000001:
+        return false
+    if m.water_section(7,3,cap).get("vertices",PackedVector3Array()).is_empty() or m.water_section(7,3,2.0625).get("status")=="OBSERVED_WATER_SECTION":
+        return false
+    print("HYD AUTO FRACTIONAL TERMINAL BINDING PASS cap_m=",cap," capacity_ml=",p.capacity_ml," exact_prefix=true bounded=true")
     return true
 
 func _run() -> void:

@@ -41,7 +41,7 @@ inline std::optional<Page> page(const ImplicitBasin& basin,std::size_t cursor,st
     using S=ImplicitBasin::State;
     if((basin.state()!=S::Pending&&basin.state()!=S::Ready&&basin.state()!=S::CaptureRequired)||!budget||budget>512||cursor>basin.settled().size())return {};
     Page out;out.cursor=cursor;out.total=basin.settled().size();
-    const double ceiling=double(basin.ceiling_ticks())/16.0;
+    const double ceiling=basin.ceiling_m();
     const auto end=std::min(out.total,cursor+budget);
     for(;out.cursor<end;++out.cursor){
         const auto& id=basin.settled()[out.cursor];
@@ -88,7 +88,7 @@ public:
     }
     const ImplicitBasin::Profile& profile()const{return profile_;}
     std::size_t parts()const{return pieces_.size();}
-    double ceiling()const{return double(profile_.ceiling_ticks)/16.0;}
+    double ceiling()const{return profile_.ceiling();}
     std::optional<std::vector<Point>> water(double h)const{
         if(!std::isfinite(h)||h<double(profile_.floor_ticks)/16.0||h>ceiling()+epsilon)return {};
         std::vector<Point> out;
@@ -141,7 +141,8 @@ public:
     // in that case. Preserve their separate low-level activations in the merged
     // curve: they were already full, not newly discovered empty hollows.
     std::optional<WaterModel> coalesce(const WaterModel& a,const WaterModel& b,std::int64_t upper)const{
-        if(a.profile_.ceiling_ticks!=b.profile_.ceiling_ticks||
+        if(profile_.fractional()||a.profile_.fractional()||b.profile_.fractional()||
+           a.profile_.ceiling_ticks!=b.profile_.ceiling_ticks||
            upper!=a.profile_.ceiling_ticks+1||profile_.ceiling_ticks<upper||a.overlaps(b))return {};
         using Key=std::pair<ImplicitBasin::Root,int>;
         std::map<Key,const ImplicitBasin::Piece*> prior;

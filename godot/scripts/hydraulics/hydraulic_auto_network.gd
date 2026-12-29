@@ -1,6 +1,7 @@
 extends RefCounted
 # Single integer-mL ledger; physical leaf IDs and links are never destroyed
 # by equalization. A group is the connected component of wet internal cuts.
+const STORAGE=preload("res://scripts/hydraulics/hydraulic_storage_control.gd")
 const CURVE=preload("res://scripts/hydraulics/hydraulic_backwater_control.gd")
 const DT:=0.1
 const HEAD_EPS:=0.002
@@ -119,7 +120,7 @@ func _receive_forward(rates: PackedFloat64Array) -> PackedInt64Array:
 
 static func valid_curve(p: Dictionary) -> bool:
     var c: PackedInt64Array=p.get("capacity_samples_ml",PackedInt64Array())
-    if c.size()<2 or c[0]!=0 or c[-1]<=0 or c[-1]>LIMIT or int(p.get("ceiling_ticks",0))-int(p.get("floor_ticks",0))+1!=c.size() or c[-1]!=int(p.get("capacity_ml",-1)):
+    if not STORAGE.valid_cap(p) or c.size()<2 or c[0]!=0 or c[-1]<=0 or c[-1]>LIMIT or int(p.get("ceiling_ticks",0))-int(p.get("floor_ticks",0))+1!=c.size() or c[-1]!=int(p.get("capacity_ml",-1)):
         return false
     for i in range(1,c.size()):
         if c[i]<c[i-1]:
@@ -237,7 +238,7 @@ func _vol(ids: Array[int],h: float) -> int:
 func _cap(ids: Array[int]) -> float:
     var h:=INF
     for i in ids:
-        h=minf(h,float(profiles[i].ceiling_ticks)/16.0)
+        h=minf(h,STORAGE.cap_m(profiles[i]))
     return h
 
 func _head(ids: Array[int],v: int) -> float:

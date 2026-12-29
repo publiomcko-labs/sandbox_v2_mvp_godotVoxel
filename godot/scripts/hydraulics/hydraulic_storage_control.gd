@@ -12,6 +12,26 @@ var _in_remainder:=0.0
 var _out_remainder:=0.0
 var ticks:=0
 
+# The last sample alone may have a measured fractional height. Keep the
+# legacy integer index and all lower samples unchanged.
+static func cap_m(p: Dictionary) -> float:
+    return float(p.get("ceiling_m",float(p.get("ceiling_ticks",0))/16.0))
+
+static func valid_cap(p: Dictionary) -> bool:
+    var tick:=int(p.get("ceiling_ticks",0))
+    var h:=cap_m(p)
+    return is_finite(h) and h>float(tick-1)/16.0 and h<=float(tick)/16.0
+
+static func sample_height(p: Dictionary,i: int) -> float:
+    return cap_m(p) if int(p.floor_ticks)+i==int(p.ceiling_ticks) else float(int(p.floor_ticks)+i)/16.0
+
+static func sample_coordinate(p: Dictionary,h: float) -> float:
+    var last:=int(p.ceiling_ticks)-int(p.floor_ticks)
+    var penultimate:=float(int(p.ceiling_ticks)-1)/16.0
+    if h>=penultimate:
+        return float(last-1)+clampf((h-penultimate)/(cap_m(p)-penultimate),0.0,1.0)
+    return clampf(h*16.0-float(p.floor_ticks),0.0,float(last))
+
 static func valid(p: Dictionary) -> bool:
     if p.get("status")!="OBSERVED_STORAGE" or p.get("authorized",true) or p.get("certified",true):
         return false
@@ -26,6 +46,8 @@ static func valid(p: Dictionary) -> bool:
         return false
     var floor_tick:=int(p.get("floor_ticks",0))
     var ceiling_tick:=int(p.get("ceiling_ticks",0))
+    if not valid_cap(p) or (cap_m(p)!=float(ceiling_tick)/16.0 and not p.get("partitioned_control",false)):
+        return false
     if floor_tick<int(origin.y)*16 or ceiling_tick>(int(origin.y)+int(size.y)-1)*16:
         return false
     if samples.size()<2 or ceiling_tick-floor_tick+1!=samples.size() or samples[0]!=0 or samples[-1]!=p.get("capacity_ml",-1) or samples[-1]<=0 or samples[-1]>LIMIT_ML:
@@ -41,7 +63,7 @@ static func valid(p: Dictionary) -> bool:
         var total:=0
         var lowest:=INF
         for i in stocks.size():
-            if stocks[i]<=0 or not is_finite(levels[i]) or levels[i]<float(p.floor_ticks)/16.0 or levels[i]>float(p.ceiling_ticks)/16.0:
+            if stocks[i]<=0 or not is_finite(levels[i]) or levels[i]<float(p.floor_ticks)/16.0 or levels[i]>cap_m(p):
                 return false
             total+=stocks[i]
             lowest=minf(lowest,levels[i])
@@ -80,6 +102,8 @@ func level() -> float:
         return float(profile.primary_level_m)
     var curve: PackedInt64Array=profile.capacity_samples_ml
     var v:=mini(stock_ml,curve[-1])
+    if v==curve[-1]:
+        return cap_m(profile)
     var lo:=0
     var hi:=curve.size()-1
     while lo<hi:
@@ -89,8 +113,8 @@ func level() -> float:
         else:
             hi=mid
     if lo==0 or curve[lo]==v:
-        return float(int(profile.floor_ticks)+lo)/16.0
-    return (float(int(profile.floor_ticks)+lo-1)+float(v-curve[lo-1])/float(curve[lo]-curve[lo-1]))/16.0
+        return sample_height(profile,lo)
+    return lerpf(sample_height(profile,lo-1),sample_height(profile,lo),float(v-curve[lo-1])/float(curve[lo]-curve[lo-1]))
 
 # Explicit 100 ms tick, integer mL accounting; fractional rates retain
 # their remainders. Outflow is bounded by physically available mass.

@@ -36,7 +36,7 @@ public:
     sandbox::clean_hydraulics::TickPoint spill_seed() const { return spill_seed_; }
     Dictionary begin_implicit(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3 seed,int64_t ceiling);
     Dictionary begin_implicit_cut(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3 seed,int64_t ceiling,Vector2i bank_z,int64_t minimum);
-    Dictionary begin_implicit_sections(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3 seed,int64_t ceiling,const PackedFloat64Array& sections);
+    Dictionary begin_implicit_sections(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3 seed,int64_t ceiling,const PackedFloat64Array& sections,double terminal_m=std::numeric_limits<double>::quiet_NaN());
     Dictionary step_implicit(int64_t revision,int64_t generation,int64_t budget,int64_t time_us);
     bool extend_implicit(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation);
     Dictionary implicit_geometry_page(int64_t revision,int64_t generation,int64_t cursor,int64_t budget)const;

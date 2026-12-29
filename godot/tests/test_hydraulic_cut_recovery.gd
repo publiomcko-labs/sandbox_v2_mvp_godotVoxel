@@ -363,6 +363,79 @@ func adjacent_crest_case() -> bool:
     t.geo.revision=1
     return t._crest_inventory_proof(receipt).is_empty()
 
+func subband_case(mode: String="valid") -> bool:
+    var t:=ScanTrial.new()
+    t.geo=Geo.new()
+    t.revision=0
+    t.generation=1
+    t.model_revision=0
+    t.model=Model.new()
+    t.profile=curve(16)
+    t._base=curve(8)
+    t.limit_ticks=16
+    t._same_epoch_extension=true
+    t.bank_recovery_enabled=true
+    var old:=section(0)
+    var fresh:=higher_candidate(1.03)
+    t.sections.assign([old])
+    t._mouths.assign([{"position":old.anchor},fresh,higher_candidate(1.055)])
+    t.jobs.assign([Bed.new(0),Bed.new(5),Bed.new(5)])
+    t.routes.assign([receipt(0,0.0).path])
+    t.port_ml.resize(3)
+    t.actual_lps.resize(3)
+    t._remainder.resize(3)
+    t.stock_ml=16000
+    t.input_ml=16000
+    t._ridge_candidate={"port":0,"cap_m":1.0,"peak_m":1.04,"drop_m":0.16,"revision":0,"generation":1,"anchor":old.anchor,"forward":old.forward}
+    var inventory: Dictionary={"status":"OBSERVED_LOCAL_INVENTORY","authorized":false,"partial":mode=="partial","samples":20,"mouths":[fresh,t._mouths[2]]}
+    if mode=="too_high":
+        fresh.position.y=1.039
+    if mode=="stale":
+        t.geo.revision=1
+    t._outlet_receipt={"receipt":inventory,"revision":0,"generation":1,"cap_ticks":16}
+    var began:=t._try_subband()
+    if mode in ["partial","too_high","stale"]:
+        return not began and t.cache_receipt.is_empty() and t.stock_ml==16000 and t.conserved()
+    if not began or t.requested!=17 or absf(t._requested_exact-1.038)>0.000001 or t.jobs.size()!=2 or t.sections.size()!=1 or not t.cache_receipt.is_empty():
+        return false
+    t._requested=17
+    var cap:=t._request_height()
+    var a:=old.duplicate(true)
+    a.level_m=cap
+    var b:=section(5)
+    b.anchor=fresh.position
+    b.level_m=cap
+    b.sill_m=1.02
+    b.control_m=1.03
+    b.left=PackedFloat64Array([1.02,1.02,1.06])
+    b.right=b.left.duplicate()
+    var path:=PackedVector3Array([Vector3(4.5,1.02,0),Vector3(5,1.02,0),Vector3(5.5,0.78,0)])
+    t._candidate.assign([a,b])
+    t._paths.assign([t.routes[0],path])
+    t._groups=[[0],[1]]
+    t._active.assign([0,1])
+    t._lo=Vector3i(-3,0,-3)
+    t._hi=Vector3i(8,3,3)
+    var probe:=Probe.new()
+    var f0:=PackedFloat64Array([-.5,0,.5,0,.5,cap,0,-.5,0,.5,cap,-.5,cap,0])
+    var f1:=PackedFloat64Array([-.5,1.02,.5,1.02,.5,cap,1.02,-.5,1.02,.5,cap,-.5,cap,1.02])
+    probe.result={"status":"READY","section_cut_areas":PackedFloat64Array([cap,cap-1.02]),"section_cut_faces":[f0,f1]}
+    probe.profile=curve(17)
+    probe.profile.status="OBSERVED_PROFILE"
+    probe.profile.ceiling_m=cap
+    probe.profile.capacity_samples_ml[-1]=16608
+    probe.profile.capacity_ml=16608
+    if mode=="prefix":
+        probe.profile.capacity_samples_ml[4]+=1
+    if mode=="unresolved":
+        inventory.mouths.append(higher_candidate(1.025).merged({"position":Vector3(10,1.025,0),"approach":Vector3(9.5,1.0,0),"downstream":Vector3(10.5,0.775,0),"launch_path":PackedVector3Array([Vector3(10,1.025,0),Vector3(10.5,0.775,0)])},true))
+    t._probe=probe
+    t.status="GEOMETRY"
+    t.work()
+    if mode in ["prefix","unresolved"]:
+        return t.status!="READY" and t.limit_ticks==16 and t.profile.capacity_ml==16000 and t.cache_receipt.is_empty() and t.conserved()
+    return t.status=="READY" and t.reason=="CREST_FLOW_CACHE_OBSERVED" and t.cache_receipt.get("subband",false) and t.cache_receipt.higher_candidates.size()==1 and t.sections.size()==2 and t.distinct_cuts()==2 and t.profile.capacity_ml==16608 and t.stock_ml==16000 and t.conserved() and DRIVER.port_rate(t.sections[1],cap).free_lps>0.0
+
 func _run() -> void:
     var sections: Array[Dictionary]=[section(0),section(0.8)]
     var a:=receipt(0,-0.75)
@@ -412,6 +485,8 @@ func _run() -> void:
     print("HYD AUTO CREST WITNESS FOCAL ","PASS" if crest_ok else "FAIL"," downhill_after_peak=true monotone_and_unknown_rejected=true")
     var adjacent_ok:=adjacent_crest_case()
     print("HYD AUTO ADJACENT CREST FOCAL ","PASS" if adjacent_ok else "FAIL"," first_bank=true higher_candidates_retained=true lower_and_equal_block=true partial_stale_unknown_rejected=true")
-    var all_ok:=extension and extension_prefix and extension_witness and higher_outlet and actual_inventory and crest_ok and adjacent_ok
+    var subband_ok:=subband_case() and subband_case("partial") and subband_case("too_high") and subband_case("stale") and subband_case("prefix") and subband_case("unresolved")
+    print("HYD AUTO SUBBAND RECONCILIATION FOCAL ","PASS" if subband_ok else "FAIL"," fractional=true two_ports=true high_deferred=true partial_stale_prefix_unresolved_rejected=true")
+    var all_ok:=subband_ok and extension and extension_prefix and extension_witness and higher_outlet and actual_inventory and crest_ok and adjacent_ok
     print("HYD AUTO COMMITTED EXTENSION FOCAL ","PASS" if all_ok else "FAIL"," canonical_retained=",extension," prefix_guard=",extension_prefix," witness_guard=",extension_witness," higher_outlet_candidate=",higher_outlet," higher_inventory_guard=",actual_inventory)
     quit(0 if ok and driver_ok and witness_driver and prefix_guard and epoch_guard and all_ok else 1)

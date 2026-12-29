@@ -8,11 +8,11 @@ static bool run(Basin& basin,int budget=256){
     for(int i=0;i<10000&&basin.state()==Basin::State::Pending;++i)basin.advance(7,3,true,std::size_t(budget),2000);
     return basin.state()==Basin::State::Ready;
 }
-static std::vector<std::uint8_t> terrain(bool carved=false){
+static std::vector<std::uint8_t> terrain(bool carved=false,bool raised=false){
     std::vector<std::uint8_t> bytes;
     for(int z=-17;z<=1;++z)for(int x=-7;x<=7;++x)for(int y=10;y<=16;++y){
         // Two actual saddles at +/-5, with descending external channels.
-        const double a=std::abs(x),h=12.0+.5*(a<=5?a:10-a)+.5*std::abs(z+8)-(carved&&x==5&&z==-8?.5:0);
+        const double a=std::abs(x),h=12.0+.5*(a<=5?a:10-a)+.5*std::abs(z+8)-(carved&&x==5&&z==-8?.5:0)+(raised&&x==5&&z==-8?.03125:0);
         const auto raw=static_cast<std::uint16_t>(int(64*(y-h)));
         bytes.push_back(std::uint8_t(raw&255));bytes.push_back(std::uint8_t(raw>>8));
     }
@@ -174,7 +174,49 @@ static bool finite_resume(bool transpose,int budget){
     std::cout<<"HYD VARIABLE FINITE RESUME CASE transpose="<<transpose<<" budget="<<budget<<" expansions="<<expansions<<" retained="<<settled<<" reads="<<roots<<" ml="<<resumed.profile()->ml.back()<<"\n";
     return true;
 }
+// A second actual sill lies in the same band as the terminal
+// height, not at a regular tick. Integrate the final slice from native
+// clipped convex pieces, keeping every previous sample identical.
+static bool fractional_terminal(){
+    const auto bytes=terrain(false,true);
+    const Sdf16Capture field{{-7,10,-17},{15,7,19},7,true,bytes};
+    const Point seed{.03125,12.125,-7.96875};
+    const Basin::SectionCut left{-5,-8,-1,0,2,2,14.5},right{5,-8,1,0,2,2,14.53125};
+    const double terminal=14.544875;
+    Basin prior(field,3,seed,232,Basin::Limits{},std::nullopt,{left});
+    Basin fractional(field,3,seed,233,Basin::Limits{},std::nullopt,{left,right},terminal);
+    Basin full(field,3,seed,233,Basin::Limits{},std::nullopt,{left,right});
+    if(!run(prior)||!run(fractional,17)||!run(full))return false;
+    const auto old=prior.profile(),p=fractional.profile(),upper=full.profile();
+    if(!old||!p||!upper||!p->fractional()||p->ceiling()!=terminal||
+       p->floor_ticks!=old->floor_ticks||p->ml.size()!=old->ml.size()+1||
+       !std::equal(old->ml.begin(),old->ml.end(),p->ml.begin())||
+       p->ml.back()<=old->ml.back()||p->ml.back()>=upper->ml.back())return false;
+    long double oracle=0;
+    for(const auto& id:fractional.settled()){
+        const auto* piece=fractional.piece(id.first,id.second);
+        if(!piece||piece->activation>=terminal)return false;
+        oracle+=piece->below(terminal);
+    }
+    if(std::llround(oracle*1000000.0L)!=p->ml.back()||fractional.section_cut_areas().size()!=2||
+       fractional.section_cut_areas()[0]<=0||fractional.section_cut_areas()[1]<=0)return false;
+    for(const auto& f:fractional.section_cut_faces())for(std::size_t j=0;j<f.size();j+=7){
+        if(f[j+1]>terminal+1e-8||f[j+3]>terminal+1e-8||f[j+5]>terminal+1e-8||f[j+6]>=terminal)return false;
+    }
+    implicit_view::WaterModel water(fractional,*p);
+    const auto top=water.water(terminal);
+    if(!top||top->empty()||water.water(14.5625)||water.ceiling()!=terminal||water.contains({0,terminal+.001,-8}))return false;
+    Basin invalid(field,3,seed,233,Basin::Limits{},std::nullopt,{left,right},14.5);
+    Basin above(field,3,seed,233,Basin::Limits{},std::nullopt,{left,right},14.6);
+    Basin uncut(field,3,seed,233,Basin::Limits{},std::nullopt,{},terminal);
+    if(invalid.state()!=Basin::State::Invalid||above.state()!=Basin::State::Invalid||uncut.state()!=Basin::State::Invalid||
+       fractional.raise(234,7,3,true))return false;
+    std::cout<<"HYD VARIABLE FRACTIONAL TERMINAL CORE PASS prior_ml="<<old->ml.back()<<" exact_ml="<<p->ml.back()
+             <<" regular_upper_ml="<<upper->ml.back()<<" cap_m="<<terminal<<" both_ports=true prefix_exact=true native_volume=true bounded_mesh=true\n";
+    return true;
+}
 int main(){
+    CHECK(fractional_terminal());
     CHECK(finite_resume(false,17));
     CHECK(finite_resume(true,256));
     std::cout<<"HYD VARIABLE FINITE RESUME CORE PASS exact_profile=true exact_faces=true no_repeated_roots=true stale_bytes=true stale_generation=true\n";

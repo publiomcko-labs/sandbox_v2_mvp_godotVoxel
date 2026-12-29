@@ -97,6 +97,11 @@ public:
     struct Profile {
         std::int64_t floor_ticks=0,ceiling_ticks=0;
         std::vector<std::int64_t> ml;
+        // All preceding samples remain on the 1/16 m grid. Only the
+        // terminal sample may end at a measured sub-band elevation.
+        double terminal_m=std::numeric_limits<double>::quiet_NaN();
+        double ceiling()const{return std::isnan(terminal_m)?double(ceiling_ticks)/16.0:terminal_m;}
+        bool fractional()const{return ceiling()!=double(ceiling_ticks)/16.0;}
     };
 private:
     struct RootData { std::vector<Piece> pieces; };
@@ -124,6 +129,7 @@ private:
     std::vector<std::uint8_t> bytes_;
     std::uint64_t revision_=0,generation_=0;
     std::int64_t ceiling_ticks_=0;
+    double terminal_m_=std::numeric_limits<double>::quiet_NaN();
     State state_=State::Invalid;
     Metrics metrics_{};
     Failure failure_{};
@@ -211,7 +217,7 @@ private:
     implicit_geometry::Polygon aperture(const implicit_geometry::Polygon& face,const SectionCut& cut,
             const implicit_geometry::Affine& sdf,const Point& offset)const{
         using namespace implicit_geometry;
-        const double ceiling=double(ceiling_ticks_)/16;
+        const double ceiling=ceiling_m();
         if(!std::all_of(face.begin(),face.end(),[&](const Point& v){return std::abs(cut.eval(add(v,offset)))<=epsilon;}))return {};
         auto wet=clip_polygon(face,[&](const Point& v){return ceiling-offset[1]-v[1];});
         if(wet.empty()||minimum_y(wet)+offset[1]>=ceiling-epsilon)return {};
@@ -326,7 +332,7 @@ private:
     bool observe_section_cuts(const Piece& p,double activation){
         using namespace implicit_geometry;
         const Point offset{double(p.root[0]),double(p.root[1]),double(p.root[2])};
-        const double ceiling=double(ceiling_ticks_)/16;
+        const double ceiling=ceiling_m();
         for(std::size_t i=0;i<section_cuts_.size();++i){
             const auto& cut=section_cuts_[i];
             for(const auto& f:p.solid_cut){
@@ -418,8 +424,8 @@ private:
 public:
     ImplicitBasin(const Sdf16Capture& c,std::uint64_t generation,Point seed,std::int64_t ceiling_ticks)
         :ImplicitBasin(c,generation,seed,ceiling_ticks,Limits{}){}
-    ImplicitBasin(const Sdf16Capture& c,std::uint64_t generation,Point seed,std::int64_t ceiling_ticks,Limits limits,std::optional<OutletCuts> cuts=std::nullopt,std::vector<SectionCut> section_cuts={})
-        :limits_(limits),cuts_(cuts),section_cuts_(std::move(section_cuts)),origin_(c.origin),size_(c.size),seed_(seed),revision_(c.revision),generation_(generation),ceiling_ticks_(ceiling_ticks){
+    ImplicitBasin(const Sdf16Capture& c,std::uint64_t generation,Point seed,std::int64_t ceiling_ticks,Limits limits,std::optional<OutletCuts> cuts=std::nullopt,std::vector<SectionCut> section_cuts={},double terminal_m=std::numeric_limits<double>::quiet_NaN())
+        :limits_(limits),cuts_(cuts),section_cuts_(std::move(section_cuts)),origin_(c.origin),size_(c.size),seed_(seed),revision_(c.revision),generation_(generation),ceiling_ticks_(ceiling_ticks),terminal_m_(terminal_m){
         using namespace implicit_geometry;
         if(!c.available){state_=State::Unknown;return;}
         if(!generation||!valid_ceiling(ceiling_ticks)||!limits_.roots||!limits_.parts||!limits_.events||
@@ -428,6 +434,8 @@ public:
             cuts_->z_min>=cuts_->z_max||cuts_->z_min<origin_[2]||std::int64_t(cuts_->z_max)>=std::int64_t(origin_[2])+size_[2]||
             !valid_ceiling(cuts_->lowest_ticks)||cuts_->lowest_ticks>=ceiling_ticks_))return;
         if(section_cuts_.size()>16||(!section_cuts_.empty()&&cuts_))return;
+        if(!std::isnan(terminal_m_)&&(section_cuts_.empty()||!std::isfinite(terminal_m_)||
+            terminal_m_<=double(ceiling_ticks_-1)/16.0||terminal_m_>double(ceiling_ticks_)/16.0))return;
         for(const auto& cut:section_cuts_){
             if(!std::isfinite(cut.x)||!std::isfinite(cut.z)||!std::isfinite(cut.nx)||!std::isfinite(cut.nz)||!std::isfinite(cut.left)||!std::isfinite(cut.right)||!std::isfinite(cut.bottom)||
                std::abs(cut.nx*cut.nx+cut.nz*cut.nz-1)>1e-5||cut.left<=0||cut.right<=0)return;
@@ -480,6 +488,7 @@ public:
     std::uint64_t generation()const{return generation_;}
     const Metrics& metrics()const{return metrics_;}
     std::int64_t ceiling_ticks()const{return ceiling_ticks_;}
+    double ceiling_m()const{return std::isnan(terminal_m_)?double(ceiling_ticks_)/16.0:terminal_m_;}
     double settled_level()const{return settled_level_;}
     std::optional<Boundary> boundary()const{return state_==State::CaptureRequired?boundary_:std::nullopt;}
     const std::vector<std::pair<Root,int>>& settled()const{return settled_;}
@@ -497,7 +506,7 @@ public:
         const auto start=std::chrono::steady_clock::now();
         std::size_t work=0;
         while(state_==State::Pending&&work<budget){
-            if(queue_.empty()||queue_.top().activation>=double(ceiling_ticks_)/16){state_=State::Ready;break;}
+            if(queue_.empty()||queue_.top().activation>=ceiling_m()){state_=State::Ready;break;}
             const auto e=queue_.top();
             if(!inside(e.target)){
                 if(approved_cut(e)){queue_.pop();++work;++metrics_.queue_pops;continue;}
@@ -578,11 +587,11 @@ public:
             const auto end=std::min(ceiling_ticks_,std::max(begin,std::int64_t(std::ceil((p->root[1]+p->max_y)*16))));
             long double prior=0;
             for(auto h=begin;h<=end;++h){
-                const long double v=p->below_tick(h);
+                const long double v=(h==ceiling_ticks_&&ceiling_m()!=double(h)/16.0)?p->below(ceiling_m()):p->below_tick(h);
                 delta[std::size_t(h-floor)]+=v-prior;prior=v;
             }
         }
-        Profile out;out.floor_ticks=floor;out.ceiling_ticks=ceiling_ticks_;
+        Profile out;out.floor_ticks=floor;out.ceiling_ticks=ceiling_ticks_;out.terminal_m=terminal_m_;
         long double total=0;
         for(auto d:delta){
             total+=d;

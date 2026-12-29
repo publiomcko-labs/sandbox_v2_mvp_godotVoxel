@@ -375,7 +375,7 @@ func _publish(id: int) -> bool:
             ports[key]={"state":"UNSEEN","queued_tick":ledger.tick}
             print("HYD_LAB AUTO_DISCOVERY_QUEUED basin=",id+1," port=",j+1," tick=",ledger.tick," stock_ml=",ledger.stocks[id]," source_on=",source_on)
     _mouth_visuals(id)
-    print("HYD_LAB AUTO_CONTROL PASS basin=",id+1," cap_m=",float(c.profile.ceiling_ticks)/16.0," ports=",c.distinct_cuts()," stock_ml=",ledger.stocks[id])
+    print("HYD_LAB AUTO_CONTROL PASS basin=",id+1," cap_m=",STORAGE.cap_m(c.profile)," ports=",c.distinct_cuts()," stock_ml=",ledger.stocks[id])
     _reciprocal_links()
     _reconcile_early(id)
     return true
@@ -405,7 +405,7 @@ func _update_growth_forecast(rates: PackedFloat64Array) -> void:
 func _growth_need(i: int) -> Dictionary:
     if not current() or ledger.members(i).size()!=1:
         return {}
-    var cap:=float(ledger.profiles[i].ceiling_ticks)/16.0
+    var cap:=STORAGE.cap_m(ledger.profiles[i])
     var head:=ledger.level(i)
     var net:=_forecast_net_lps[i] if i<_forecast_net_lps.size() else 0.0
     if i==0 and source_on:
@@ -590,23 +590,27 @@ func _same_plan(a: Dictionary,b: Dictionary) -> bool:
 # the complete earlier observed path. Reuse ONLY a geometric Scout on the
 # same locked plane, with positive current native face support and the
 # original local path/seed still valid outside the published source.
+func _early_reuse_rejected(id: int,port: int,why: String) -> Dictionary:
+    print("HYD_LAB AUTO_EARLY_NATIVE_REUSE_REJECT basin=",id+1," port=",port+1," reason=",why)
+    return {}
+
 func _revalidate_geometric_plan(id: int,port: int,e: Dictionary) -> Dictionary:
     if e.plan.get("scout_method","GRAVITY")!="GEOMETRIC":
-        return {}
+        return _early_reuse_rejected(id,port,"NOT_GEOMETRIC")
     var old: Dictionary=e.get("section",{})
     var path: PackedVector3Array=e.get("survey_path",PackedVector3Array())
     var next: Dictionary=nodes[id].sections[port]
     if old.is_empty() or path.size()<3 or not PARTITION.compatible(next,old):
-        return {}
+        return _early_reuse_rejected(id,port,"INCOMPATIBLE_SECTION_OR_TRACE")
     var faces: PackedFloat64Array=next.get("native_faces",PackedFloat64Array())
     if faces.is_empty() or faces.size()%7!=0 or not next.has("left") or not next.has("right") or not next.has("step_m"):
-        return {}
+        return _early_reuse_rejected(id,port,"NO_NATIVE_FACES")
     var crossings:=PARTITION.crossings(next,path)
     if crossings.size()!=1:
-        return {}
+        return _early_reuse_rejected(id,port,"NONUNIQUE_CROSSING")
     var witness: Dictionary=crossings[0]
     if not RATING.supports(faces,witness.u,witness.bed,float(next.level_m)):
-        return {}
+        return _early_reuse_rejected(id,port,"NATIVE_FACE_UNSUPPORTED")
     var source: RefCounted=nodes[id].model
     # First preserve the exact earlier plan when resurvey only changed
     # the selected ray. No new trace/prefix is needed in this case.
@@ -624,41 +628,42 @@ func _revalidate_geometric_plan(id: int,port: int,e: Dictionary) -> Dictionary:
     var seed: Vector3=plan.get("seed_bed",Vector3.INF)
     var start: Vector3=plan.get("start",Vector3.INF)
     if not seed.is_finite() or not start.is_equal_approx(seed+Vector3.UP*OVERFLOW.LIFT):
-        return {}
+        return _early_reuse_rejected(id,port,"INVALID_ORIGINAL_SEED")
     var seed_index:=path.find(seed)
     var k:=int(witness.segment)
     if seed_index<=k or k<0 or k+1>=path.size():
-        return {}
+        return _early_reuse_rejected(id,port,"CUT_AFTER_SEED")
     var a: Vector3=next.anchor
     var f: Vector2=next.forward
     var p:=Vector2(path[k].x-a.x,path[k].z-a.z).dot(f)
     var q:=Vector2(path[k+1].x-a.x,path[k+1].z-a.z).dot(f)
     if p>0.00001 or q<=0.00001 or q-p<=0.00001:
-        return {}
+        return _early_reuse_rejected(id,port,"CUT_WRONG_DIRECTION")
     var cut:=path[k].lerp(path[k+1],clampf(-p/(q-p),0.0,1.0))
     if cut.y>float(next.level_m) or cut.y>float(next.control_m)+0.0001:
-        return {}
+        return _early_reuse_rejected(id,port,"CUT_ABOVE_CONTROL")
     var prefix:=PackedVector3Array([cut])
     var crest:=cut
     var forward:=Vector3(f.x,0,f.y).normalized()
     for i in range(k+1,seed_index+1):
         var v:=path[i]
         if not v.is_finite() or OVERFLOW.horizontal(v-cut).dot(forward)<-0.00001 or v.y>float(next.control_m)+0.0001:
-            return {}
+            return _early_reuse_rejected(id,port,"PREFIX_OUTSIDE_CONTROL")
         if v.y>=crest.y-0.00001:
             crest=v
         if not v.is_equal_approx(prefix[-1]):
             prefix.append(v)
     var advance:=OVERFLOW.horizontal(seed-crest).dot(forward)
     if prefix.size()<2 or crest.y-seed.y<0.025 or advance<0.125 or Vector3(plan.direction).dot(forward)<0.5 or source.water_covers(revision,generation,seed):
-        return {}
+        return _early_reuse_rejected(id,port,"DEPARTURE_SEED_INVALID")
     for v: Vector3 in e.path:
         if source.water_covers(revision,generation,v):
-            return {}
+            return _early_reuse_rejected(id,port,"TRACE_RETURNS_TO_SOURCE")
     plan.merge({"cut":cut,"prefix":prefix,"crest":crest,"forward":forward,"min_advance":minf(0.5,advance),"rebound_cut":true},true)
     if not OVERFLOW.departure(plan,e.path,e.rest,source,revision,generation).ok:
-        return {}
+        return _early_reuse_rejected(id,port,"DEPARTURE_REJECTED")
     return plan
+
 
 func _reconcile_early(id: int) -> void:
     if not early.has(id):
@@ -808,7 +813,7 @@ func _refresh_flow_cache() -> void:
             continue
         var proof: Dictionary=c.cache_receipt
         var j:=int(proof.port)
-        if proof.revision!=revision or proof.generation!=generation or not proof.inventory_complete or absf(float(ledger.profiles[i].ceiling_ticks)/16.0-float(proof.cap_m))>0.0001 or j>=n.sections.size() or j<0 or n.sections[j].anchor!=proof.anchor or n.sections[j].forward!=proof.forward:
+        if proof.revision!=revision or proof.generation!=generation or not proof.inventory_complete or absf(STORAGE.cap_m(ledger.profiles[i])-float(proof.cap_m))>0.0001 or j>=n.sections.size() or j<0 or n.sections[j].anchor!=proof.anchor or n.sections[j].forward!=proof.forward:
             continue
         var key:=Vector2i(i,j)
         if not ports.has(key) or ports[key].state!="LINKED":

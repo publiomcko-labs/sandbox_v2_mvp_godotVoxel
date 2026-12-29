@@ -82,7 +82,35 @@ func crest_backlog_case() -> bool:
     print("HYD AUTO CREST BACKLOG FOCAL PASS old_waiting_ml=",waiting," peak_lps=",max_q," final_lps=",final_q," retained_cache_ml=",n.cache_total_ml()," no_bulk_dump=true conserved=true")
     return true
 
+func fractional_case() -> bool:
+    var p:=curve(0,17,1000)
+    p.ceiling_m=1.038
+    p.capacity_samples_ml[-1]=16608
+    p.capacity_ml=16608
+    var n:=NETWORK.new()
+    n.streaming_forward=true
+    if not n.add_basin(p,16000)==0 or absf(n.level(0)-1.0)>0.000001 or n.room(0)!=608:
+        return false
+    if not n.step(0,3.04,PackedFloat64Array()) or n.stocks[0]!=16304 or absf(n.level(0)-1.019)>0.000001:
+        return false
+    if not n.step(0,3.04,PackedFloat64Array()) or n.stocks[0]!=16608 or absf(n.level(0)-1.038)>0.000001 or n.room(0)!=0:
+        return false
+    var bad:=p.duplicate(true)
+    bad.ceiling_m=1.0
+    if NETWORK.valid_curve(bad):
+        return false
+    bad.ceiling_m=1.063
+    if NETWORK.valid_curve(bad):
+        return false
+    bad.ceiling_m=NAN
+    if NETWORK.valid_curve(bad):
+        return false
+    print("HYD AUTO FRACTIONAL LEDGER FOCAL PASS cap_m=",n.level(0)," exact_capacity_ml=",n.stocks[0]," conserved=",n.conserved())
+    return n.conserved()
+
 func _initialize() -> void:
+    if not check(fractional_case(),"fractional terminal ledger"):
+        return
     if not check(streaming_case(),"forward arrival/cache/geometry expansion"):
         return
     if not check(crest_backlog_case(),"crest backlog controlled drain"):

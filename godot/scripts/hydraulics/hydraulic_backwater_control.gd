@@ -2,6 +2,7 @@ extends RefCounted
 # Three bounded, adjacent control volumes. No Scout flight delay interpreted
 # as a hydraulic pressure signal. Exchange crosses a shared measured plane,
 # in the same atomic step, conserving integer millilitres.
+const STORAGE=preload("res://scripts/hydraulics/hydraulic_storage_control.gd")
 const RATING := preload("res://scripts/hydraulics/hydraulic_backwater_rating.gd")
 const DT:=0.1
 const MAX_ML:=1000000000000
@@ -18,7 +19,7 @@ var _last: Dictionary={}
 
 static func volume_at(p: Dictionary,h: float) -> int:
     var curve: PackedInt64Array=p.capacity_samples_ml
-    var x: float=h*16.0-float(p.floor_ticks)
+    var x:=STORAGE.sample_coordinate(p,h)
     if x<=0.0:
         return 0
     if x>=float(curve.size()-1):
@@ -31,7 +32,7 @@ static func level_at(p: Dictionary,ml: int) -> float:
     if ml<=0:
         return float(p.floor_ticks)/16.0
     if ml>=curve[-1]:
-        return float(p.ceiling_ticks)/16.0
+        return STORAGE.cap_m(p)
     var lo:=0
     var hi:=curve.size()-1
     while hi-lo>1:
@@ -40,7 +41,7 @@ static func level_at(p: Dictionary,ml: int) -> float:
             lo=mid
         else:
             hi=mid
-    return (float(p.floor_ticks+lo)+float(ml-curve[lo])/float(curve[hi]-curve[lo]))/16.0
+    return lerpf(STORAGE.sample_height(p,lo),STORAGE.sample_height(p,hi),float(ml-curve[lo])/float(curve[hi]-curve[lo]))
 
 func begin(profiles: Array[Dictionary],sections: Array[Dictionary],initial: PackedInt64Array,revision: int,generation: int) -> bool:
     if not _profiles.is_empty() or profiles.size()!=3 or sections.size()!=2 or initial.size()!=3 or revision<0 or generation<=0:
@@ -53,7 +54,7 @@ func begin(profiles: Array[Dictionary],sections: Array[Dictionary],initial: Pack
     for i in range(3):
         var p: Dictionary=profiles[i]
         var curve: PackedInt64Array=p.get("capacity_samples_ml",PackedInt64Array())
-        if p.get("status")!="OBSERVED_PROFILE" or not p.get("partitioned_control",false) or p.get("authorized",true) or p.get("certified",true) or p.get("revision")!=revision or p.get("generation")!=generation or curve.size()<2 or curve.size()>513 or curve[0]!=0 or curve[-1]<=0 or curve[-1]>MAX_ML/3.0 or p.get("ceiling_ticks",-1)!=int(p.get("floor_ticks",0))+curve.size()-1 or p.get("capacity_ml")!=curve[-1] or initial[i]<0 or initial[i]>curve[-1] or float(p.floor_ticks)/16.0>=crest.y or float(p.ceiling_ticks)/16.0!=crest.y+0.5:
+        if not STORAGE.valid_cap(p) or STORAGE.cap_m(p)!=float(p.get("ceiling_ticks",0))/16.0 or p.get("status")!="OBSERVED_PROFILE" or not p.get("partitioned_control",false) or p.get("authorized",true) or p.get("certified",true) or p.get("revision")!=revision or p.get("generation")!=generation or curve.size()<2 or curve.size()>513 or curve[0]!=0 or curve[-1]<=0 or curve[-1]>MAX_ML/3.0 or p.get("ceiling_ticks",-1)!=int(p.get("floor_ticks",0))+curve.size()-1 or p.get("capacity_ml")!=curve[-1] or initial[i]<0 or initial[i]>curve[-1] or float(p.floor_ticks)/16.0>=crest.y or float(p.ceiling_ticks)/16.0!=crest.y+0.5:
             return false
         for j in range(1,curve.size()):
             if curve[j]<curve[j-1]:
