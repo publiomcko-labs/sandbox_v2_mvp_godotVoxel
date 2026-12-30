@@ -261,7 +261,7 @@ static bool near_lattice_cut(bool transpose,bool reverse,int budget){
     }
     const Sdf16Capture field{origin,size,7,true,bytes};
     const double sign=reverse?-1.0:1.0;
-    const double nx=sign*double(float(-1/std::sqrt(37.0))),nz=sign*double(float(-6/std::sqrt(37.0)));
+    const double nx=sign*(-0.16439898312091827),nz=sign*(-0.986393928527832);
     const Basin::SectionCut cut=transpose?Basin::SectionCut{-2,12,nz,nx,.5,.5,4}:Basin::SectionCut{12,-2,nx,nz,.5,.5,4};
     // Another dry section, with a distinct sign bit, exercises the same
     // event identity in a multiple-cut expansion.
@@ -276,7 +276,13 @@ static bool near_lattice_cut(bool transpose,bool reverse,int budget){
     const auto expected=base.profile(),actual=finite.profile(),other_side=from_other_side.profile();
     if(!expected||!actual||!other_side||expected->floor_ticks!=actual->floor_ticks||
        expected->ml!=actual->ml||expected->ml!=other_side->ml||
-       finite.section_cut_areas()!=std::vector<double>{0,0}||from_other_side.section_cut_areas()!=std::vector<double>{0,0})return false;
+       finite.section_cut_areas()!=std::vector<double>{0,0}||from_other_side.section_cut_areas()!=std::vector<double>{0,0}){
+        std::cerr<<"near lattice profile mismatch expected="<<(expected?expected->ml.back():0)
+                 <<" actual="<<(actual?actual->ml.back():0)<<" other="<<(other_side?other_side->ml.back():0)<<"\n";
+        if(expected&&actual)for(std::size_t i=0;i<std::min(expected->ml.size(),actual->ml.size());++i)
+            if(expected->ml[i]!=actual->ml[i])std::cerr<<"sample "<<i<<" expected "<<expected->ml[i]<<" got "<<actual->ml[i]<<"\n";
+        return false;
+    }
     // At least one traversed sub-voxel fragment genuinely had volume
     // below the old cutoff; a new portal may not be invented to pass.
     bool sliver=false;
@@ -286,7 +292,11 @@ static bool near_lattice_cut(bool transpose,bool reverse,int budget){
         sliver|=part->full_volume<=implicit_geometry::epsilon&&!part->portals.empty();
     }
     implicit_view::WaterModel water(finite,*actual);
-    if(!sliver||!water.contains(seed)||!water.contains(opposite)||water.contains({12,.125,-2}))return false;
+    if(!sliver||!water.contains(seed)||!water.contains(opposite)||water.contains({12,.125,-2})){
+        std::cerr<<"near lattice membership sliver="<<sliver<<" seed="<<water.contains(seed)
+                 <<" other="<<water.contains(opposite)<<" dry="<<water.contains({12,.125,-2})<<" parts="<<finite.settled().size()<<"\n";
+        return false;
+    }
     std::cout<<"HYD VARIABLE NEAR LATTICE PORTAL CORE PASS transpose="<<transpose<<" reverse="<<reverse
              <<" budget="<<budget<<" ml="<<actual->ml.back()<<" prefix_exact=true real_sliver=true remote_cut_dry=true\n";
     return true;
