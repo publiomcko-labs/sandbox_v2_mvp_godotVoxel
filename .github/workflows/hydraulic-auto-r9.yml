@@ -10,7 +10,7 @@ permissions:
   contents: read
 jobs:
   timed-replay:
-    runs-on: [self-hosted, Windows, cpu-only]
+    runs-on: [sandbox-v3-cpu, cpu-only]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
