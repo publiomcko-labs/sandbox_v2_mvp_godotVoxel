@@ -806,7 +806,11 @@ func _next_port() -> bool:
     if _scan<jobs.size():
         status="PORTS"
         if bank_recovery_enabled:
-            jobs[_scan].configure_crest_cap(float(limit_ticks)/16.0 if _retaining_cuts() and _scan<sections.size() else NAN)
+            if _retaining_cuts() and _scan<sections.size():
+                var retained: Dictionary=sections[_scan]
+                jobs[_scan].configure_crest_cap(float(limit_ticks)/16.0,float(retained.left_span_m),float(retained.right_span_m))
+            else:
+                jobs[_scan].configure_crest_cap(NAN)
         return jobs[_scan].request_absolute(_request_height()) or _fail("PORT_NEXT_REQUEST")
     return _start_cuts()
 
@@ -1052,6 +1056,13 @@ func work() -> bool:
                 if old_curve[i]!=new_curve[i]:
                     mismatch=i
                     break
+            if _retaining_cuts():
+                for index in _active:
+                    if index>=sections.size():
+                        continue
+                    var before: Dictionary=sections[index]
+                    var after: Dictionary=accepted[index]
+                    print("HYD_LAB VARIABLE_CUT_PREFIX_SPANS index=",index," before=",Vector2(before.left_span_m,before.right_span_m)," after=",Vector2(after.left_span_m,after.right_span_m)," sill_before=",before.sill_m," sill_after=",after.sill_m," control=",before.control_m)
             print("HYD_LAB VARIABLE_CUT_PREFIX_DETAIL seed=",_seed," old_floor_ticks=",prior.floor_ticks," new_floor_ticks=",next.floor_ticks," old_samples=",old_curve.size()," new_samples=",new_curve.size()," first_mismatch_index=",mismatch," old_ml=",old_curve[mismatch] if mismatch>=0 else -1," new_ml=",new_curve[mismatch] if mismatch>=0 else -1," old_capacity_ml=",prior.capacity_ml," new_capacity_ml=",next.capacity_ml," cap_ticks=",_requested)
             return _retry_cuts("SOURCE_PREFIX_MISMATCH")
     elif not candidate_model.water_retains_wet_connection(model,level(),height_at(next,stock_ml)):

@@ -278,6 +278,62 @@ class RidgeMouth extends DRIVER.MOUTH:
         # A remote hill must NOT be substituted for the first bank crest.
         return 0.72+(z-2.0)
 
+# Reproduce a low, slowly descending near bank and a higher fast
+# descending opposite bank. A remote dry shoulder is not the near bank.
+class GradualRidgeMouth extends DRIVER.MOUTH:
+    func _height(p: Vector2) -> float:
+        var z:=absf(p.y)
+        var top:=1.027 if p.y<0 else 1.055
+        if z<=1.0:
+            return lerpf(0.65,top,z)
+        if p.y<0:
+            if z<6.0:
+                return top-0.04*(z-1.0)
+            return top-0.2+0.1*(z-6.0)
+        if z<2.0:
+            return top-0.25*(z-1.0)
+        return top-0.25+(z-2.0)
+
+func gradual_crest_case() -> bool:
+    var job:=GradualRidgeMouth.new()
+    job._geo=Geo.new()
+    job._revision=0
+    job._generation=1
+    job._crest=Vector3(0,0.65,0)
+    job._forward=Vector2.RIGHT
+    job._normal=Vector2(0,1)
+    job._anchor_locked=true
+    job.configure_bank_search(Vector3i(-20,-2,-20),Vector3i(20,4,20),false)
+    job.request_absolute(1.0)
+    for i in 100:
+        if job.work(24,2000):
+            break
+    var prior:=job.result()
+    if prior.status!="OBSERVED_ADAPTIVE_SECTION":
+        return false
+    for h in [1.0625,1.038]:
+        # Simulate a previously surveyed, but never admitted, wide section.
+        job._extent_left=100
+        job.configure_crest_cap(1.0,prior.left_span_m,prior.right_span_m)
+        job.request_absolute(h)
+        for i in 200:
+            if job.work(24,2000):
+                break
+        var r:=job.result()
+        var proof:=DRIVER.MOUTH.observed_bank_crest(r,1.0)
+        if r.reason!="OBSERVED_BANK_CREST_AT_RETAINED_CAP" or proof.is_empty() or proof.side!=-1 or absf(float(proof.peak_m)-1.027)>0.00001 or r.left_span_m>=6.0 or r.retained_bank_span_m!=prior.left_span_m:
+            return false
+    # An actual dry near bank below the crest should still produce a cut.
+    job.configure_crest_cap(1.0,prior.left_span_m,prior.right_span_m)
+    job.request_absolute(1.024)
+    for i in 100:
+        if job.work(24,2000):
+            break
+    if job.result().status!="OBSERVED_ADAPTIVE_SECTION":
+        return false
+    print("HYD AUTO GRADUAL CREST FOCAL PASS lowest_bank=true gradual_descent=true subband_guard=true committed_span=true dry_bank_retained=true")
+    return true
+
 func higher_candidate(y: float) -> Dictionary:
     var pos:=Vector3(5,y,0)
     var down:=Vector3(5.5,y-0.25,0)
@@ -537,6 +593,6 @@ func _run() -> void:
     print("HYD AUTO ADJACENT CREST FOCAL ","PASS" if adjacent_ok else "FAIL"," first_bank=true higher_candidates_retained=true lower_and_equal_block=true partial_stale_unknown_rejected=true")
     var subband_ok:=subband_case() and subband_case("partial") and subband_case("too_high") and subband_case("stale") and subband_case("prefix") and subband_case("unresolved")
     print("HYD AUTO SUBBAND RECONCILIATION FOCAL ","PASS" if subband_ok else "FAIL"," fractional=true two_ports=true high_deferred=true partial_stale_prefix_unresolved_rejected=true")
-    var all_ok:=deferred_nomination_case() and subband_ok and extension and extension_prefix and extension_witness and higher_outlet and actual_inventory and crest_ok and adjacent_ok
+    var all_ok:=gradual_crest_case() and deferred_nomination_case() and subband_ok and extension and extension_prefix and extension_witness and higher_outlet and actual_inventory and crest_ok and adjacent_ok
     print("HYD AUTO COMMITTED EXTENSION FOCAL ","PASS" if all_ok else "FAIL"," canonical_retained=",extension," prefix_guard=",extension_prefix," witness_guard=",extension_witness," higher_outlet_candidate=",higher_outlet," higher_inventory_guard=",actual_inventory)
     quit(0 if ok and driver_ok and witness_driver and prefix_guard and epoch_guard and all_ok else 1)
