@@ -142,10 +142,10 @@ try {
         if (-not $python) { $python=(Get-Command python.exe -CommandType Application -ErrorAction Stop).Source }
         & $python -c 'import sys,struct; sys.exit(0 if sys.platform=="win32" and struct.calcsize("P")==8 else 1)'
         if ($LASTEXITCODE -ne 0) { throw 'Native x64 Windows Python unavailable' }
-        & $python -m SCons --version *> "$out/scons_probe.log"
+        & $python -c 'from SCons.Script import main; main()' --version *> "$out/scons_probe.log"
         if ($LASTEXITCODE -eq 0) {
             $sconsCmd=$python
-            $sconsPrefix=@('-m','SCons')
+            $sconsPrefix=@('-c','from SCons.Script import main; main()')
         } else {
             # Provision only within this runner job, never the owner/user/global environment.
             $venv=Join-Path $env:RUNNER_TEMP "hydraulic-r15-scons-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"

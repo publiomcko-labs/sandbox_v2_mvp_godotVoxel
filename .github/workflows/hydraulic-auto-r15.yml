@@ -6,6 +6,7 @@ on:
       - '.github/workflows/hydraulic-auto-r15.yml'
       - 'scripts/ci-hydraulic-auto-r15.ps1'
       - 'scripts/ci-hydraulic-r15-toolchain.ps1'
+      - 'scripts/ci-hydraulic-r15-portable.ps1'
   workflow_dispatch:
 permissions:
   contents: read
@@ -36,12 +37,10 @@ jobs:
         id: toolchain
         shell: pwsh
         run: ./scripts/ci-hydraulic-r15-toolchain.ps1
-      - name: Provision runner-local Python if absent
+      - name: Prepare verified portable Python and SCons if absent
         if: steps.toolchain.outputs.needs_python == 'true'
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12.10'
-          architecture: x64
+        shell: pwsh
+        run: ./scripts/ci-hydraulic-r15-portable.ps1
       - name: Authenticated Core reuse, isolated Native build and timed replay
         shell: pwsh
         run: ./scripts/ci-hydraulic-auto-r15.ps1
