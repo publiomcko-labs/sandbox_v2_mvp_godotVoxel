@@ -246,7 +246,56 @@ static bool lower_pocket_resume(){
     std::cout<<"HYD VARIABLE LOWER POCKET CORE PASS activation="<<boundary.activation<<" retained_parts="<<retained<<" exact_prefix=true direct_oracle=true ml="<<next->ml.back()<<"\n";
     return true;
 }
+// A remote finite aperture can have an infinite partition plane that
+// passes almost exactly through a native vertical lattice edge elsewhere.
+// Float32 normal coordinates (as supplied by Godot) make the wedge narrow,
+// but its face portal still has positive area. The closed SDF basin is an
+// independent oracle: the remote plane must change neither topology nor ml.
+static bool near_lattice_cut(bool transpose,bool reverse,int budget){
+    const DependencyRoot origin{-6,-2,-6},size{23,7,23};
+    std::vector<std::uint8_t> bytes;
+    for(int z=origin[2];z<origin[2]+size[2];++z)for(int x=origin[0];x<origin[0]+size[0];++x)for(int y=origin[1];y<origin[1]+size[1];++y){
+        const double bed=(std::abs(x)<=2&&std::abs(z)<=2)?0.0:4.0;
+        const auto raw=static_cast<std::uint16_t>(int(64*(y-bed)));
+        bytes.push_back(std::uint8_t(raw&255));bytes.push_back(std::uint8_t(raw>>8));
+    }
+    const Sdf16Capture field{origin,size,7,true,bytes};
+    const double sign=reverse?-1.0:1.0;
+    const double nx=sign*double(float(-1/std::sqrt(37.0))),nz=sign*double(float(-6/std::sqrt(37.0)));
+    const Basin::SectionCut cut=transpose?Basin::SectionCut{-2,12,nz,nx,.5,.5,4}:Basin::SectionCut{12,-2,nx,nz,.5,.5,4};
+    // Another dry section, with a distinct sign bit, exercises the same
+    // event identity in a multiple-cut expansion.
+    const Basin::SectionCut other=transpose?Basin::SectionCut{0,10,0,1,.5,.5,4}:Basin::SectionCut{10,0,1,0,.5,.5,4};
+    const Point seed{-.125,.125,-.125},opposite{.125,.125,.125};
+    Basin base(field,3,seed,35);
+    Basin finite(field,3,seed,35,Basin::Limits{},std::nullopt,{other,cut});
+    Basin from_other_side(field,3,opposite,35,Basin::Limits{},std::nullopt,{other,cut});
+    if(!run(base,budget)||!run(finite,budget)||!run(from_other_side,budget)){
+        std::cerr<<"near lattice cut "<<finite.failure().reason<<" opposite "<<from_other_side.failure().reason<<"\n";return false;
+    }
+    const auto expected=base.profile(),actual=finite.profile(),other_side=from_other_side.profile();
+    if(!expected||!actual||!other_side||expected->floor_ticks!=actual->floor_ticks||
+       expected->ml!=actual->ml||expected->ml!=other_side->ml||
+       finite.section_cut_areas()!=std::vector<double>{0,0}||from_other_side.section_cut_areas()!=std::vector<double>{0,0})return false;
+    // At least one traversed sub-voxel fragment genuinely had volume
+    // below the old cutoff; a new portal may not be invented to pass.
+    bool sliver=false;
+    for(const auto& id:finite.settled()){
+        const auto* part=finite.piece(id.first,id.second);
+        if(!part||part->full_volume<=0)return false;
+        sliver|=part->full_volume<=implicit_geometry::epsilon&&!part->portals.empty();
+    }
+    implicit_view::WaterModel water(finite,*actual);
+    if(!sliver||!water.contains(seed)||!water.contains(opposite)||water.contains({12,.125,-2}))return false;
+    std::cout<<"HYD VARIABLE NEAR LATTICE PORTAL CORE PASS transpose="<<transpose<<" reverse="<<reverse
+             <<" budget="<<budget<<" ml="<<actual->ml.back()<<" prefix_exact=true real_sliver=true remote_cut_dry=true\n";
+    return true;
+}
 int main(){
+    CHECK(near_lattice_cut(false,false,17));
+    CHECK(near_lattice_cut(true,false,256));
+    CHECK(near_lattice_cut(false,true,256));
+    CHECK(near_lattice_cut(true,true,17));
     CHECK(lower_pocket_resume());
     CHECK(fractional_terminal());
     CHECK(finite_resume(false,17));

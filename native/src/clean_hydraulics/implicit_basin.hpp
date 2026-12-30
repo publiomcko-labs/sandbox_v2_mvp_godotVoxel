@@ -283,10 +283,16 @@ private:
                     negative.side_mask|=bit;
                     auto reversed=cut;reversed.nx=-reversed.nx;reversed.nz=-reversed.nz;
                     negative.section_cuts.push_back(reversed);p.section_cuts.push_back(cut);
-                    // Do not lose a positive-volume fragment merely because
-                    // it is very small. Match the existing convex epsilon.
-                    if(volume(p.solid_cut)>epsilon)next.push_back(std::move(p));
-                    if(volume(negative.solid_cut)>epsilon)next.push_back(std::move(negative));
+                    // Section planes can graze a lattice edge and leave a
+                    // very thin positive-volume wedge with an ordinary
+                    // positive-area shared face. Rejecting its volume using
+                    // the face-area epsilon leaves a dangling portal on
+                    // the adjacent tetra/root. Retain the actual clipped
+                    // positive-volume geometry, not a synthetic portal.
+                    // Zero-volume fragments, aperture/face-area thresholds,
+                    // reciprocal matching and resource limits are unchanged.
+                    if(volume(p.solid_cut)>0)next.push_back(std::move(p));
+                    if(volume(negative.solid_cut)>0)next.push_back(std::move(negative));
                 }
                 fragments=std::move(next);
             }

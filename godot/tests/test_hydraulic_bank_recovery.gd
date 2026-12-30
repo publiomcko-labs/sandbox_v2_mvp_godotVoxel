@@ -367,6 +367,49 @@ func _native_finite_binding_case() -> bool:
     print("HYD AUTO FRACTIONAL TERMINAL BINDING PASS cap_m=",cap," capacity_ml=",p.capacity_ml," exact_prefix=true bounded=true")
     return true
 
+func _native_near_lattice_case() -> bool:
+    # Same closed SDF oracle as the native Core differential. Explicit
+    # float32-derived normal components reproduce an actual tiny wedge
+    # while the finite aperture itself stays far outside the wet region.
+    var origin:=Vector3i(-6,-2,-6)
+    var size:=Vector3i(23,7,23)
+    var bytes:=PackedByteArray()
+    bytes.resize(2*size.x*size.y*size.z)
+    for z in size.z:
+        for x in size.x:
+            var bed:=0 if absi(origin.x+x)<=2 and absi(origin.z+z)<=2 else 4
+            for y in size.y:
+                bytes.encode_s16(2*((z*size.x+x)*size.y+y),64*(origin.y+y-bed))
+    var seed:=Vector3(-0.125,0.125,-0.125)
+    var other:=Vector3(0.125,0.125,0.125)
+    var base: RefCounted=ClassDB.instantiate("DomainSnapshotProbe")
+    var trial: RefCounted=ClassDB.instantiate("DomainSnapshotProbe")
+    var w: Dictionary=base.begin_implicit(bytes,origin,size,7,3,seed,35)
+    for i in 10000:
+        if w.status!="PENDING":
+            break
+        w=base.step_implicit(7,3,256,2000)
+    if w.status!="READY":
+        return false
+    var expected: Dictionary=base.implicit_profile(7,3)
+    var cuts:=PackedFloat64Array([10,0,1,0,0.5,0.5,4,12,-2,-0.16439898312091827,-0.986393928527832,0.5,0.5,4])
+    w=trial.begin_implicit_sections(bytes,origin,size,7,3,seed,35,cuts)
+    for i in 10000:
+        if w.status!="PENDING":
+            break
+        w=trial.step_implicit(7,3,17,2000)
+    if w.status!="READY" or w.section_cut_areas.size()!=2 or float(w.section_cut_areas[0])!=0.0 or float(w.section_cut_areas[1])!=0.0:
+        print("HYD AUTO NEAR LATTICE BINDING FAILURE ",w)
+        return false
+    var actual: Dictionary=trial.implicit_profile(7,3)
+    var model: RefCounted=trial.implicit_water_model(7,3)
+    if actual.floor_ticks!=expected.floor_ticks or actual.capacity_samples_ml!=expected.capacity_samples_ml or not is_instance_valid(model):
+        return false
+    if not model.water_contains(7,3,seed) or not model.water_contains(7,3,other) or model.water_contains(7,3,Vector3(12,0.125,-2)):
+        return false
+    print("HYD AUTO NEAR LATTICE PORTAL BINDING PASS capacity_ml=",actual.capacity_ml," exact_curve=true remote_cut_dry=true")
+    return true
+
 func _run() -> void:
     if not check(_capture_case() and _lower_capture_case(),"capture recovery"):
         return
@@ -376,6 +419,8 @@ func _run() -> void:
         if not check(ClassDB.class_exists("DomainSnapshotProbe") and _native_binding_case(),"native binding receipt"):
             return
         if not check(_native_finite_binding_case(),"finite cut native binding"):
+            return
+        if not check(_native_near_lattice_case(),"near lattice native binding"):
             return
     var g:=Geo.new()
     var old:=finish(make_job(g,false,50))
