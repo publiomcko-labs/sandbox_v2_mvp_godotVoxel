@@ -157,8 +157,27 @@ func _early_case(terrain: Node3D,changed: bool,geometric: bool=false,reuse_nativ
     if not s._publish(0) or not s.ledger.conserved() or s.ledger.stocks[0]!=old_stock or not s.early.is_empty():
         return false
     if changed and not reuse_native:
-        if s.nodes.size()!=1 or s.ledger.links.size()!=0 or s.candidate()!=key or not view.is_queued_for_deletion():
+        if s.nodes.size()!=1 or s.ledger.links.size()!=0 or s.candidate()!=key or view.is_queued_for_deletion()==geometric:
             return false
+        if geometric:
+            if not s.retained_doms.has(0):
+                return false
+            s.started(key)
+            var next: Dictionary=s.plans(key)[0].duplicate(true)
+            next.scout_method="GEOMETRIC"
+            var high:=Vector3(8,1,0)
+            var fresh:=PackedVector3Array([next.start,Vector3(3,3,1),high])
+            var tail:=PackedVector3Array([high,Vector3(8.5,0.8,0),Vector3(9,0.6,0),Vector3(9.5,0.3,0),rest])
+            var survey: Dictionary={"status":"RIM_CANDIDATE","relocated":true,"revision":0,"generation":1,"authorized":false,"ceiling_ticks":64,"crest":child_mouths[0].position,"source_surface":rest,"descent_path":tail}
+            if s.reuse_retained_dom(key,next,fresh,high):
+                return false
+            survey.generation=2
+            if s.reuse_retained_dom(key,next,fresh,high,survey,dom_seed):
+                return false
+            survey.generation=1
+            if not s.reuse_retained_dom(key,next,fresh,high,survey,dom_seed) or s.nodes.size()!=2 or s.nodes[1].preview!=view or s.nodes[1].control_seed!=dom_seed or s.ledger.links.size()!=1 or s.ledger.stocks[1]!=0 or not s.retained_doms.is_empty() or not s.ledger.conserved():
+                return false
+            print("HYD AUTO RETAINED DOM FOCAL PASS changed_route=true fresh_descent=true original_seed=true stale_guard=true dry_before_link=true conserved=true")
     else:
         if s.nodes.size()!=2 or s.ledger.links.size()!=1 or s.ledger.links[0].receipt.scout_method!=("GEOMETRIC" if geometric else "GRAVITY") or s.ledger.stocks[1]!=0 or s.nodes[1].preview!=view or view.is_queued_for_deletion() or s.ports[key].state!="LINKED" or s.candidate()!=Vector2i(-1,-1) or s.ledger.links[0].receipt.route[0]!=plan.cut or s.ledger.links[0].receipt.local_prefix_samples!=plan.prefix.size() or s.ledger.links[0].receipt.route[plan.prefix.size()]!=plan.start:
             return false

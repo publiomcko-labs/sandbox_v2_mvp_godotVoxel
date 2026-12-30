@@ -70,7 +70,7 @@ func _capture_case() -> bool:
         return false
     if not CONTROL.capture_growth(Vector3i.ZERO,Vector3i(127,15,127),Vector3i(127,1,0)).is_empty():
         return false
-    if not CONTROL.capture_growth(lo,hi,Vector3i(0,-3,0)).is_empty() or not CONTROL.capture_growth(lo,hi,Vector3i.ZERO).is_empty():
+    if CONTROL.capture_growth(lo,hi,Vector3i(0,-3,0)).is_empty() or not CONTROL.capture_growth(lo,hi,Vector3i.ZERO).is_empty():
         return false
     var t:=Trial.new()
     t.geo=Geo.new()
@@ -137,6 +137,39 @@ func _capture_case() -> bool:
     if t.reason!="SOURCE_CAPTURE_UNAVAILABLE" or probe.calls!=calls+1 or not t.conserved():
         return false
     print("HYD AUTO CAPTURE RECOVERY FOCAL PASS directional=true transposed=true budget_fit=true resume_same_probe=true lower_unpublished_cap=true no_fake_capacity=true stale_guard=true conserved=true")
+    return true
+
+func _lower_capture_case() -> bool:
+    var t:=Trial.new()
+    t.geo=Geo.new()
+    t.revision=0
+    t.generation=1
+    t.model_revision=0
+    t.bank_recovery_enabled=true
+    t._same_epoch_extension=true
+    t._base=curve(40)
+    t.profile=curve(42)
+    t.model=Model.new()
+    t.sections.assign([{}])
+    t.limit_ticks=42
+    t._requested=50
+    t.stock_ml=30000
+    t.input_ml=30000
+    t._lo=Vector3i(-3,-2,-3)
+    t._hi=Vector3i(3,5,3)
+    var probe:=ResumeProbe.new()
+    t._probe=probe
+    t.status="GEOMETRY"
+    var w: Dictionary={"target":Vector3i(0,-3,0),"boundary_activation_m":2.9}
+    t._continue_capture(w)
+    if probe.calls!=1 or t._lo.y>-3 or t._probe!=probe or not t.conserved() or t.profile.ceiling_ticks!=42:
+        return false
+    w.target=Vector3i(0,t._lo.y-1,0)
+    w.boundary_activation_m=2.625
+    t._continue_capture(w)
+    if probe.calls!=1 or t.reason!="UNOBSERVED_LOWER_SOURCE" or not t.conserved():
+        return false
+    print("HYD AUTO LOWER CAPTURE FOCAL PASS identical_frontier=true above_retained_cap=true lower_prefix_guard=true conserved=true")
     return true
 
 func nomination() -> Dictionary:
@@ -335,7 +368,7 @@ func _native_finite_binding_case() -> bool:
     return true
 
 func _run() -> void:
-    if not check(_capture_case(),"capture recovery"):
+    if not check(_capture_case() and _lower_capture_case(),"capture recovery"):
         return
     if not check(_native_boundary_case(),"native boundary recovery"):
         return

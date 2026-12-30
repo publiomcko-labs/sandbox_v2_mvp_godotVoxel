@@ -14,6 +14,8 @@ var ports: Dictionary={}
 # At most one early search per basin before its canonical cut is accepted.
 # This is observation only: provisional receivers never enter the ledger.
 var early: Dictionary={}
+# Dry DOMs retained independently of rejected launch routes, at most one per source.
+var retained_doms: Dictionary={}
 var revision: int
 var generation: int
 var geo: RefCounted
@@ -42,6 +44,7 @@ const FLOW_SAMPLE_TICKS:=100
 # This is a bounded observation lookahead, not a hydraulic time step.
 const GEOMETRY_LOOKAHEAD_REAL_S:=60.0
 var _forecast_net_lps:=PackedFloat64Array()
+var _interface_checked: Dictionary={}
 
 
 func _init(g: RefCounted,t: Node3D,r: int,gen: int) -> void:
@@ -71,7 +74,7 @@ func toggle_source() -> void:
     print("HYD_LAB AUTO_SOURCE_COMMAND tick=",ledger.tick," enabled=",source_on," source_lps=",source_lps," stock_ml=",ledger.stocks[0] if not ledger.stocks.is_empty() else 0)
 
 func _prepared_forward(e: Dictionary) -> bool:
-    return not e.reciprocal and not e.internal and not e.get("reciprocal_pending",false) and not nodes[e.a].base and e.port<nodes[e.a].sections.size()
+    return not e.has("superseded_by") and not e.reciprocal and not e.internal and not e.get("reciprocal_pending",false) and not nodes[e.a].base and e.port<nodes[e.a].sections.size()
 
 func try_replay_source() -> bool:
     if not replay_source_pending or not current() or not fault.is_empty() or not ledger.conserved():
@@ -264,7 +267,7 @@ func retain_preview(id: int,view: Node3D) -> bool:
 
 func set_search_visible(enabled: bool) -> void:
     search_visible=enabled
-    for e in early.values():
+    for e in early.values()+retained_doms.values():
         var view: Node3D=e.get("preview")
         if is_instance_valid(view):
             view.set_search_visible(enabled)
@@ -274,7 +277,7 @@ func set_search_visible(enabled: bool) -> void:
 
 func set_xray(enabled: bool) -> void:
     xray=enabled
-    for e in early.values():
+    for e in early.values()+retained_doms.values():
         var view: Node3D=e.get("preview")
         if is_instance_valid(view):
             view.set_xray(enabled)
@@ -347,8 +350,13 @@ func _compatible(id: int,sections: Array[Dictionary]) -> bool:
         var next: Dictionary=sections[key.y]
         if old.anchor!=next.anchor or old.forward!=next.forward or absf(float(old.control_m)-float(next.control_m))>0.0001:
             return false
-        if ports[key].has("edge") and ledger.links[int(ports[key].edge)].reciprocal:
-            return false # reciprocal geometry must be revalidated together
+        if ports[key].has("edge"):
+            var edge: Dictionary=ledger.links[int(ports[key].edge)]
+            if edge.reciprocal:
+                var other_id:=int(edge.b if edge.a==id else edge.a)
+                var other_port:=int(edge.receipt.receiver_port if edge.a==id else edge.port)
+                if INTERFACE.shared(next,nodes[other_id].sections[other_port]).is_empty():
+                    return false # retain the last common aperture
     return true
 
 func _publish(id: int) -> bool:
@@ -389,7 +397,7 @@ func _update_growth_forecast(rates: PackedFloat64Array) -> void:
     _forecast_net_lps.fill(0.0)
     for i in rates.size():
         var e:=ledger.links[i]
-        if e.internal or e.get("reciprocal_pending",false):
+        if e.internal or e.has("superseded_by") or e.get("reciprocal_pending",false):
             continue
         var demand:=rates[i]
         var actual: float=e.q_lps
@@ -697,6 +705,12 @@ func _reconcile_early(id: int) -> void:
             match_key=key
             match_plan=accepted
     if match_key.x<0:
+        if e.plan.get("scout_method","GRAVITY")=="GEOMETRIC" and is_instance_valid(e.get("model")) and is_instance_valid(e.get("preview")) and _disjoint(e.model):
+            if not retained_doms.has(id):
+                retained_doms[id]=e
+                early.erase(id)
+                print("HYD_LAB AUTO_DOM_RETAINED basin=",id+1," reason=CANONICAL_ROUTE_CHANGED no_transfer=true")
+                return
         _drop_early(id,"CANONICAL_ROUTE_CHANGED")
         return
     var target:=receiver_at(e.rest)
@@ -726,6 +740,51 @@ func _reconcile_early(id: int) -> void:
         return
     print("HYD_LAB AUTO_EARLY_PROMOTED PASS basin=",id+1," port=",match_key.y+1," receiver=",target+1," conserved=",ledger.conserved())
     _drop_early(id,"PROMOTED")
+
+# A new accepted launch may prove its way to a retained dry DOM directly
+# or through a fresh rim survey's measured sublevel descent. Old route
+# authority is never restored. Check the current native seed, cap, epoch,
+# ownership and departure before admitting the original geometry.
+func reuse_retained_dom(key: Vector2i,plan: Dictionary,trace: PackedVector3Array,rest: Vector3,survey: Dictionary={},seed: Vector3=Vector3.INF) -> bool:
+    if not current() or not retained_doms.has(key.x) or not ports.has(key) or ports[key].state!="SCOUT" or plan.get("scout_method")!="GEOMETRIC":
+        return false
+    var e: Dictionary=retained_doms[key.x]
+    if e.revision!=revision or e.generation!=generation or not _disjoint(e.model) or not is_instance_valid(e.preview) or e.preview.is_queued_for_deletion():
+        return false
+    var joined:=trace
+    var endpoint:=rest
+    if not e.model.water_contains(revision,generation,rest):
+        var profile: Dictionary=e.model.storage_profile(revision,generation)
+        if not STORAGE.valid(profile) or survey.get("ceiling_ticks")!=profile.ceiling_ticks or not seed.is_finite() or not e.model.water_contains(revision,generation,seed):
+            return false
+        # Independent new rim must reproduce a known nomination of the
+        # same retained component; a similar volume alone is insufficient.
+        var crest: Vector3=survey.get("crest",Vector3.INF)
+        var same_rim:=false
+        for mouth: Dictionary in e.mouths:
+            if crest.is_finite() and Vector3(mouth.get("position",Vector3.INF)).distance_to(crest)<=0.125:
+                same_rim=true
+                break
+        if not same_rim:
+            return false
+        joined=OVERFLOW.geometric_dom_tail(trace,rest,survey,seed,e.model,nodes[key.x].model,revision,generation)
+        if joined.is_empty():
+            return false
+        endpoint=joined[-1]
+    if receiver_at(endpoint)!=-1 or not OVERFLOW.departure(plan,joined,endpoint,nodes[key.x].model,revision,generation).ok:
+        return false
+    # Use the original DOM seed, not the new scout stop.
+    var target:=admit(e.model,e.mouths,endpoint,e.dom_seed)
+    if target<0:
+        return false
+    if not retain_preview(target,e.preview) or not connect_receiver(key,target,joined,false,plan):
+        fault="RETAINED_DOM_COMMIT"
+        return false
+    if is_instance_valid(e.get("label")):
+        e.label.queue_free()
+    retained_doms.erase(key.x)
+    print("HYD_LAB AUTO_DOM_REUSE PASS basin=",key.x+1," receiver=",target+1," survey_tail=",endpoint!=rest," native_rebuild=false points=",joined.size()," conserved=",ledger.conserved())
+    return true
 
 func retry_pending() -> void:
     for key: Vector2i in ports:
@@ -773,33 +832,56 @@ func connect_receiver(key: Vector2i,b: int,trace: PackedVector3Array,reused: boo
     return true
 
 func _reciprocal_links() -> void:
-    # Match only independently observed opposite native faces on the same
-    # plane. Unknown/coincident wet footprints are not merge authority.
+    # A pair may have been independently connected while the two native
+    # profiles were at different heights. Reconcile again on publication;
+    # do not require the returning port to still be UNSEEN.
     for i in ledger.links.size():
         var e: Dictionary=ledger.links[i]
-        if e.reciprocal:
+        if e.has("superseded_by"):
             continue
-        var pending:=int(e.get("waiting_ml",0))>0
-        for packet in ledger.packets:
-            pending=pending or packet.edge==i
         var a: Dictionary=nodes[e.a].sections[e.port]
         var b:=nodes[e.b]
+        if e.reciprocal:
+            var port:=int(e.receipt.get("receiver_port",-1))
+            if port<0 or port>=b.sections.size():
+                continue # historical synthetic link
+            var signature: Array=[nodes[e.a].ready_count,b.ready_count]
+            var key:=Vector2i(i,port)
+            if _interface_checked.get(key,[])!=signature:
+                var joint:=INTERFACE.shared(a,b.sections[port])
+                if not joint.is_empty():
+                    e.receipt.shared_section=joint
+                    e.receipt.reciprocal_section=b.sections[port].duplicate(true)
+                    _interface_checked[key]=signature
+            continue
         for j in b.sections.size():
             var key:=Vector2i(e.b,j)
-            if not ports.has(key) or ports[key].state not in ["UNSEEN","RECIPROCAL_PENDING"]:
+            if not ports.has(key):
                 continue
-            if INTERFACE.reciprocal(a,b.sections[j]):
-                if pending:
-                    e.reciprocal_pending=true
-                    ports[key]={"state":"RECIPROCAL_PENDING","edge":i}
-                    break
-                e.erase("reciprocal_pending")
-                e.reciprocal=true
-                e.delay=0
-                e.receipt.reciprocal_section=b.sections[j].duplicate(true)
-                ports[key]={"state":"LINKED","edge":i}
-                print("HYD_LAB AUTO_RECIPROCAL PASS edge=",i+1," receiver_port=",j+1)
-                break
+            var target: Dictionary=ports[key]
+            var reverse:=-1
+            if target.state=="LINKED":
+                reverse=int(target.edge)
+                var back: Dictionary=ledger.links[reverse]
+                if reverse==i or back.a!=e.b or back.b!=e.a or back.reciprocal or back.has("superseded_by"):
+                    continue
+            elif target.state not in ["UNSEEN","RECIPROCAL_PENDING"]:
+                continue
+            var checked:=Vector2i(i,j)
+            var signature: Array=[nodes[e.a].ready_count,b.ready_count,reverse]
+            if _interface_checked.get(checked,[])==signature:
+                continue
+            _interface_checked[checked]=signature
+            var joint:=INTERFACE.shared(a,b.sections[j])
+            if joint.is_empty():
+                if reverse>=0:
+                    print("HYD_LAB AUTO_RECIPROCAL_PENDING from=",e.a+1," to=",e.b+1," cap_a=",a.level_m," cap_b=",b.sections[j].level_m," reason=COMMON_NATIVE_APERTURE_UNPROVEN")
+                continue
+            if not ledger.reconcile_links(i,reverse,joint,j,b.sections[j]):
+                continue
+            ports[key]={"state":"LINKED","edge":i}
+            print("HYD_LAB AUTO_RECIPROCAL PASS edge=",i+1," receiver_port=",j+1," previous_reverse_edge=",reverse+1," common_cap_m=",joint.level_m," common_area_m2=",joint.native_rating.area_m2," conserved=",ledger.conserved())
+            break
 
 func _refresh_flow_cache() -> void:
     var old: Dictionary=ledger.cache_edges.duplicate()
@@ -853,8 +935,8 @@ func step() -> bool:
         var q:=0.0
         var free: Dictionary={}
         if not e.internal and e.reciprocal:
-            q=INTERFACE.local_rate(s,a,b)
-        elif not e.internal and not e.get("reciprocal_pending",false) and b<float(e.sill):
+            q=INTERFACE.local_rate(e.receipt.get("shared_section",s),a,b)
+        elif not e.internal and not e.has("superseded_by") and not e.get("reciprocal_pending",false) and b<float(e.sill):
             free=VARIABLE.port_rate(s,a)
             q=float(free.get("free_lps",0.0))
         rates.append(q)
@@ -920,7 +1002,7 @@ func status_line() -> String:
         elif ports[key].state=="SCOUT":
             scouting+=1
     var provisional:=0
-    for e in early.values():
+    for e in early.values()+retained_doms.values():
         if e.state=="SCOUT":
             scouting+=1
         elif e.state=="OBSERVED":
@@ -1005,7 +1087,7 @@ func draw() -> bool:
     for i in ledger.links.size():
         var e:=ledger.links[i]
         var node:=_streams[i]
-        var show_flow: bool=not e.internal and not e.reciprocal and active.has(i)
+        var show_flow: bool=not e.internal and not e.reciprocal and not e.has("superseded_by") and active.has(i)
         if show_flow:
             var path: PackedVector3Array=e.receipt.route
             var lengths:=_route_lengths[i]
@@ -1050,6 +1132,11 @@ func draw() -> bool:
 func close() -> void:
     for id in early.keys():
         _drop_early(id,"SESSION_CLOSE")
+    for e in retained_doms.values():
+        for visual in [e.get("preview"),e.get("label")]:
+            if is_instance_valid(visual) and not visual.is_queued_for_deletion():
+                visual.queue_free()
+    retained_doms.clear()
     for n in nodes:
         for visual in [n.surface,n.preview,n.label]+n.marks:
             if is_instance_valid(visual) and not visual.is_queued_for_deletion():

@@ -302,6 +302,10 @@ var _overflow_attempt:=0
 var _overflow_plan: Dictionary={}
 var _overflow_note: String=""
 var _overflow_before: Dictionary={}
+var _retained_reuse_checked:=false
+var _ci_replay_started:=0
+var _ci_replay_ms:=0
+var _ci_replay_ticks:=0
 
 func _initialize() -> void:
     call_deferred("_focal" if OS.get_environment("HYD_LAB_FOCAL")=="1" else "_start")
@@ -380,6 +384,10 @@ func _start() -> void:
     if _network:
         print("HYD_LAB NETWORK_MODE PROVISIONAL")
     print("HYD_LAB READY")
+    if _auto_mode and not _fixture and OS.get_environment("HYD_LAB_VARIABLE_REPLAY_LAST")=="1":
+        _ci_replay_ms=clampi(OS.get_environment("HYD_LAB_CI_REPLAY_MS").to_int(),0,1800000)
+        _ci_replay_ticks=maxi(0,OS.get_environment("HYD_LAB_CI_REPLAY_TICKS").to_int())
+        _ci_replay_started=Time.get_ticks_msec()
     if AUTO_REPLAY.enabled(_auto_mode,_fixture,_scenario,OS.get_environment("V3_WORLD_SEED"),OS.get_environment("HYD_LAB_VARIABLE_REPLAY_LAST")):
         # Auto-start once, with ordinary controls for source and free camera.
         _start_inspection()
@@ -1220,6 +1228,15 @@ func _on_frame() -> void:
     if not is_instance_valid(runtime) or runtime.closing:
         return
     var now:=Time.get_ticks_msec()
+    if _ci_replay_ms>0:
+        var tick:int=_auto.ledger.tick if is_instance_valid(_auto) else 0
+        var done:bool=_ci_replay_ticks>0 and tick>=_ci_replay_ticks
+        if done or now-_ci_replay_started>=_ci_replay_ms:
+            print("HYD_LAB CI_REPLAY_END elapsed_ms=",now-_ci_replay_started," tick=",tick," target_reached=",done)
+            _ci_replay_ms=0
+            _session_summary()
+            runtime.request_close()
+            return
     var delta:=minf(float(now-_last_frame)/1000.0,0.05) if _last_frame>0 else 0.0
     _last_frame=now
     _free_camera(delta)
@@ -1517,6 +1534,12 @@ func _implicit_frame(result: Dictionary,now: int) -> void:
         _inconclusive("Visual implicito indisponivel",true)
         return
     if result.get("status")=="PENDING":
+        if _auto_mode and _geometric_candidate and is_instance_valid(_auto) and _auto_key.x>=0 and result.has("observed_rim") and not _retained_reuse_checked:
+            _retained_reuse_checked=true
+            if _auto.reuse_retained_dom(_auto_key,_overflow_plan,_implicit_route,_rest,result.observed_rim,result.observed_dom_seed):
+                runtime.hydraulic_preview_cancel()
+                _auto_finish_candidate()
+                return
         var phase:=str(result.get("phase",""))
         if phase!=_last_phase:
             _last_phase=phase
@@ -2724,6 +2747,7 @@ func _launch_implicit_overflow() -> void:
 # Discard only the provisional receiver. Admitted basin views, marks,
 # routes and the detached ledger retain their identities and stock.
 func _discard_overflow_candidate() -> void:
+    _retained_reuse_checked=false
     _geometric_job=null
     _geometric_candidate=false
     if is_instance_valid(_implicit_view) and not _implicit_views.has(_implicit_view):
@@ -5327,6 +5351,9 @@ func _auto_abort(reason: String) -> void:
 func _auto_existing_receiver() -> bool:
     var target: int=_auto.receiver_at(_rest)
     if target==-1:
+        if _geometric_candidate and _auto.reuse_retained_dom(_auto_key,_overflow_plan,_implicit_route,_rest):
+            _auto_finish_candidate()
+            return true
         return false
     if target<0 or target==_auto_key.x:
         if not _geometric_fallback("AMBIGUOUS_OR_SELF_RECEIVER"):

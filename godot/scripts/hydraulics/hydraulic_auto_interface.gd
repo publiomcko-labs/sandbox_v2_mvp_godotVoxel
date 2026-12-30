@@ -21,24 +21,128 @@ static func _key(s: Dictionary) -> Array[String]:
     out.sort()
     return out
 
-static func reciprocal(a: Dictionary,b: Dictionary) -> bool:
+# Compare the actual planar aperture, not triangle ordering or the
+# minimax activation of only one side. Convex triangle intersections
+# produce a common section with the stricter activation on every piece.
+const RATING=preload("res://scripts/hydraulics/hydraulic_variable_native_rating.gd")
+const MAX_PAIR_TESTS:=65536
+
+static func _area(p: PackedVector2Array) -> float:
+    var a:=0.0
+    for i in p.size():
+        a+=p[i].cross(p[(i+1)%p.size()])
+    return a*0.5
+
+static func _clip(p: PackedVector2Array,a: Vector2,b: Vector2) -> PackedVector2Array:
+    var out:=PackedVector2Array()
+    if p.is_empty():
+        return out
+    var d:=b-a
+    var last:=p[-1]
+    var prev:=d.cross(last-a)
+    for v in p:
+        var now:=d.cross(v-a)
+        if (prev>=0.0)!=(now>=0.0):
+            out.append(last.lerp(v,clampf(prev/(prev-now),0.0,1.0)))
+        if now>=0.0:
+            out.append(v)
+        last=v
+        prev=now
+    return out
+
+static func _triangles(s: Dictionary,ref: Dictionary,cap: float) -> Dictionary:
+    var faces: PackedFloat64Array=s.get("native_faces",PackedFloat64Array())
+    if faces.is_empty() or faces.size()%7!=0:
+        return {}
+    var offset:=Vector2(s.anchor.x-ref.anchor.x,s.anchor.z-ref.anchor.z).dot(ref.normal)
+    var orientation: float=Vector2(s.normal).dot(ref.normal)
+    var total:=0.0
+    var wet:=0.0
+    var parts: Array[Dictionary]=[]
+    for k in range(0,faces.size(),7):
+        var activation:=faces[k+6]
+        if not is_finite(activation):
+            return {}
+        var p:=PackedVector2Array()
+        for j in 3:
+            var v:=Vector2(offset+orientation*faces[k+2*j],faces[k+2*j+1])
+            if not v.is_finite():
+                return {}
+            p.append(v)
+        var area:=_area(p)
+        if absf(area)<=0.00000001:
+            continue
+        total+=absf(area)
+        if area<0.0:
+            p.reverse()
+        p=_clip(p,Vector2(1,cap),Vector2(0,cap))
+        var clipped:=absf(_area(p))
+        if clipped>0.00000001:
+            wet+=clipped
+            parts.append({"p":p,"activation":activation})
+    if absf(total-float(s.native_rating.area_m2))>maxf(0.00005,total*0.0001):
+        return {}
+    return {"parts":parts,"area":wet}
+
+static func shared(a: Dictionary,b: Dictionary) -> Dictionary:
     if a.has("alias_of") or b.has("alias_of") or not a.has("native_rating") or not b.has("native_rating") or not a.has("native_faces") or not b.has("native_faces"):
-        return false
-    if a.get("revision")!=b.get("revision") or a.get("generation")!=b.get("generation") or absf(float(a.control_m)-float(b.control_m))>EPS or absf(float(a.level_m)-float(b.level_m))>EPS:
-        return false
+        return {}
+    if a.get("revision")!=b.get("revision") or a.get("generation")!=b.get("generation") or absf(float(a.control_m)-float(b.control_m))>EPS:
+        return {}
     var ca: Vector3=a.anchor
     var cb: Vector3=b.anchor
     var fa: Vector2=a.forward
     var fb: Vector2=b.forward
-    if Vector2(ca.x-cb.x,ca.z-cb.z).length()>EPS or (fa+fb).length()>EPS:
-        return false
-    var ka:=_key(a)
-    return not ka.is_empty() and ka==_key(b) and float(a.native_rating.area_m2)>EPS and float(b.native_rating.area_m2)>EPS
+    var displacement:=Vector2(cb.x-ca.x,cb.z-ca.z)
+    if absf(displacement.dot(fa))>EPS or (fa+fb).length()>EPS or (Vector2(a.normal)+Vector2(b.normal)).length()>EPS:
+        return {}
+    var cap:=minf(float(a.level_m),float(b.level_m))
+    if not is_finite(cap) or cap<=float(a.control_m):
+        return {}
+    var aa:=_triangles(a,a,cap)
+    var bb:=_triangles(b,a,cap)
+    if aa.is_empty() or bb.is_empty() or aa.parts.size()*bb.parts.size()>MAX_PAIR_TESTS:
+        return {}
+    var faces:=PackedFloat64Array()
+    var area:=0.0
+    for x: Dictionary in aa.parts:
+        for y: Dictionary in bb.parts:
+            var p: PackedVector2Array=x.p
+            var q: PackedVector2Array=y.p
+            for j in q.size():
+                p=_clip(p,q[j],q[(j+1)%q.size()])
+                if p.size()<3:
+                    break
+            if p.size()<3:
+                continue
+            for j in range(1,p.size()-1):
+                var ar:=absf((p[j]-p[0]).cross(p[j+1]-p[0]))*0.5
+                if ar<=0.00000001:
+                    continue
+                area+=ar
+                faces.append_array(PackedFloat64Array([p[0].x,p[0].y,p[j].x,p[j].y,p[j+1].x,p[j+1].y,maxf(float(x.activation),float(y.activation))]))
+    # The entire observed opening below the common cap must coincide.
+    # A small overlapping fragment cannot authorize a shared interface.
+    var tol:=maxf(0.00005,area*0.0001)
+    if area<=EPS or absf(area-float(aa.area))>tol or absf(area-float(bb.area))>tol:
+        return {}
+    var rating:=RATING.prepare(faces,area)
+    if rating.is_empty():
+        return {}
+    var joint:=a.duplicate(true)
+    joint.level_m=cap
+    joint.native_faces=faces
+    joint.native_rating=rating
+    return joint
+
+static func reciprocal(a: Dictionary,b: Dictionary) -> bool:
+    return not shared(a,b).is_empty()
 
 static func local_rate(s: Dictionary,a: float,b: float) -> float:
     var high:=maxf(a,b)
     var low:=minf(a,b)
-    var q:=VARIABLE.port_rate(s,high)
+    # Use only the common observed cross section, never widen it by extrapolation.
+    var q:=VARIABLE.port_rate(s,minf(high,float(s.level_m)))
     if q.get("status")!="OBSERVED_LOCAL_ESTIMATE":
         return 0.0
     var free:=float(q.free_lps)

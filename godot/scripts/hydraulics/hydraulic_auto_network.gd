@@ -49,7 +49,7 @@ func incoming_ml(i: int) -> int:
     return total
 
 func arm_cache(i: int,edge: int) -> bool:
-    if not streaming_forward or i<0 or i>=profiles.size() or edge<0 or edge>=links.size() or links[edge].a!=i or links[edge].reciprocal or links[edge].internal or links[edge].get("reciprocal_pending",false) or members(i).size()!=1:
+    if not streaming_forward or i<0 or i>=profiles.size() or edge<0 or edge>=links.size() or links[edge].a!=i or links[edge].has("superseded_by") or links[edge].reciprocal or links[edge].internal or links[edge].get("reciprocal_pending",false) or members(i).size()!=1:
         return false
     cache_edges[i]=edge
     return true
@@ -61,7 +61,7 @@ func _cache_edge_open(i: int,rates: PackedFloat64Array) -> bool:
     if j<0 or j>=links.size():
         return false
     var e:=links[j]
-    return e.a==i and not e.internal and not e.reciprocal and not e.get("reciprocal_pending",false) and rates[j]>0.0 and level(e.b)<float(e.sill) and level(i)>float(e.sill)
+    return e.a==i and not e.has("superseded_by") and not e.internal and not e.reciprocal and not e.get("reciprocal_pending",false) and rates[j]>0.0 and level(e.b)<float(e.sill) and level(i)>float(e.sill)
 
 func _credit_delivery(edge: int,ml: int) -> void:
     delivered_ml+=ml
@@ -77,7 +77,7 @@ func _receive_forward(rates: PackedFloat64Array) -> PackedInt64Array:
         var p:=packets[i]
         if p.due>tick:
             continue
-        if links[p.edge].reciprocal:
+        if links[p.edge].reciprocal and not p.get("legacy_forward",false):
             var ids:=members(p.b)
             if _sum(ids)+int(p.ml)>_vol(ids,_cap(ids)):
                 continue
@@ -144,6 +144,40 @@ func add_link(a: int,b: int,port: int,sill: float,delay: int,reciprocal: bool=fa
             return -1
     links.append({"a":a,"b":b,"port":port,"sill":sill,"delay":delay,"reciprocal":reciprocal,"internal":false,"q_lps":0.0,"sent_ml":0,"delivered_ml":0,"remainder":0.0,"waiting_ml":0,"cache_sent_ml":0,"receipt":receipt.duplicate(true)})
     return links.size()-1
+
+# Promote two observed opposite links to one interface without changing
+# any existing edge ID, packet destination, delivered counter or stock.
+# Old forward packets keep their original arrival cadence; the inactive
+# reverse edge remains in the ledger for its history and pending arrivals.
+func reconcile_links(edge: int,reverse: int,section: Dictionary,receiver_port: int,receiver_section: Dictionary) -> bool:
+    if edge<0 or edge>=links.size() or reverse>=links.size() or reverse==edge or section.is_empty() or receiver_port<0:
+        return false
+    var a:=links[edge]
+    if a.reciprocal or a.internal or a.has("superseded_by") or not conserved():
+        return false
+    if reverse>=0:
+        var b:=links[reverse]
+        if b.a!=a.b or b.b!=a.a or b.port!=receiver_port or b.reciprocal or b.internal or b.has("superseded_by"):
+            return false
+        b.superseded_by=edge
+        b.q_lps=0.0
+        b.erase("reciprocal_pending")
+        a.reverse_edge=reverse
+    if streaming_forward:
+        for p in packets:
+            if p.edge==edge:
+                p.legacy_forward=true
+    a.reciprocal=true
+    a.delay=0
+    a.q_lps=0.0
+    a.remainder=0.0
+    a.erase("reciprocal_pending")
+    a.receipt.reciprocal_section=receiver_section.duplicate(true)
+    a.receipt.receiver_port=receiver_port
+    a.receipt.shared_section=section.duplicate(true)
+    cache_edges.erase(int(a.a))
+    cache_edges.erase(int(a.b))
+    return conserved()
 
 # Qualification, not a simulation rule: require two actual forward
 # deliveries A -> B -> C across three distinct leaf IDs. A return to A,
@@ -282,7 +316,7 @@ func _distribute(ids: Array[int],v: int) -> bool:
 func _reserved(ids: Array[int]) -> int:
     var total:=0
     for p in packets:
-        if ids.has(int(p.b)) and (not streaming_forward or links[p.edge].reciprocal):
+        if ids.has(int(p.b)) and (not streaming_forward or (links[p.edge].reciprocal and not p.get("legacy_forward",false))):
             total+=int(p.ml)
     return total
 
@@ -307,8 +341,11 @@ func try_merge(edge: int) -> bool:
     var e:=links[edge]
     if e.internal or not e.reciprocal or e.delay!=0:
         return false
+    var reverse:=int(e.get("reverse_edge",-1))
+    if int(e.waiting_ml)>0 or (reverse>=0 and int(links[reverse].waiting_ml)>0):
+        return false
     for packet in packets:
-        if packet.edge==edge:
+        if packet.edge==edge or packet.edge==reverse:
             return false
     var a:=members(e.a)
     var b:=members(e.b)
@@ -400,8 +437,8 @@ func step(source: int,dose_lps: float,rates: PackedFloat64Array) -> bool:
     for i in order:
         var e:=links[i]
         e.q_lps=0.0
-        e["flow_limit"]="INTERNAL" if e.internal else "NO_REQUEST"
-        if e.internal or rates[i]==0.0:
+        e["flow_limit"]="SUPERSEDED" if e.has("superseded_by") else "INTERNAL" if e.internal else "NO_REQUEST"
+        if e.internal or e.has("superseded_by") or rates[i]==0.0:
             continue
         var a: int=e.a if rates[i]>0 else e.b
         var b: int=e.b if rates[i]>0 else e.a

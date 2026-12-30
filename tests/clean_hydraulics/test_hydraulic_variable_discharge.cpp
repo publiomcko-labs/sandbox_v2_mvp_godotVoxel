@@ -215,7 +215,39 @@ static bool fractional_terminal(){
              <<" regular_upper_ml="<<upper->ml.back()<<" cap_m="<<terminal<<" both_ports=true prefix_exact=true native_volume=true bounded_mesh=true\n";
     return true;
 }
+// A deeper side pocket becomes connected only ABOVE the retained
+// storage cap. A lower capture frontier cannot invalidate that prefix.
+static bool lower_pocket_resume(){
+    const DependencyRoot low{-10,-5,-10}, full_size{30,12,30}, cropped{-10,-1,-10}, cropped_size{30,8,30};
+    const auto make=[](const DependencyRoot& o,const DependencyRoot& size){
+        std::vector<std::uint8_t> bytes;
+        for(int z=o[2];z<o[2]+size[2];++z)for(int x=o[0];x<o[0]+size[0];++x)for(int y=o[1];y<o[1]+size[1];++y){
+            double h=winding_bed(x,z,false);
+            if(z>=6&&z<=9&&x>=3&&x<=5)h=2.125;
+            if(z>=6&&z<=9&&x>=6&&x<=9)h=-3;
+            const auto raw=static_cast<std::uint16_t>(int(64*(y-h)));
+            bytes.push_back(std::uint8_t(raw&255));bytes.push_back(std::uint8_t(raw>>8));
+        }
+        return bytes;
+    };
+    const auto all=make(low,full_size),truncated=make(cropped,cropped_size);
+    const Sdf16Capture full{low,full_size,7,true,all},partial{cropped,cropped_size,7,true,truncated};
+    const Point seed{.125,.125,.125};
+    const Basin::SectionCut cut{5,0,1,0,2.5,2.5,2};
+    Basin base(full,3,seed,32),direct(full,3,seed,36,Basin::Limits{},std::nullopt,{cut}),resumed(partial,3,seed,36,Basin::Limits{},std::nullopt,{cut});
+    if(!run(base)||!run(direct)||run(resumed)||resumed.state()!=Basin::State::CaptureRequired||!resumed.boundary())return false;
+    const auto boundary=*resumed.boundary();
+    if(boundary.target[1]>=cropped[1]||boundary.activation<=2.0)return false;
+    const auto retained=resumed.metrics().settled_parts;
+    if(!resumed.extend(full,3)||!run(resumed)||retained==0)return false;
+    const auto prior=base.profile(),next=resumed.profile(),oracle=direct.profile();
+    if(!prior||!next||!oracle||next->floor_ticks!=prior->floor_ticks||next->ml!=oracle->ml||
+       !std::equal(prior->ml.begin(),prior->ml.end(),next->ml.begin())||resumed.section_cut_faces()!=direct.section_cut_faces())return false;
+    std::cout<<"HYD VARIABLE LOWER POCKET CORE PASS activation="<<boundary.activation<<" retained_parts="<<retained<<" exact_prefix=true direct_oracle=true ml="<<next->ml.back()<<"\n";
+    return true;
+}
 int main(){
+    CHECK(lower_pocket_resume());
     CHECK(fractional_terminal());
     CHECK(finite_resume(false,17));
     CHECK(finite_resume(true,256));

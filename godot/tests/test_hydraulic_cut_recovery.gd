@@ -436,6 +436,56 @@ func subband_case(mode: String="valid") -> bool:
         return t.status!="READY" and t.limit_ticks==16 and t.profile.capacity_ml==16000 and t.cache_receipt.is_empty() and t.conserved()
     return t.status=="READY" and t.reason=="CREST_FLOW_CACHE_OBSERVED" and t.cache_receipt.get("subband",false) and t.cache_receipt.higher_candidates.size()==1 and t.sections.size()==2 and t.distinct_cuts()==2 and t.profile.capacity_ml==16608 and t.stock_ml==16000 and t.conserved() and DRIVER.port_rate(t.sections[1],cap).free_lps>0.0
 
+class DeferredTrial extends DRIVER:
+    func _next_port() -> bool:
+        return true
+
+func deferred_nomination_case() -> bool:
+    var t:=DeferredTrial.new()
+    t.geo=Geo.new()
+    t.revision=0
+    t.generation=1
+    t.model_revision=0
+    t.model=Model.new()
+    t.profile=curve(16)
+    t._base=curve(8)
+    t.limit_ticks=16
+    t._same_epoch_extension=true
+    var old:=section(0)
+    t.sections.assign([old])
+    t.jobs.assign([Bed.new(0),Bed.new(0)])
+    var pos:=Vector3(0,1.03,0.75)
+    var down:=Vector3(0.5,0.78,0.75)
+    var fresh: Dictionary={"status":"OBSERVED_LOCAL_RIM","authorized":false,"revision":0,"generation":1,"position":pos,"approach":Vector3(-0.5,1.02,0.75),"downstream":down,"launch_path":PackedVector3Array([pos,down])}
+    t._mouths.assign([{"position":old.anchor},fresh])
+    t.port_ml.resize(2)
+    t.actual_lps.resize(2)
+    t._remainder.resize(2)
+    t.stock_ml=15000
+    t.input_ml=15000
+    t._requested_exact=1.038
+    t._scan=1
+    t._ridge_candidate={"port":0,"cap_m":1.0,"peak_m":1.04,"drop_m":0.16,"revision":0,"generation":1,"anchor":old.anchor,"forward":old.forward}
+    var inv: Dictionary={"status":"OBSERVED_LOCAL_INVENTORY","authorized":false,"partial":false,"samples":20,"mouths":[fresh.duplicate(true)]}
+    t._outlet_receipt={"receipt":inv,"revision":0,"generation":1,"cap_ticks":16}
+    if t._defer_subband_nomination("SDF_CELL_UNAVAILABLE") or not t._defer_subband_nomination("NO_LOCAL_SADDLE_CUT") or t.jobs.size()!=1 or t.sections.size()!=1 or not t.conserved():
+        return false
+    var measured:=old.duplicate(true)
+    measured.level_m=1.038
+    measured.right=PackedFloat64Array([0.,0.4,0.8,1.025,1.1])
+    measured.native_faces=PackedFloat64Array([0.5,0.8,1.0,0.8,1.0,1.038,0,0.5,0.8,1.0,1.038,0.5,1.038,0])
+    var cuts: Array[Dictionary]=[measured]
+    if t._crest_inventory_proof(inv,cuts,[],1.038).is_empty():
+        return false
+    measured.native_faces=PackedFloat64Array([-1.,0.8,-0.5,0.8,-0.5,1.038,0])
+    if not t._crest_inventory_proof(inv,cuts,[],1.038).is_empty():
+        return false
+    inv.mouths=[]
+    if not t._crest_inventory_proof(inv,cuts,[],1.038).is_empty():
+        return false
+    print("HYD AUTO DEFERRED NOMINATION FOCAL PASS no_saddle_only=true widened_native_face=true unowned_and_missing_rejected=true conserved=true")
+    return true
+
 func _run() -> void:
     var sections: Array[Dictionary]=[section(0),section(0.8)]
     var a:=receipt(0,-0.75)
@@ -487,6 +537,6 @@ func _run() -> void:
     print("HYD AUTO ADJACENT CREST FOCAL ","PASS" if adjacent_ok else "FAIL"," first_bank=true higher_candidates_retained=true lower_and_equal_block=true partial_stale_unknown_rejected=true")
     var subband_ok:=subband_case() and subband_case("partial") and subband_case("too_high") and subband_case("stale") and subband_case("prefix") and subband_case("unresolved")
     print("HYD AUTO SUBBAND RECONCILIATION FOCAL ","PASS" if subband_ok else "FAIL"," fractional=true two_ports=true high_deferred=true partial_stale_prefix_unresolved_rejected=true")
-    var all_ok:=subband_ok and extension and extension_prefix and extension_witness and higher_outlet and actual_inventory and crest_ok and adjacent_ok
+    var all_ok:=deferred_nomination_case() and subband_ok and extension and extension_prefix and extension_witness and higher_outlet and actual_inventory and crest_ok and adjacent_ok
     print("HYD AUTO COMMITTED EXTENSION FOCAL ","PASS" if all_ok else "FAIL"," canonical_retained=",extension," prefix_guard=",extension_prefix," witness_guard=",extension_witness," higher_outlet_candidate=",higher_outlet," higher_inventory_guard=",actual_inventory)
     quit(0 if ok and driver_ok and witness_driver and prefix_guard and epoch_guard and all_ok else 1)

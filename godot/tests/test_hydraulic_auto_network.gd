@@ -108,8 +108,64 @@ func fractional_case() -> bool:
     print("HYD AUTO FRACTIONAL LEDGER FOCAL PASS cap_m=",n.level(0)," exact_capacity_ml=",n.stocks[0]," conserved=",n.conserved())
     return n.conserved()
 
+func reciprocal_pair_case() -> bool:
+    var a: Dictionary={"anchor":Vector3(0,1,0),"forward":Vector2.RIGHT,"normal":Vector2(0,1),"revision":1,"generation":2,"control_m":1.0,"level_m":2.0,"native_rating":{"area_m2":1.0},"native_faces":PackedFloat64Array([0,1,1,1,1,2,1,0,1,1,2,0,2,1])}
+    var b:=a.duplicate(true)
+    b.forward=-a.forward
+    b.normal=-a.normal
+    # Opposite diagonal and different native connection activation.
+    b.native_faces=PackedFloat64Array([0,1,-1,1,0,2,1.1,-1,1,-1,2,0,2,1.1])
+    var shared:=INTERFACE.shared(a,b)
+    if shared.is_empty() or absf(float(shared.native_rating.area_m2)-1.0)>0.0001 or INTERFACE.local_rate(shared,1.9,1.3)<=0.0 or INTERFACE.local_rate(shared,1.3,1.9)>=0.0:
+        print("R9PAIR FAIL case 9")
+        return false
+    var smaller:=b.duplicate(true)
+    smaller.level_m=1.5
+    smaller.native_faces=PackedFloat64Array([0,1,-1,1,0,1.5,1.1,-1,1,-1,1.5,0,1.5,1.1])
+    smaller.native_rating.area_m2=0.5
+    if INTERFACE.shared(a,smaller).is_empty():
+        print("R9PAIR FAIL case 15")
+        return false
+    smaller.native_faces=PackedFloat64Array([0,1,-1,1,0,1.5,1.1])
+    smaller.native_rating.area_m2=0.25
+    if not INTERFACE.shared(a,smaller).is_empty():
+        print("R9PAIR FAIL case 19")
+        return false
+    var n:=NETWORK.new()
+    n.streaming_forward=true
+    var p:=curve(0,64,1000)
+    n.add_basin(p,58000)
+    n.add_basin(p)
+    var f:=n.add_link(0,1,0,1.0,5)
+    var r:=n.add_link(1,0,0,1.0,7)
+    if not n.step(0,0.0,PackedFloat64Array([280.0,0.0])):
+        return false
+    for i in 5:
+        if not n.step(0,0.0,PackedFloat64Array([0.0,0.0])):
+            return false
+    if not n.step(0,0.0,PackedFloat64Array([10.0,2.0])):
+        print("R9PAIR FAIL case 28")
+        return false
+    var pending:=n.transit_ml()
+    if pending<=0 or not n.reconcile_links(f,r,shared,0,b) or n.transit_ml()!=pending or n.links[r].superseded_by!=f or not n.links[f].reciprocal or n.links.size()!=2 or n.try_merge(f):
+        print("R9PAIR FAIL case 31")
+        return false
+    for tick in 500:
+        var q:=clampf((n.level(0)-n.level(1))*200.0,-100.0,100.0)
+        if not n.step(0,0.0,PackedFloat64Array([q,0.0])):
+            print("R9PAIR FAIL case 35")
+            return false
+        if n.groups()==1:
+            break
+    if n.groups()!=1 or n.transit_ml()!=0 or n.history.size()!=1 or n.links[r].delivered_ml<=0 or n.links[r].sent_ml!=200 or not n.conserved():
+        print("R9PAIR FAIL case 39")
+        return false
+    print("HYD AUTO RECIPROCAL PAIR FOCAL PASS common_aperture=true mixed_triangulation=true unequal_cap=true partial_rejected=true legacy_packets=",pending," merge_history=true conserved=true")
+    return true
+
+
 func _initialize() -> void:
-    if not check(fractional_case(),"fractional terminal ledger"):
+    if not check(reciprocal_pair_case() and fractional_case(),"reciprocal pair and fractional terminal ledger"):
         return
     if not check(streaming_case(),"forward arrival/cache/geometry expansion"):
         return

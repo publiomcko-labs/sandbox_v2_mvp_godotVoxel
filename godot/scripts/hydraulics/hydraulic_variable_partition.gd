@@ -8,7 +8,7 @@ const STORAGE=preload("res://scripts/hydraulics/hydraulic_storage_control.gd")
 const RATING=preload("res://scripts/hydraulics/hydraulic_variable_native_rating.gd")
 const MAX_RECOVERY_HYPOTHESES:=8
 
-static func crossings(s: Dictionary,path: PackedVector3Array) -> Array[Dictionary]:
+static func crossings(s: Dictionary,path: PackedVector3Array,observed_head: float=NAN) -> Array[Dictionary]:
     var out: Array[Dictionary]=[]
     for point in path:
         if not point.is_finite():
@@ -33,7 +33,8 @@ static func crossings(s: Dictionary,path: PackedVector3Array) -> Array[Dictionar
             continue
         var bed:=lerpf(side[j],side[j+1],v-j)
         var y:=lerpf(path[k].y,path[k+1].y,t)
-        if bed<=float(s.level_m) and y<=float(s.control_m)+MAX_CONTROL_DELTA and absf(y-bed)<=MAX_CONTROL_DELTA:
+        var ceiling:=float(s.control_m)+MAX_CONTROL_DELTA if not is_finite(observed_head) else minf(observed_head,float(s.level_m))
+        if bed<=float(s.level_m) and y<=ceiling+0.000001 and absf(y-bed)<=MAX_CONTROL_DELTA:
             out.append({"u":u,"bed":bed,"y":y,"segment":k})
     return out
 

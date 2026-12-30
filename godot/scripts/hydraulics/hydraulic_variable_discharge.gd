@@ -50,6 +50,7 @@ var limit_ticks: int
 var _requested: int
 var _requested_exact:=NAN
 var _subband_attempted: Dictionary={}
+var _subband_deferred: Array[Dictionary]=[]
 var _scan:=0
 var _expansions:=0
 var status:="IDLE"
@@ -116,6 +117,9 @@ func _crest_inventory_proof(receipt: Dictionary,measured: Array[Dictionary]=[],p
     if not _ridge_matches_cap() or receipt.get("status")!="OBSERVED_LOCAL_INVENTORY" or receipt.get("partial",true) or receipt.get("authorized",true):
         return {}
     var observed: Array=receipt.get("mouths",[])
+    for deferred in _subband_deferred:
+        if not observed.has(deferred):
+            return {}
     var cuts:=sections if measured.is_empty() else measured
     var cap:=float(_ridge_candidate.cap_m) if not is_finite(exact_cap) else exact_cap
     # A prior, still unpublished candidate cannot disappear merely because
@@ -130,6 +134,7 @@ func _crest_inventory_proof(receipt: Dictionary,measured: Array[Dictionary]=[],p
             print("HYD_LAB VARIABLE_CREST_CACHE_DEFER reason=UNRECONCILED_PREVIOUS_OUTLET position=",_mouths[i].get("position"))
             return {}
     var deferred: Array[Dictionary]=[]
+    var resolved: Array[Dictionary]=[]
     for mouth: Dictionary in observed:
         var pos: Vector3=mouth.get("position",Vector3.INF)
         if not pos.is_finite() or mouth.get("status")!="OBSERVED_LOCAL_RIM" or mouth.get("revision")!=revision or mouth.get("generation")!=generation or mouth.get("authorized",true):
@@ -155,9 +160,13 @@ func _crest_inventory_proof(receipt: Dictionary,measured: Array[Dictionary]=[],p
             if Vector2(pos.x-anchor.x,pos.z-anchor.z).length()>PARTITION.MAX_ANCHOR_DISTANCE:
                 continue
             var dir:=Vector2(downstream.x-approach.x,downstream.z-approach.z).normalized()
-            if dir.dot(cut.forward)<0.7071 or absf(pos.y-float(cut.control_m))>PARTITION.MAX_CONTROL_DELTA:
+            # At a measured widened terminal, a nomination at a higher
+            # transverse bed can belong to the SAME cut. Its physical
+            # crossing, connected face and bounded actual head must prove it.
+            var widened:=is_finite(exact_cap) and pos.y<exact_cap and pos.y>=float(cut.control_m)-PARTITION.MAX_CONTROL_DELTA
+            if dir.dot(cut.forward)<0.7071 or (not widened and absf(pos.y-float(cut.control_m))>PARTITION.MAX_CONTROL_DELTA):
                 continue
-            for crossing in PARTITION.crossings(cut,path):
+            for crossing in PARTITION.crossings(cut,path,exact_cap if widened else NAN):
                 if float(crossing.y)<=cap+0.001 and (not is_finite(exact_cap) or float(cut.control_m)<cap) and NATIVE_RATING.supports(faces,crossing.u,crossing.bed,cap):
                     if owner>=0 and owner!=i:
                         return {}
@@ -186,6 +195,7 @@ func _crest_inventory_proof(receipt: Dictionary,measured: Array[Dictionary]=[],p
                         owner=j
                         break
         if owner>=0:
+            resolved.append({"position":pos,"owner":owner})
             continue
         if pos.y<=float(_ridge_candidate.peak_m)+0.001:
             print("HYD_LAB VARIABLE_CREST_CACHE_DEFER reason=OUTLET_AT_OR_BELOW_CREST position=",pos," peak_m=",_ridge_candidate.peak_m)
@@ -198,6 +208,7 @@ func _crest_inventory_proof(receipt: Dictionary,measured: Array[Dictionary]=[],p
         proof.cap_m=exact_cap
         proof.subband=true
     proof.higher_candidates=deferred
+    proof.reconciled_candidates=resolved
     proof.inventory_samples=int(receipt.get("samples",0))
     return proof
 
@@ -261,6 +272,7 @@ func _try_subband() -> bool:
         port_ml.remove_at(i)
         actual_lps.remove_at(i)
         _remainder.remove_at(i)
+    _subband_deferred.clear()
     _subband_attempted[limit_ticks]=true
     _requested_exact=cap
     print("HYD_LAB VARIABLE_SUBBAND_REQUEST prior_cap_m=",float(limit_ticks)/16.0," cap_m=",cap," peak_m=",peak," candidates=",eligible," high_deferred=",deferred.size()," stock_ml=",stock_ml," revision=",revision)
@@ -676,7 +688,7 @@ static func _valid_capture_size(size: Vector3i) -> bool:
 # padding amortizes repeated edge visits; shrink padding to fit the
 # existing sample budget, never truncate the requested native root.
 static func capture_growth(lo: Vector3i,hi: Vector3i,target: Vector3i) -> Dictionary:
-    if target.y<lo.y or (target.x>=lo.x and target.x<hi.x and target.y>=lo.y and target.y<hi.y and target.z>=lo.z and target.z<hi.z):
+    if (target.x>=lo.x and target.x<hi.x and target.y>=lo.y and target.y<hi.y and target.z>=lo.z and target.z<hi.z):
         return {}
     var span:=hi-lo+Vector3i.ONE
     var pad:=clampi(maxi(span.x,span.z)>>2,4,MAX_CAPTURE_PAD)
@@ -736,7 +748,13 @@ func _continue_capture(w: Dictionary) -> bool:
     var t: Vector3i=w.target
     print("HYD_LAB VARIABLE_CAPTURE_FRONTIER target=",t," activation_m=",w.get("boundary_activation_m",NAN)," face=",w.get("boundary_face",[])," lo=",_lo," hi=",_hi," cap_ticks=",_requested," recaptures=",_expansions," active=",_active)
     if t.y<_lo.y:
-        return _fail("UNOBSERVED_LOWER_SOURCE")
+        # A lower pocket connected only above the published cap does not
+        # invalidate the already admitted prefix. Observe it using the
+        # SAME native frontier; exact prefix/disjointness still gate commit.
+        var activation:=float(w.get("boundary_activation_m",NAN))
+        if not bank_recovery_enabled or not _retaining_cuts() or not is_finite(activation) or activation<=STORAGE.cap_m(profile)+0.0001:
+            return _fail("UNOBSERVED_LOWER_SOURCE")
+        print("HYD_LAB VARIABLE_LOWER_CAPTURE target=",t," activation_m=",activation," retained_cap_m=",STORAGE.cap_m(profile)," prefix_required=true")
     if not bank_recovery_enabled:
         if _expansions>=MAX_RECAPTURES:
             return _retry_cuts("UNLISTED_OUTLET_OR_CAPTURE_LIMIT")
@@ -841,6 +859,34 @@ func _start_cuts() -> bool:
         print("HYD_LAB VARIABLE_COMMITTED_CUTS groups=",_groups," active=",_active," cap_ticks=",_requested)
     return _capture()
 
+# A failed NEW saddle nomination is not a published outlet. Try native
+# closure using the other cuts, but only a complete current inventory can
+# justify this. Every deferred nomination still has to cross an admitted
+# native face in _crest_inventory_proof, otherwise the whole transaction fails.
+func _defer_subband_nomination(why: String) -> bool:
+    if why!="NO_LOCAL_SADDLE_CUT" or not is_finite(_requested_exact) or not _ridge_matches_cap() or _scan<sections.size() or _scan>=jobs.size() or port_ml[_scan]!=0:
+        return false
+    if _outlet_receipt.get("cap_ticks")!=limit_ticks or _outlet_receipt.get("revision")!=revision or _outlet_receipt.get("generation")!=generation:
+        return false
+    var receipt: Dictionary=_outlet_receipt.get("receipt",{})
+    if receipt.get("status")!="OBSERVED_LOCAL_INVENTORY" or receipt.get("partial",true) or receipt.get("authorized",true):
+        return false
+    var candidate: Dictionary=_mouths[_scan]
+    var pos: Vector3=candidate.get("position",Vector3.INF)
+    if not pos.is_finite() or pos.y>=_requested_exact or candidate.get("revision")!=revision or candidate.get("generation")!=generation:
+        return false
+    if not receipt.get("mouths",[]).has(candidate):
+        return false
+    _subband_deferred.append(candidate.duplicate(true))
+    print("HYD_LAB VARIABLE_SUBBAND_CANDIDATE_DEFER position=",pos," reason=",why," native_inventory_required=true")
+    _mouths.remove_at(_scan)
+    jobs.remove_at(_scan)
+    port_ml.remove_at(_scan)
+    actual_lps.remove_at(_scan)
+    _remainder.remove_at(_scan)
+    _next_port()
+    return true
+
 # One work dispatch per rendered frame; publish only after every section and
 # the entire bounded shape agree. Unlisted boundary is not a dry wall.
 func work() -> bool:
@@ -854,6 +900,8 @@ func work() -> bool:
             return false
         var s: Dictionary=job.result()
         if s.get("status")!="OBSERVED_ADAPTIVE_SECTION":
+            if _defer_subband_nomination(str(s.get("reason",""))):
+                return false
             _remember_ridge(s)
             return _bank_retry("PORT_"+str(_scan+1)+"_"+str(s.get("reason")))
         var q:=STORAGE.rate(s,_request_height())

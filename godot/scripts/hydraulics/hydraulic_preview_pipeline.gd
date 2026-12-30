@@ -198,6 +198,9 @@ func result() -> Dictionary:
     if _phase=="LAB_RIM_SURVEY" and is_instance_valid(_rim):
         pending["survey_progress"]=_rim.progress()
     if _implicit_mode:
+        if not _rim_result.is_empty() and _request.get("lab_geometric_seed",false):
+            pending["observed_rim"]=_rim_result.duplicate(true)
+            pending["observed_dom_seed"]=(Vector3(_seed)+Vector3.ONE*0.5)/16.0
         pending["implicit_progress"]=_implicit_metrics
         pending["implicit_parts_exported"]=_implicit_cursor
     return pending
