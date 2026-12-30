@@ -1,4 +1,4 @@
-# R15 cross-compiler fixture recovery: explicit float32-derived constants and detailed assertions.
+# R15 cross-compiler fixture recovery: fixture avoids exact half-ml tie; strict profile equality retained.
 # Isolated runner: no engine rebuild, no changes to owner's worktree.
 param([string]$OwnerRoot='C:\Dev\sandbox-self-godot-voxel-fluids\sandbox_v3_clean',
       [string]$GodotExe='C:\Dev\sandbox-self-godot-voxel-fluids\godot_geo7\godot\bin\godot.windows.editor.x86_64.exe')

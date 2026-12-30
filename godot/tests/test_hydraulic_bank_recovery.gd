@@ -377,9 +377,9 @@ func _native_near_lattice_case() -> bool:
     bytes.resize(2*size.x*size.y*size.z)
     for z in size.z:
         for x in size.x:
-            var bed:=0 if absi(origin.x+x)<=2 and absi(origin.z+z)<=2 else 4
+            var bed_raw:=1 if absi(origin.x+x)<=2 and absi(origin.z+z)<=2 else 256
             for y in size.y:
-                bytes.encode_s16(2*((z*size.x+x)*size.y+y),64*(origin.y+y-bed))
+                bytes.encode_s16(2*((z*size.x+x)*size.y+y),64*(origin.y+y)-bed_raw)
     var seed:=Vector3(-0.125,0.125,-0.125)
     var other:=Vector3(0.125,0.125,0.125)
     var base: RefCounted=ClassDB.instantiate("DomainSnapshotProbe")

@@ -255,7 +255,9 @@ static bool near_lattice_cut(bool transpose,bool reverse,int budget){
     const DependencyRoot origin{-6,-2,-6},size{23,7,23};
     std::vector<std::uint8_t> bytes;
     for(int z=origin[2];z<origin[2]+size[2];++z)for(int x=origin[0];x<origin[0]+size[0];++x)for(int y=origin[1];y<origin[1]+size[1];++y){
-        const double bed=(std::abs(x)<=2&&std::abs(z)<=2)?0.0:4.0;
+        // One raw SDF unit offsets the flat bed from an exact half-ml
+        // rounding tie without modifying the remote near-lattice plane.
+        const double bed=(std::abs(x)<=2&&std::abs(z)<=2)?0.015625:4.0;
         const auto raw=static_cast<std::uint16_t>(int(64*(y-bed)));
         bytes.push_back(std::uint8_t(raw&255));bytes.push_back(std::uint8_t(raw>>8));
     }
