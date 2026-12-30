@@ -144,7 +144,7 @@ struct Twin {
         double ref_y = 0;
     };
     std::vector<Body> bodies;
-    std::size_t cache_hits = 0, local_recerts = 0;
+    std::size_t cache_hits = 0, local_recerts = 0, edit_absorbs = 0;
 };
 
 inline void twin_note_edit(Twin& tw, Vec3 lo, Vec3 hi, std::uint64_t rev) {
@@ -243,6 +243,7 @@ inline std::optional<Certified> make_scout_basin(Twin& tw, Vec3 pit, const std::
         if (body) break;
     }
     bool reuse = false;
+    std::optional<PitExtension> absorbed_ext;
     if (body) {
         if (body->landings.size() >= landings.size()) landings = body->landings;
         for (const Vec3& q : landings) {  // merge-group members that are not in the body yet
@@ -268,6 +269,14 @@ inline std::optional<Certified> make_scout_basin(Twin& tw, Vec3 pit, const std::
         }
         reuse = trust && !dirty && body->rev <= tw.terrain->revision() && !body->ext.knots.empty();
         dirty_seeds = extra.size();
+        if (dirty && trust && body->rev <= tw.terrain->revision() && body->ext.knots.size() >= 2) {
+            // The edit hands over the space it dug: add it to the body and rebuild only the capacity curve.
+            std::vector<EditBoxIn> boxes;
+            for (std::size_t i = body->edit_seq; i < tw.edits.size(); ++i)
+                if (box_hit(tw.edits[i].lo, tw.edits[i].hi, body->lo, body->hi, 2.0)) boxes.push_back({tw.edits[i].lo, tw.edits[i].hi});
+            absorbed_ext = absorb_edit_boxes(tw.terrain->view(), body->ext, body->ref_y, boxes, pp);
+            if (absorbed_ext) { reuse = true; extra.clear(); dirty_seeds = 0; ++tw.edit_absorbs; }
+        }
     }
     double ref_y = 1e30;
     std::vector<Vec3> seeds;
@@ -277,7 +286,7 @@ inline std::optional<Certified> make_scout_basin(Twin& tw, Vec3 pit, const std::
     for (const Vec3& q : extra) seeds.push_back({q.x, q.y + 0.25, q.z});
     PitExtension ext;
     if (reuse) {
-        ext = body->ext;
+        ext = absorbed_ext ? *absorbed_ext : body->ext;
         ref_y = body->ref_y;
         ++tw.cache_hits;
     } else {
@@ -974,7 +983,7 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
                 "|basins=" + std::to_string(nb) + "|before_L=" + std::to_string(static_cast<long long>(before)) + "|flying_L=" +
                 std::to_string(static_cast<long long>(flying)) + "|merges=" + std::to_string(tw.merges) + "|blocked=" +
                 std::to_string(tw.blocked_rims.size()) + "|bodies=" + std::to_string(tw.bodies.size()) + "|hits=" + std::to_string(tw.cache_hits) +
-                "|runs=" + std::to_string(tw.pit_runs));
+                "|runs=" + std::to_string(tw.pit_runs) + "|absorbs=" + std::to_string(tw.edit_absorbs));
             if (tw.rebuild_log.size() > 120) tw.rebuild_log.erase(tw.rebuild_log.begin());
         }
         rep.openings_total = core.openings().size();

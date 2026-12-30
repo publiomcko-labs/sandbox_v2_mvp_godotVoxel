@@ -34,6 +34,35 @@ int main() {
         std::cout << "pit spill: y=" << e.spill_y << " at x=" << e.spill_at.x << " extra=" << e.knots.back().extra_litres
                   << " cells=" << e.cells << "\n";
     }
+    {   // edit carve inside a certified body: the edit hands over its space, no flood
+        const auto carved = [](Vec3 p) -> std::optional<double> {
+            if (p.x > -1 && p.x <= 0 && p.z > 1 && p.z < 2 && p.y > 0.0 && p.y <= 1.0) return 1.0;  // a niche in the pit wall
+            return world(p, true, false);
+        };
+        TerrainView before{[](Vec3 p) { return world(p, true, false); }, [](Vec3) { return std::uint64_t{0}; }};
+        TerrainView after{carved, [](Vec3) { return std::uint64_t{0}; }};
+        const PitExtension e0 = certify_basin(before, {{2.0, 0.25, 2.0}}, 0.5);
+        CHECK(e0.state == PitExtension::State::Spill);
+        const auto up = absorb_edit_boxes(after, e0, 0.5, {{{-1.0, 0.0, 1.0}, {0.0, 1.0, 2.0}}});
+        CHECK(up.has_value());
+        const PitExtension full = certify_basin(after, {{2.0, 0.25, 2.0}}, 0.5);
+        if (up) {
+            CHECK(up->knots.size() == full.knots.size());
+            CHECK(!up->knots.empty() && !full.knots.empty());
+            if (!up->knots.empty() && !full.knots.empty())
+                CHECK(std::abs(up->knots.back().extra_litres - full.knots.back().extra_litres) < 1.0);
+            CHECK(std::abs(up->spill_y - e0.spill_y) < 1e-9);
+            std::cout << "absorb: " << e0.knots.back().extra_litres << " -> " << up->knots.back().extra_litres << " (full " << full.knots.back().extra_litres << ")\n";
+        }
+        // an edit that opens the wall to the outside is not an inner carve
+        const auto opened = [](Vec3 p) -> std::optional<double> {
+            if (p.x > -1 && p.x <= 0 && p.z > 1 && p.z < 2 && p.y > 0.0 && p.y <= 1.0) return 1.0;
+            if (p.x > -3 && p.x <= -1 && p.z > 1 && p.z < 2 && p.y > 0.0 && p.y <= 1.0) return 1.0;  // tunnel beyond the box
+            return world(p, true, false);
+        };
+        TerrainView after2{opened, [](Vec3) { return std::uint64_t{0}; }};
+        CHECK(!absorb_edit_boxes(after2, e0, 0.5, {{{-1.0, 0.0, 1.0}, {0.0, 1.0, 2.0}}}).has_value());
+    }
     {
         TerrainView t{[](Vec3 p) { return world(p, false, false); }, [](Vec3) { return std::uint64_t{0}; }};
         PitParams pp;

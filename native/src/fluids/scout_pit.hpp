@@ -12,6 +12,8 @@
 #include "scout_link.hpp"
 
 #include <algorithm>
+#include <array>
+#include <optional>
 #include <cmath>
 #include <cstdint>
 #include <queue>
@@ -338,6 +340,129 @@ inline PitExtension certify_basin(const TerrainView& t, const std::vector<Vec3>&
     }
     out.state = PitExtension::State::Closed;
     out.cells = seen.size();
+    return out;
+}
+
+// Incremental edit absorption. An edit that carves INSIDE a certified body hands over the space it dug:
+// the new free cells joined to the body are added to its layers and only the capacity curve (volume per level)
+// is rebuilt - no flood. Returns nullopt when the edit is not a closed inner carve (it filled body cells, it
+// opened onto free space outside the edit box below the rim = a breach, unknown terrain, a lowered floor beyond
+// the layer window...), and the caller recertifies as before.
+struct EditBoxIn {
+    Vec3 lo, hi;
+};
+inline std::optional<PitExtension> absorb_edit_boxes(const TerrainView& t, const PitExtension& old, double ref_y,
+                                                     const std::vector<EditBoxIn>& boxes, const PitParams& p = {}) {
+    if (old.knots.size() < 2 || old.layer_cells.empty() || boxes.empty()) return std::nullopt;
+    const double c = p.cell_m;
+    const auto pack = [](std::int64_t x, std::int64_t y, std::int64_t z) {
+        return (static_cast<std::uint64_t>(x + (1 << 20)) << 42) | (static_cast<std::uint64_t>(y + (1 << 20)) << 21) |
+               static_cast<std::uint64_t>(z + (1 << 20));
+    };
+    const auto centre = [&](std::int64_t x, std::int64_t y, std::int64_t z) {
+        return Vec3{(static_cast<double>(x) + 0.5) * c, ref_y + (static_cast<double>(y) + 0.5) * c, (static_cast<double>(z) + 0.5) * c};
+    };
+    const std::int64_t top = old.layer_min + static_cast<std::int64_t>(old.layer_cells.size());  // exclusive
+    std::unordered_set<std::uint64_t> body;
+    for (std::size_t li = 0; li < old.layer_cells.size(); ++li)
+        for (const auto& [cx, cz] : old.layer_cells[li])
+            body.insert(pack(static_cast<std::int64_t>(std::floor(cx / c)), old.layer_min + static_cast<std::int64_t>(li),
+                             static_cast<std::int64_t>(std::floor(cz / c))));
+    const auto in_boxes = [&](const Vec3& q) {
+        for (const EditBoxIn& b : boxes)
+            if (q.x >= b.lo.x - 0.5 * c && q.x <= b.hi.x + 0.5 * c && q.y >= b.lo.y - 0.5 * c && q.y <= b.hi.y + 0.5 * c &&
+                q.z >= b.lo.z - 0.5 * c && q.z <= b.hi.z + 0.5 * c)
+                return true;
+        return false;
+    };
+    // 1. body cells under the edit must still be free (an edit that filled the body is not handled here).
+    for (const EditBoxIn& b : boxes) {
+        const std::int64_t x0 = static_cast<std::int64_t>(std::floor((b.lo.x - c) / c)), x1 = static_cast<std::int64_t>(std::floor((b.hi.x + c) / c));
+        const std::int64_t z0 = static_cast<std::int64_t>(std::floor((b.lo.z - c) / c)), z1 = static_cast<std::int64_t>(std::floor((b.hi.z + c) / c));
+        for (std::int64_t y = old.layer_min; y < top; ++y)
+            for (std::int64_t x = x0; x <= x1; ++x)
+                for (std::int64_t z = z0; z <= z1; ++z) {
+                    if (!body.count(pack(x, y, z))) continue;
+                    const auto sd = t.sdf(centre(x, y, z));
+                    if (!sd || *sd <= 0.0) return std::nullopt;
+                }
+    }
+    // 2. candidate free cells inside the boxes that are not body yet (layers up to the rim layer).
+    static const int D[6][3] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+    std::unordered_set<std::uint64_t> cand;
+    std::vector<std::array<std::int64_t, 3>> cand_list;
+    std::int64_t lowest = old.layer_min;
+    for (const EditBoxIn& b : boxes) {
+        const std::int64_t x0 = static_cast<std::int64_t>(std::floor((b.lo.x - c) / c)), x1 = static_cast<std::int64_t>(std::floor((b.hi.x + c) / c));
+        const std::int64_t z0 = static_cast<std::int64_t>(std::floor((b.lo.z - c) / c)), z1 = static_cast<std::int64_t>(std::floor((b.hi.z + c) / c));
+        const std::int64_t y0 = static_cast<std::int64_t>(std::floor((b.lo.y - c - ref_y) / c)), y1 = static_cast<std::int64_t>(std::floor((b.hi.y + c - ref_y) / c));
+        if ((x1 - x0 + 1) * (z1 - z0 + 1) * (y1 - y0 + 1) > 20000) return std::nullopt;  // not a local edit
+        for (std::int64_t y = y0; y <= y1 && y < top; ++y)
+            for (std::int64_t x = x0; x <= x1; ++x)
+                for (std::int64_t z = z0; z <= z1; ++z) {
+                    if (!in_boxes(centre(x, y, z)) || body.count(pack(x, y, z)) || cand.count(pack(x, y, z))) continue;
+                    const auto sd = t.sdf(centre(x, y, z));
+                    if (!sd) return std::nullopt;
+                    if (*sd <= 0.0) continue;
+                    cand.insert(pack(x, y, z));
+                    cand_list.push_back({x, y, z});
+                }
+    }
+    // 3. the candidates joined to the body (flood through candidates only). A free neighbour outside the boxes
+    //    and not in the body, below the rim layer, means the carve opens onto other space: not an inner carve.
+    std::unordered_set<std::uint64_t> added;
+    std::vector<std::array<std::int64_t, 3>> stack;
+    for (const auto& q : cand_list)
+        for (const auto& d : D)
+            if (body.count(pack(q[0] + d[0], q[1] + d[1], q[2] + d[2]))) {
+                if (added.insert(pack(q[0], q[1], q[2])).second) stack.push_back(q);
+                break;
+            }
+    std::vector<std::array<std::int64_t, 3>> add_list;
+    while (!stack.empty()) {
+        const auto q = stack.back();
+        stack.pop_back();
+        add_list.push_back(q);
+        lowest = std::min(lowest, q[1]);
+        for (const auto& d : D) {
+            const std::int64_t nx = q[0] + d[0], ny = q[1] + d[1], nz = q[2] + d[2];
+            const std::uint64_t k = pack(nx, ny, nz);
+            if (body.count(k) || added.count(k)) continue;
+            if (ny >= top) continue;  // above the rim: air over the body, same as for existing body cells
+            if (cand.count(k)) {
+                added.insert(k);
+                stack.push_back({nx, ny, nz});
+                continue;
+            }
+            const auto sd = t.sdf(centre(nx, ny, nz));
+            if (!sd) return std::nullopt;
+            if (*sd > 0.0) return std::nullopt;  // opens onto free space outside the edit: breach / new connection
+        }
+    }
+    if (add_list.empty()) return std::nullopt;  // nothing joined the body (unchanged or unrelated)
+    // 4. rebuild layers and the capacity curve.
+    PitExtension out = old;
+    if (lowest < old.layer_min) {
+        const std::size_t shift = static_cast<std::size_t>(old.layer_min - lowest);
+        out.layer_cells.insert(out.layer_cells.begin(), shift, {});
+        out.layer_min = lowest;
+        out.floor_y = ref_y + static_cast<double>(lowest) * c;
+    }
+    for (const auto& q : add_list) {
+        const std::size_t li = static_cast<std::size_t>(q[1] - out.layer_min);
+        if (li >= out.layer_cells.size()) return std::nullopt;
+        out.layer_cells[li].emplace_back((static_cast<double>(q[0]) + 0.5) * c, (static_cast<double>(q[2]) + 0.5) * c);
+        if (out.layer_cells[li].size() >= p.max_layer_cells) return std::nullopt;
+    }
+    const double cell_l = c * c * c * 1000.0;
+    out.knots.clear();
+    out.knots.push_back({out.floor_y, 0});
+    double total = 0;
+    for (std::size_t k = 1; k < out.layer_cells.size(); ++k) {
+        total += cell_l * static_cast<double>(out.layer_cells[k - 1].size());
+        out.knots.push_back({ref_y + static_cast<double>(out.layer_min + static_cast<std::int64_t>(k)) * c, total});
+    }
+    out.cells = old.cells + add_list.size();
     return out;
 }
 }  // namespace sandbox::scout
