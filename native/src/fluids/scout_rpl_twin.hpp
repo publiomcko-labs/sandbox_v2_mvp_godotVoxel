@@ -118,6 +118,7 @@ struct Twin {
     double last_rebuild_s = -1e9;
     double last_block_s = -1e9;
     std::map<std::string, Vec3> absorbed;  // RPL basins that became part of a scout body: id -> anchor point
+    std::vector<Vec3> breach_rims;                     // exits dug by edits (never walled as false rims)
     std::vector<Vec3> blocked_rims;                    // rims whose scout landed back in their own body
     std::vector<std::vector<Vec3>> merge_groups;       // landing points of pits that proved to be one basin
     std::size_t merges = 0;
@@ -159,10 +160,9 @@ inline bool box_hit(Vec3 alo, Vec3 ahi, Vec3 blo, Vec3 bhi, double m) {
 }
 
 // A rim next to a player edit is a real exit (the hole the edit dug), never a false rim to wall off.
-inline bool near_edit(const Twin& tw, Vec3 p, double m = 3.0) {
-    const std::size_t n = tw.edits.size();  // only the latest few edits: an old hole is part of the terrain by now
-    for (std::size_t i = n > 3 ? n - 3 : 0; i < n; ++i)
-        if (box_hit(tw.edits[i].lo, tw.edits[i].hi, p, p, m)) return true;
+inline bool near_edit(const Twin& tw, Vec3 p, double m = 2.5) {
+    for (const Vec3& b : tw.breach_rims)
+        if (std::abs(b.x - p.x) < m && std::abs(b.z - p.z) < m && std::abs(b.y - p.y) < 2.0) return true;
     return false;
 }
 
@@ -345,6 +345,7 @@ inline std::optional<Certified> make_scout_basin(Twin& tw, Vec3 pit, const std::
             const double dx = br.x - cen.x, dz = br.z - cen.z, n = std::sqrt(dx * dx + dz * dz);
             ext.spill_dir = n > 1e-9 ? Vec3{dx / n, 0, dz / n} : Vec3{1, 0, 0};
             ext.reason = "breach:" + why;
+            if (tw.breach_rims.size() < 32) tw.breach_rims.push_back(ext.spill_at);
         }
         if (ext.knots.size() < 2) {
         provisional = true;
@@ -636,6 +637,7 @@ inline void pit_extend(Twin& tw, const sandbox::rpl::ReservoirSystem& sim, doubl
                 ext2.reason = "breach_rpl:" + ext.reason;
                 ext2.spill_y = std::max(best.y, b.floor_y_m + 0.1);
                 ext2.spill_at = {best.x, ext2.spill_y, best.z};
+                if (tw.breach_rims.size() < 32) tw.breach_rims.push_back(ext2.spill_at);
                 const double dx = best.x - cen.x, dz = best.z - cen.z, nn = std::sqrt(dx * dx + dz * dz);
                 ext2.spill_dir = nn > 1e-9 ? Vec3{dx / nn, 0, dz / nn} : Vec3{1, 0, 0};
             }
