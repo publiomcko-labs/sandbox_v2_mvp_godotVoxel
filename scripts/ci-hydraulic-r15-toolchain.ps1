@@ -65,3 +65,7 @@ if ($python) {
 }
 $needs=(-not $scons -and -not $python)
 "needs_python=$($needs.ToString().ToLowerInvariant())" | Tee-Object -FilePath $log -Append | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+# A negative executable probe is expected; the discovery result is in GITHUB_OUTPUT.
+# Prevent the Actions PowerShell wrapper from inheriting a probe's exit code.
+exit 0
