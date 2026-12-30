@@ -1,0 +1,47 @@
+name: Hydraulic R14 evidence recovery
+on:
+  push:
+    branches: [exp/v3-clean-hydraulics]
+    paths:
+      - '.github/workflows/hydraulic-r14-evidence-recovery.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  recover:
+    runs-on: [sandbox-v3-cpu, cpu-only]
+    timeout-minutes: 5
+    steps:
+      # Do not checkout: git clean would destroy the original receipts.
+      - name: Authenticate and recover only R14 evidence
+        id: recover
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $src='C:\actions-runners\sandbox-v3\cpu-01\_work\sandbox_v2_mvp_godotVoxel\sandbox_v2_mvp_godotVoxel\ci-hydraulic-r13-evidence'
+          $expected='b98828973ef1e1d8a4ff28974bc563166b7e261b'
+          if (-not (Test-Path -LiteralPath "$src/source.txt")) { throw 'Original R14 evidence missing or not readable on this runner; do not rebuild' }
+          if ((Get-Content -LiteralPath "$src/source.txt" -First 1).Trim() -ne $expected) { throw 'Source mismatch; refuse unrelated evidence' }
+          if (-not (Select-String -LiteralPath "$src/r13_reuse.txt" -Pattern '^HYD CI R13 REUSE PASS' -Quiet)) { throw 'R13 receipt missing' }
+          if (-not (Select-String -LiteralPath "$src/runtime.log" -Pattern '^HYD_LAB CI_REPLAY_END elapsed_ms=840061 tick=59109 target_reached=false' -Quiet)) { throw 'Original replay receipt mismatch' }
+          if (-not (Select-String -LiteralPath "$src/post_outlet_audit.log" -Pattern '^HYD R14 POST_OUTLET INCONCLUSIVE reason=PENDING_D_OR_E_EXPANSION_NOT_PUBLISHED' -Quiet)) { throw 'Original audit receipt mismatch' }
+          $dst=Join-Path $env:RUNNER_TEMP ('hyd-r14-evidence-'+$env:GITHUB_RUN_ID)
+          New-Item -ItemType Directory -Path $dst -ErrorAction Stop | Out-Null
+          foreach ($file in @('source.txt','native_base.txt','r13_reuse.txt','engine.txt','dll.txt','import.log','import.stderr.log','auto_session.log','auto_session.stderr.log','audit_focal.log','audit_focal.stderr.log','runtime.log','runtime.stderr.log','runtime_summary.log','network_history.bin','post_outlet_audit.log','post_outlet_audit.stderr.log','timings.log')) {
+            $orig=Join-Path $src $file
+            $copy=Join-Path $dst $file
+            $a=(Get-FileHash -LiteralPath $orig -Algorithm SHA256).Hash
+            Copy-Item -LiteralPath $orig -Destination $copy -ErrorAction Stop
+            $b=(Get-FileHash -LiteralPath $copy -Algorithm SHA256).Hash
+            if ($a -ne $b) { throw "Copy mismatch: $file" }
+            "$a  $file" | Add-Content "$dst/recovery_sha256.txt"
+          }
+          "HYD R14 RECOVERY PASS original_run=52813343230 source=$expected runner=$env:RUNNER_NAME read_only=true" | Tee-Object -FilePath "$dst/recovery.txt"
+          "path=$dst" >> $env:GITHUB_OUTPUT
+      - name: Upload original receipts
+        uses: actions/upload-artifact@v4
+        with:
+          name: hydraulic-auto-r14-original-52813343230
+          path: ${{ steps.recover.outputs.path }}
+          if-no-files-found: error
+          retention-days: 14
