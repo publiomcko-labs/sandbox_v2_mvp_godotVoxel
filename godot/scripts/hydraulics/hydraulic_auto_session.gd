@@ -401,10 +401,14 @@ func _update_growth_forecast(rates: PackedFloat64Array) -> void:
             continue
         var demand:=rates[i]
         var actual: float=e.q_lps
-        if demand>0.0:
-            _forecast_net_lps[e.b]+=demand
-        elif demand<0.0:
-            _forecast_net_lps[e.a]-=demand
+        # Preserve the independent lookahead policy. A merged receiver
+        # must also forecast any actual supplemental crest-cache supply.
+        var receiver:=int(e.b if actual>=0.0 else e.a)
+        var inbound:=actual if absf(actual)>absf(demand) and ledger.members(receiver).size()>1 else demand
+        if inbound>0.0:
+            _forecast_net_lps[e.b]+=inbound
+        elif inbound<0.0:
+            _forecast_net_lps[e.a]-=inbound
         if actual>0.0:
             _forecast_net_lps[e.a]-=actual
         elif actual<0.0:
@@ -440,18 +444,30 @@ func _reciprocal_growth_need(i: int) -> Dictionary:
     return {}
 
 func _growth_need(i: int) -> Dictionary:
-    if not current() or ledger.members(i).size()!=1:
+    if not current():
         return {}
+    var ids:=ledger.members(i)
     var cap:=STORAGE.cap_m(ledger.profiles[i])
+    if ids.size()>1:
+        # Expand the limiting published leaf, not every member. The
+        # shared native aperture still limits combined storage until both
+        # sides have reconciled their next observed band.
+        var common:=ledger._cap(ids)
+        if cap>common+0.0001:
+            return {}
+        cap=common
     var head:=ledger.level(i)
-    var net:=_forecast_net_lps[i] if i<_forecast_net_lps.size() else 0.0
-    if i==0 and source_on:
+    var net:=0.0
+    for j in ids:
+        if j<_forecast_net_lps.size():
+            net+=_forecast_net_lps[j]
+    if ids.has(0) and source_on:
         net+=source_lps
     var horizon:=GEOMETRY_LOOKAHEAD_REAL_S*float(speed)
     var interface_need:=_reciprocal_growth_need(i)
     if not interface_need.is_empty():
         return {"reason":"RECIPROCAL_APERTURE_LOOKAHEAD","head_m":head,"cap_m":cap,"stock_ml":ledger.stocks[i],"reserved_ml":ledger.incoming_ml(i),"room_ml":ledger.room(i),"net_lps":net,"horizon_sim_s":horizon,"interface":interface_need}
-    var near: bool=ledger.stocks[i]>0 and head>=cap-0.015
+    var near: bool=ledger._sum(ids)>0 and head>=cap-0.015
     # Preserve the old physical-level fallback; forecast does not allow
     # unobserved capacity or manufacture mass. No expansion from a dry,
     # un-fed receiver or from a settled zero-net-flow condition.
@@ -463,7 +479,7 @@ func _growth_need(i: int) -> Dictionary:
     if not near and float(effective_room)>maxf(0.0,net)*1000.0*horizon:
         return {}
     var reserved_ml:=incoming if ledger.streaming_forward else int(ledger.profiles[i].capacity_ml)-ledger.stocks[i]-room_ml
-    return {"reason":"NEAR_CAP" if near else "COMMITTED_LOOKAHEAD","head_m":head,"cap_m":cap,"stock_ml":ledger.stocks[i],"reserved_ml":reserved_ml,"room_ml":room_ml,"net_lps":net,"horizon_sim_s":horizon}
+    return {"reason":"MERGED_LOOKAHEAD" if ids.size()>1 else "NEAR_CAP" if near else "COMMITTED_LOOKAHEAD","head_m":head,"cap_m":cap,"stock_ml":ledger._sum(ids),"reserved_ml":reserved_ml,"room_ml":room_ml,"net_lps":net,"horizon_sim_s":horizon}
 
 func work() -> void:
     if not current() or nodes.is_empty():
@@ -959,9 +975,37 @@ func _refresh_flow_cache() -> void:
         if not ledger.cache_edges.has(id):
             print("HYD_LAB AUTO_CREST_CACHE_DISARMED basin=",int(id)+1," tick=",ledger.tick," retained_ml=",ledger.flow_cache[id])
 
+# Only current published terminal geometry with every known outlet
+# accounted for may opt into dynamic common-pool approximation.
+func _refresh_dynamic_candidates() -> void:
+    for j in ledger.links.size():
+        var e:=ledger.links[j]
+        if not e.reciprocal or e.has("superseded_by"):
+            continue
+        var a:=int(e.a)
+        var b:=int(e.b)
+        var shared: Dictionary=e.receipt.get("shared_section",{})
+        var receiver:=int(e.receipt.get("receiver_port",-1))
+        var ok: bool=not nodes[a].base and not nodes[b].base and receiver>=0 and shared.get("revision",-1)==revision and shared.get("generation",-1)==generation and shared.has("native_rating")
+        if ok:
+            for id in [a,b]:
+                var expected:=int(e.port) if id==a else receiver
+                if expected<0 or expected>=nodes[id].sections.size():
+                    ok=false
+                    break
+                for k in nodes[id].sections.size():
+                    if nodes[id].sections[k].has("alias_of"):
+                        continue
+                    var key:=Vector2i(id,k)
+                    if k!=expected or not ports.has(key) or ports[key].state!="LINKED" or ports[key].get("edge",-1)!=j:
+                        ok=false
+                        break
+        e.dynamic_terminal_observed=ok
+
 func step() -> bool:
     if not current() or not fault.is_empty():
         return false
+    _refresh_dynamic_candidates()
     var rates:=PackedFloat64Array()
     # Same pre-step heads and rating used by hydraulic allocation. Sampling
     # at 10 simulated seconds is independent of frame rate and F8 speed.
@@ -1022,7 +1066,7 @@ func step() -> bool:
             print("HYD_LAB AUTO_EXTENDED_CASCADE PASS basins=",chain.basins," edges=",chain.edges," delivered_ml=",chain.delivered_ml," tick=",ledger.tick," conserved=",ledger.conserved())
     for i in range(_history_seen,ledger.history.size()):
         var event: Dictionary=ledger.history[i]
-        print("HYD_LAB AUTO_",event.kind," PASS event=",event.id," members=",event.members," edge=",event.edge+1," head_m=",event.head_m," stock_ml=",event.stock_ml," conserved=",ledger.conserved())
+        print("HYD_LAB AUTO_",event.kind," PASS event=",event.id," members=",event.members," edge=",event.edge+1," head_m=",event.head_m," stock_ml=",event.stock_ml," conserved=",ledger.conserved()," dynamic=",event.interface.has("dynamic_merge")," dynamic_proof=",event.interface.get("dynamic_merge",{})," release_reason=",event.interface.get("dynamic_release_reason",""))
     _history_seen=ledger.history.size()
     _reciprocal_links()
     return true

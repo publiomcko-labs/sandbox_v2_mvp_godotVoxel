@@ -475,6 +475,57 @@ func _reciprocal_prefetch_case(terrain: Node3D) -> bool:
     s.close()
     return true
 
+func _merged_prefetch_case(terrain: Node3D) -> bool:
+    var s:=SESSION.new(Geo.new(),terrain,0,1)
+    var empty: Array[Dictionary]=[]
+    if s.admit(Model.new(0),empty,Vector3.ZERO)!=0 or s.admit(Model.new(1),empty,Vector3(10,0,0))!=1:
+        return false
+    var full: Dictionary=s.ledger.profiles[0].duplicate(true)
+    var small:=full.duplicate(true)
+    small.ceiling_ticks=32
+    small.capacity_samples_ml=full.capacity_samples_ml.slice(0,33)
+    small.capacity_ml=small.capacity_samples_ml[-1]
+    s.ledger.profiles[0]=small
+    # Fixture start with the same independently measured wet head.
+    s.ledger.stocks[0]=30000
+    s.ledger.stocks[1]=30000
+    s.ledger.input_ml=60000
+    s.nodes[0].base=false
+    s.nodes[1].base=false
+    var a:=_interface_section(2.0,false)
+    var b:=_interface_section(4.0,true)
+    s.nodes[0].sections=[a]
+    s.nodes[1].sections=[b]
+    var shared:=SESSION.INTERFACE.shared(a,b)
+    var edge:=s.ledger.add_link(0,1,0,1.0,5)
+    if shared.is_empty() or not s.ledger.reconcile_links(edge,-1,shared,0,b) or not s.ledger.try_merge(edge):
+        return false
+    s.ports[Vector2i(0,0)]={"state":"LINKED","edge":edge}
+    s.ports[Vector2i(1,0)]={"state":"LINKED","edge":edge}
+    s._refresh_dynamic_candidates()
+    if not s.ledger.links[edge].dynamic_terminal_observed:
+        return false
+    s.nodes[0].sections.append({"anchor":Vector3(3,2,0)})
+    s._refresh_dynamic_candidates()
+    if s.ledger.links[edge].dynamic_terminal_observed:
+        return false
+    s.nodes[0].sections.pop_back()
+    s._forecast_net_lps=PackedFloat64Array([0.0,1.0])
+    var need:=s._growth_need(0)
+    if need.get("reason")!="MERGED_LOOKAHEAD" or need.net_lps!=1.0 or need.stock_ml!=60000 or need.room_ml!=4000 or not s._growth_need(1).is_empty():
+        return false
+    var before:=s.ledger.stocks.duplicate()
+    if not s.ledger.replace_profile(0,full) or s.ledger.room(0)!=4000:
+        return false
+    s.nodes[0].sections=[_interface_section(4.0,false)]
+    s.nodes[0].ready_count+=1
+    s._reciprocal_links()
+    if s.ledger.room(1)!=68000 or s.ledger.stocks!=before or s.ledger.groups()!=1 or not s.ledger.conserved():
+        return false
+    print("HYD AUTO MERGED PREFETCH FOCAL PASS limiting_leaf=true shared_cap_guard=true aggregate_forecast=true unresolved_port_guard=true stocks_preserved=true conserved=true")
+    s.close()
+    return true
+
 func _crest_cache_policy(terrain: Node3D) -> bool:
     var s:=SESSION.new(Geo.new(),terrain,0,1)
     var empty: Array[Dictionary]=[]
@@ -526,6 +577,10 @@ func _run() -> void:
         return
     if not _reciprocal_prefetch_case(terrain):
         push_error("HYD AUTO RECIPROCAL PREFETCH FAIL")
+        quit(1)
+        return
+    if not _merged_prefetch_case(terrain):
+        push_error("HYD AUTO MERGED PREFETCH FAIL")
         quit(1)
         return
     if not _prefetch_case(terrain):

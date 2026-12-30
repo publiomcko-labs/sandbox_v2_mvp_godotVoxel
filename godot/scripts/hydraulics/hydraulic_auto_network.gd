@@ -3,8 +3,14 @@ extends RefCounted
 # by equalization. A group is the connected component of wet internal cuts.
 const STORAGE=preload("res://scripts/hydraulics/hydraulic_storage_control.gd")
 const CURVE=preload("res://scripts/hydraulics/hydraulic_backwater_control.gd")
+const INTERFACE=preload("res://scripts/hydraulics/hydraulic_auto_interface.gd")
 const DT:=0.1
 const HEAD_EPS:=0.002
+# Coarse common-pool approximation only at a witnessed submerged aperture.
+# Each leaf may move by at most a quarter of its actual local height band.
+# This does not change HEAD_EPS or the independent exchange rating.
+const DYNAMIC_BAND_FRACTION:=0.25
+const DYNAMIC_REVIEW_TICKS:=10
 const LIMIT:=9000000000000000
 const CASCADE_MIN_DELIVERED_ML:=1000
 var profiles: Array[Dictionary]=[]
@@ -273,6 +279,14 @@ func _cap(ids: Array[int]) -> float:
     var h:=INF
     for i in ids:
         h=minf(h,STORAGE.cap_m(profiles[i]))
+    # An internal aperture is part of the group's validated envelope.
+    # Retain the lower common cut until both sides have published more.
+    if ids.size()>1:
+        for e in links:
+            if e.internal and ids.has(int(e.a)) and ids.has(int(e.b)):
+                var joint: Dictionary=e.receipt.get("shared_section",{})
+                if joint.has("level_m"):
+                    h=minf(h,float(joint.level_m))
     return h
 
 func _head(ids: Array[int],v: int) -> float:
@@ -337,9 +351,113 @@ func _event(kind: String,edge: int,ids: Array[int],before: PackedInt64Array,head
         old.append({"id":i,"profile":profiles[i].duplicate(true),"stock_ml":before[i]})
     history.append({"id":history.size()+1,"kind":kind,"tick":tick,"edge":edge,"members":ids.duplicate(),"leaves":old,"interface":links[edge].duplicate(true),"head_m":head,"stock_ml":_sum(ids),"transit_ml":transit_ml()})
 
-func try_merge(edge: int) -> bool:
+# Dynamic grouping is deliberately confined to a terminal pair: no hidden
+# head loss may be erased along a through-flow route or an unresolved cut.
+func _dynamic_terminal(edge: int) -> bool:
     var e:=links[edge]
-    if e.internal or not e.reciprocal or e.delay!=0:
+    if not streaming_forward or not e.get("dynamic_terminal_observed",false) or e.get("reciprocal_pending",false):
+        return false
+    for i in links.size():
+        if i==edge or links[i].has("superseded_by"):
+            continue
+        var other:=links[i]
+        if other.a==e.a or other.a==e.b or (other.reciprocal and (other.b==e.a or other.b==e.b)):
+            return false
+    return true
+
+func _local_band(p: Dictionary,h: float) -> float:
+    var x:=STORAGE.sample_coordinate(p,h)
+    var c: PackedInt64Array=p.capacity_samples_ml
+    var j:=clampi(floori(x),0,c.size()-2)
+    return STORAGE.sample_height(p,j+1)-STORAGE.sample_height(p,j)
+
+# For the same exact total volume, evaluate the two most asymmetric
+# admissible waterlines around the common head. The native rating must
+# support the necessary exchange inside this geometric error envelope.
+func _dynamic_aperture(edge: int,ids: Array[int],total: int,h: float) -> Dictionary:
+    var e:=links[edge]
+    var a:=int(e.a)
+    var b:=int(e.b)
+    var joint: Dictionary=e.receipt.get("shared_section",{})
+    if not _dynamic_terminal(edge) or ids.size()!=2 or joint.get("native_faces",PackedFloat64Array()).is_empty() or joint.get("native_rating",{}).is_empty():
+        return {}
+    for i in ids:
+        var p:=profiles[i]
+        if not p.get("partitioned_control",false) or p.get("revision",-1)!=joint.get("revision",-2) or p.get("generation",-1)!=joint.get("generation",-2):
+            return {}
+    var error:=DYNAMIC_BAND_FRACTION*minf(_local_band(profiles[a],h),_local_band(profiles[b],h))
+    var sill:=float(e.sill)
+    var cap:=float(joint.get("level_m",NAN))
+    if not is_finite(cap) or error<=0.0 or h-error<=sill+HEAD_EPS or h+error>minf(cap,_cap(ids)):
+        return {}
+    var low_a:=maxi(CURVE.volume_at(profiles[a],h-error),total-CURVE.volume_at(profiles[b],h+error))
+    var high_a:=mini(CURVE.volume_at(profiles[a],h+error),total-CURVE.volume_at(profiles[b],h-error))
+    if low_a>=high_a:
+        return {}
+    var qa:=INTERFACE.local_rate(joint,CURVE.level_at(profiles[a],high_a),CURVE.level_at(profiles[b],total-high_a))
+    var qb:=-INTERFACE.local_rate(joint,CURVE.level_at(profiles[a],low_a),CURVE.level_at(profiles[b],total-low_a))
+    if not is_finite(qa) or not is_finite(qb) or minf(qa,qb)<=0.0:
+        return {}
+    return {"head_error_m":error,"common_head_m":h,"common_cap_m":cap,"capacity_ab_lps":qa,"capacity_ba_lps":qb,"low_a_ml":low_a,"high_a_ml":high_a}
+
+func _required_exchange(edge: int,ids: Array[int],before_total: int,after_total: int,external_a: int) -> float:
+    var a:=int(links[edge].a)
+    var va0:=CURVE.volume_at(profiles[a],_head(ids,before_total))
+    var va1:=CURVE.volume_at(profiles[a],_head(ids,after_total))
+    return float(external_a-(va1-va0))/(DT*1000.0)
+
+func _capacity_covers(proof: Dictionary,q: float) -> bool:
+    return not proof.is_empty() and is_finite(q) and q<=float(proof.capacity_ab_lps) and q>=-float(proof.capacity_ba_lps)
+
+# Check the *next* actual arrival envelope before any common-pool
+# redistribution. Loss of the terminal proof, excessive inflow, or a
+# changed geometry restores independent leaves at their current stocks.
+# No historical stock is restored and no link transfer is manufactured.
+func _guard_dynamic_pairs(source: int,dose_lps: float) -> void:
+    for j in links.size():
+        var e:=links[j]
+        if not e.internal or not e.has("dynamic_merge"):
+            continue
+        var ids:=members(int(e.a))
+        var total:=_sum(ids)
+        var h:=_head(ids,total)
+        var proof:=_dynamic_aperture(j,ids,total,h)
+        var incoming:=PackedInt64Array([0,0])
+        if not proof.is_empty():
+            for p in packets:
+                if p.due<=tick:
+                    if p.b==e.a:
+                        incoming[0]+=int(p.ml)
+                    elif p.b==e.b:
+                        incoming[1]+=int(p.ml)
+            for k in links.size():
+                if k!=j:
+                    if links[k].b==e.a:
+                        incoming[0]+=int(links[k].waiting_ml)
+                    elif links[k].b==e.b:
+                        incoming[1]+=int(links[k].waiting_ml)
+            if source==e.a:
+                incoming[0]+=floori(dose_lps*DT*1000.0+_dose_rem)
+            elif source==e.b:
+                incoming[1]+=floori(dose_lps*DT*1000.0+_dose_rem)
+        var safe:=not proof.is_empty()
+        if safe and incoming[0]+incoming[1]>room(int(e.a)):
+            safe=false
+        if safe and incoming[0]>0:
+            safe=_capacity_covers(proof,_required_exchange(j,ids,total,total+incoming[0],incoming[0]))
+        if safe and incoming[1]>0:
+            safe=_capacity_covers(proof,_required_exchange(j,ids,total,total+incoming[1],0))
+        if not safe:
+            var before:=stocks.duplicate()
+            e.internal=false
+            e.dynamic_reject_tick=tick
+            e.dynamic_release_reason="TERMINAL_OR_EXCHANGE_ENVELOPE"
+            _event("SPLIT",j,ids,before,h)
+            e.erase("dynamic_merge")
+
+func try_merge(edge: int,before_step: PackedInt64Array=PackedInt64Array()) -> bool:
+    var e:=links[edge]
+    if e.internal or not e.reciprocal or e.delay!=0 or e.get("dynamic_reject_tick",-1)==tick:
         return false
     var reverse:=int(e.get("reverse_edge",-1))
     if int(e.waiting_ml)>0 or (reverse>=0 and int(links[reverse].waiting_ml)>0):
@@ -355,7 +473,31 @@ func try_merge(edge: int) -> bool:
         return false
     var ha:=_head(a,_sum(a))
     var hb:=_head(b,_sum(b))
-    if minf(ha,hb)<=float(e.sill)+HEAD_EPS or absf(ha-hb)>HEAD_EPS:
+    if minf(ha,hb)<=float(e.sill)+HEAD_EPS:
+        return false
+    var joint: Dictionary=e.receipt.get("shared_section",{})
+    var dynamic:=false
+    var external_a:=0
+    var external_b:=0
+    # A real continuously fed pair cannot turn an equal-level instant
+    # into a permanent bypass. Measure external volume independently of
+    # the reciprocal dose already moved this tick.
+    if joint.has("native_rating") and before_step.size()==stocks.size() and a.size()==1 and b.size()==1:
+        var moved:=roundi(float(e.q_lps)*DT*1000.0)
+        external_a=stocks[e.a]-before_step[e.a]+moved
+        external_b=stocks[e.b]-before_step[e.b]-moved
+        dynamic=external_a!=0 or external_b!=0
+    if absf(ha-hb)>HEAD_EPS and not dynamic:
+        return false
+    # A released approximation cannot reconnect merely because splitting
+    # left two identical waterlines. Require a new dynamic receipt or a
+    # genuine, quiet finite exchange at a still-observed terminal cut.
+    if e.has("dynamic_release_reason") and not dynamic and (not _dynamic_terminal(edge) or absf(float(e.q_lps))<=0.0):
+        return false
+    if dynamic and (tick%DYNAMIC_REVIEW_TICKS!=0 or not _dynamic_terminal(edge) or external_a<0 or external_b<0):
+        return false
+    # Cheap necessary bound before solving the combined curve.
+    if dynamic and absf(ha-hb)>2.0*DYNAMIC_BAND_FRACTION/16.0:
         return false
     var ids:=a.duplicate()
     ids.append_array(b)
@@ -367,19 +509,35 @@ func try_merge(edge: int) -> bool:
     if total+_reserved(ids)>_vol(ids,_cap(ids)):
         return false
     var h:=_head(ids,total)
-    # A real reciprocal receipt must cover the merged waterline. An
-    # overlapping lower aperture does not certify a higher merged pool.
-    var joint: Dictionary=e.receipt.get("shared_section",{})
-    if not joint.is_empty() and (not is_finite(float(joint.get("level_m",NAN))) or maxf(h,maxf(ha,hb))>float(joint.level_m)+HEAD_EPS):
+    if not joint.is_empty() and (not is_finite(float(joint.get("level_m",NAN))) or maxf(h,maxf(ha,hb))>float(joint.level_m)+HEAD_EPS or total+_reserved(ids)>_vol(ids,float(joint.level_m))):
         return false
     if h<=maxf(float(e.sill),maxf(_split_floor(a),_split_floor(b)))+HEAD_EPS:
         return false
+    var proof: Dictionary={}
+    if dynamic:
+        proof=_dynamic_aperture(edge,ids,total,h)
+        if proof.is_empty() or maxf(absf(ha-h),absf(hb-h))>float(proof.head_error_m):
+            return false
+        var required:=_required_exchange(edge,ids,total-external_a-external_b,total,external_a)
+        # Also reject extrapolated feed at the present curve cap. A quiet
+        # current aperture may not legitimately carry a high new demand.
+        if not _capacity_covers(proof,required):
+            return false
+        proof.required_lps=required
+        proof.head_a_m=ha
+        proof.head_b_m=hb
+        proof.external_ml=[external_a,external_b]
     var before:=stocks.duplicate()
     if not _distribute(ids,total):
         stocks=before
         return false
     e.internal=true
     e.q_lps=0.0
+    e.erase("dynamic_release_reason")
+    if dynamic:
+        proof.reassigned_a_ml=stocks[e.a]-before[e.a]
+        proof.reassigned_b_ml=stocks[e.b]-before[e.b]
+        e.dynamic_merge=proof
     _event("MERGE",edge,ids,before,h)
     return conserved()
 
@@ -393,6 +551,7 @@ func _split_at_sill(ids: Array[int]) -> void:
         if e.internal and ids.has(int(e.a)) and _sum(ids)<=_vol(ids,float(e.sill)):
             e.internal=false
             _event("SPLIT",i,ids,before,h)
+            e.erase("dynamic_merge")
     var seen: Array[int]=[]
     for i in ids:
         if seen.has(i):
@@ -414,6 +573,8 @@ func step(source: int,dose_lps: float,rates: PackedFloat64Array) -> bool:
         if not is_finite(rates[i]) or absf(rates[i])>1000000.0 or (rates[i]<0.0 and not links[i].reciprocal):
             return false
     tick+=1
+    _guard_dynamic_pairs(source,dose_lps)
+    var before_step:=stocks.duplicate()
     var fresh:=PackedInt64Array()
     fresh.resize(profiles.size())
     if streaming_forward:
@@ -520,7 +681,7 @@ func step(source: int,dose_lps: float,rates: PackedFloat64Array) -> bool:
     input_ml+=dose+accepted_cache
     blocked_ml+=floori(ask)-dose-accepted_cache
     for i in links.size():
-        try_merge(i)
+        try_merge(i,before_step)
     return conserved()
 
 func replace_profile(i: int,p: Dictionary) -> bool:

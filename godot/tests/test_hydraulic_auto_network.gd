@@ -178,8 +178,94 @@ func reciprocal_merge_cap_case() -> bool:
     print("HYD AUTO RECIPROCAL MERGE CAP FOCAL PASS above_common_cap_rejected=true after_observed_cap_accepted=true history_preserved=true conserved=true")
     return true
 
+func dynamic_fixture(width: float=2.0,stale: bool=false) -> RefCounted:
+    var n:=NETWORK.new()
+    n.streaming_forward=true
+    var a:=curve(0,48,10000000)
+    var b:=curve(0,48,20000000)
+    for p in [a,b]:
+        p.partitioned_control=true
+        p.revision=1
+        p.generation=2
+    n.add_basin(a,289600000) # 1.81 m
+    n.add_basin(b)
+    for i in 5:
+        n.step(1,1000000.0,PackedFloat64Array())
+    n.step(1,728000.0,PackedFloat64Array()) # 572800000 mL -> 1.79 m
+    var section: Dictionary={"anchor":Vector3(0,1,0),"forward":Vector2.RIGHT,"normal":Vector2(0,1),"revision":1,"generation":2,"control_m":1.0,"level_m":3.0,"native_rating":{"area_m2":width*2.0},"native_faces":PackedFloat64Array([0,1,width,1,width,3,1,0,1,width,3,0,3,1])}
+    var opposite:=section.duplicate(true)
+    opposite.forward=-section.forward
+    opposite.normal=-section.normal
+    opposite.native_faces=PackedFloat64Array([0,1,-width,1,-width,3,1,0,1,-width,3,0,3,1])
+    var shared:=INTERFACE.shared(section,opposite)
+    if stale:
+        shared.revision=2
+    var e:=n.add_link(0,1,0,1.0,0,true,{"shared_section":shared})
+    n.links[e].dynamic_terminal_observed=true
+    return n
+
+func dynamic_step(n: RefCounted,feed: float) -> bool:
+    var e: Dictionary=n.links[0]
+    var q:=0.0 if e.internal else INTERFACE.local_rate(e.receipt.shared_section,n.level(0),n.level(1))
+    return n.step(0,feed,PackedFloat64Array([q]))
+
+func dynamic_merge_case() -> bool:
+    var n:=dynamic_fixture()
+    var before_head: float=n.level(0)-n.level(1)
+    var accepted:=false
+    for i in 30:
+        if not dynamic_step(n,1000.0) or not n.conserved():
+            return false
+        if n.links[0].internal:
+            accepted=true
+            break
+    if not accepted or n.groups()!=1 or n.history.size()!=1 or not n.links[0].has("dynamic_merge"):
+        print("DYNAMIC FAIL merge ",n.level(0)," ",n.level(1)," ",n.history.size())
+        return false
+    var proof: Dictionary=n.links[0].dynamic_merge.duplicate(true)
+    if absf(float(proof.head_a_m)-float(proof.head_b_m))<=NETWORK.HEAD_EPS or absf(float(proof.required_lps))>float(proof.capacity_ab_lps) or n.history[0].interface.dynamic_merge!=proof:
+        return false
+    var prior: int=n.input_ml
+    var sent:=int(n.links[0].sent_ml)
+    var stock_b: int=n.stocks[1]
+    for i in 20:
+        if not dynamic_step(n,1000.0) or not n.links[0].internal or not n.conserved():
+            print("DYNAMIC FAIL maintain ",i," ",n.history.size())
+            return false
+    if n.input_ml!=prior+2000000 or n.stocks[1]<=stock_b or n.links[0].sent_ml!=sent or absf(n.level(0)-n.level(1))>0.000001:
+        return false
+    # A feed too large for the observed aperture restores independent
+    # leaf stocks BEFORE admitting the dose; no bypass or historic reset.
+    var pre: PackedInt64Array=n.stocks.duplicate()
+    if not dynamic_step(n,100000.0) or n.groups()!=2 or n.history.size()!=2 or n.history[-1].kind!="SPLIT" or n.history[-1].leaves[0].stock_ml!=pre[0] or n.history[-1].leaves[1].stock_ml!=pre[1] or n.stocks[1]!=pre[1] or not n.conserved():
+        return false
+    # Narrow, stale, or uncertified terminal evidence cannot merge the
+    # same head pair merely because both waterlines are close.
+    for mode in ["NARROW","STALE","UNRESOLVED"]:
+        var bad:=dynamic_fixture(0.01 if mode=="NARROW" else 2.0,mode=="STALE")
+        if mode=="UNRESOLVED":
+            bad.links[0].dynamic_terminal_observed=false
+        for i in 20:
+            if not dynamic_step(bad,1000.0) or not bad.conserved() or bad.groups()!=2:
+                print("DYNAMIC FAIL guard ",mode)
+                return false
+    var changed:=dynamic_fixture()
+    for i in 30:
+        if not dynamic_step(changed,1000.0):
+            return false
+        if changed.groups()==1:
+            break
+    if changed.groups()!=1:
+        return false
+    changed.add_basin(curve(0,48,1000000))
+    changed.add_link(1,2,1,1.0,5)
+    if not changed.step(0,1000.0,PackedFloat64Array([0.0,0.0])) or changed.groups()!=3 or changed.history[-1].kind!="SPLIT" or not changed.conserved():
+        return false
+    print("HYD AUTO DYNAMIC MERGE FOCAL PASS head_before_m=",before_head," required_lps=",proof.required_lps," available_lps=",proof.capacity_ab_lps," error_m=",proof.head_error_m," continuous_feed=true narrow_stale_unresolved_rejected=true demand_and_topology_split=true retained_stock=true no_fake_link_delivery=true conserved=true")
+    return true
+
 func _initialize() -> void:
-    if not check(reciprocal_pair_case() and reciprocal_merge_cap_case() and fractional_case(),"reciprocal pair and fractional terminal ledger"):
+    if not check(reciprocal_pair_case() and reciprocal_merge_cap_case() and fractional_case() and dynamic_merge_case(),"reciprocal pair and fractional terminal ledger"):
         return
     if not check(streaming_case(),"forward arrival/cache/geometry expansion"):
         return

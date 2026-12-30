@@ -1,0 +1,28 @@
+name: Hydraulic auto R12
+on:
+  push:
+    branches: [exp/v3-clean-hydraulics]
+    paths:
+      - '.github/workflows/hydraulic-auto-r12.yml'
+      - 'scripts/ci-hydraulic-auto-r12.ps1'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  timed-replay:
+    runs-on: [sandbox-v3-cpu, cpu-only]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Timed MSVC, Godot focal and natural replay
+        shell: pwsh
+        run: ./scripts/ci-hydraulic-auto-r12.ps1
+      - name: Publish receipts and timings
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hydraulic-auto-r12-${{ github.run_id }}
+          path: ci-hydraulic-r12-evidence/
+          retention-days: 14
