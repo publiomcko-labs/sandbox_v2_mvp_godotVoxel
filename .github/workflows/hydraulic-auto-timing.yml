@@ -1,0 +1,28 @@
+name: Hydraulic auto paired focal timing
+on:
+  push:
+    branches: [exp/v3-clean-hydraulics]
+    paths:
+      - '.github/workflows/hydraulic-auto-timing.yml'
+      - 'scripts/ci-hydraulic-auto-timing.sh'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  paired:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Paired R8 and R9 focal tests
+        shell: bash
+        run: bash scripts/ci-hydraulic-auto-timing.sh
+      - name: Publish paired timing evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hydraulic-paired-${{ github.run_id }}
+          path: ci-hydraulic-paired/
+          retention-days: 14
