@@ -1,4 +1,4 @@
-# R15 cross-compiler fixture recovery: fixture avoids exact half-ml tie; strict profile equality retained.
+# R15 Native recovery: authenticate the approved Core, preserve the original replay gate.
 # Isolated runner: no engine rebuild, no changes to owner's worktree.
 param([string]$OwnerRoot='C:\Dev\sandbox-self-godot-voxel-fluids\sandbox_v3_clean',
       [string]$GodotExe='C:\Dev\sandbox-self-godot-voxel-fluids\godot_geo7\godot\bin\godot.windows.editor.x86_64.exe')
@@ -77,22 +77,33 @@ try {
         if (-not $vs) { throw 'MSVC missing' }
         & (Join-Path $vs 'Common7/Tools/Launch-VsDevShell.ps1') -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
     }
+    # Reuse original cross-compiler Core qualification, not a rerun.
+    $approved='087558490ce34bae3e1b7b425834f90a47f93725'
+    git merge-base --is-ancestor $approved HEAD
+    if ($LASTEXITCODE -ne 0) { throw 'R15 approved Core not ancestral' }
+    git diff --quiet $approved HEAD -- native third_party godot extension_api.json tests
+    if ($LASTEXITCODE -ne 0) { throw 'R15 Core-qualified sources changed' }
+    $coreReuse=Join-Path $root 'ci-hydraulic-r15-core-reuse'
+    $coreHashes=@{
+        'core.log'='2afbfd8ecb84b0f4169eabe42591813dc4be5954412c4f20d93d1ddf73370036'
+        'core_verdict.txt'='31151d0d55ed9023b2b0f0e31552b831cfe106b850c2b69dc02852cd57834e28'
+        'source.txt'='85708af58303c16ff77d79174a98e30034bd2a065425c85935a1d30fd8cde078'
+        'native_dependencies.txt'='5bc3be6656b039b06fa6efb19fbca65b76d83fde24dfe4e1b9219f82cb17f9a2'
+        'timings.log'='3577d8a609a878b3ce08ac51efbbc8e91b96d168bbc82ff4adb0baab99a5008d'
+    }
+    $original=Join-Path $out 'r15_core_original'
+    New-Item -ItemType Directory -Force $original | Out-Null
+    foreach ($file in $coreHashes.Keys) {
+        $receipt=Join-Path $coreReuse $file
+        if ((Get-FileHash -LiteralPath $receipt -Algorithm SHA256).Hash.ToLowerInvariant() -ne $coreHashes[$file]) { throw "R15 receipt hash mismatch: $file" }
+        Copy-Item -LiteralPath $receipt -Destination $original -Force
+    }
+    if ((Get-Content "$original/source.txt" -First 1).Trim() -ne $approved) { throw 'R15 receipt source mismatch' }
+    Check-Marker "$original/core_verdict.txt" '^HYD R15 CORE PASS$'
+    if (@(Select-String -LiteralPath "$original/core.log" -Pattern '^HYD VARIABLE NEAR LATTICE PORTAL CORE PASS').Count -ne 4) { throw 'Near-lattice Core receipts missing' }
+    foreach ($m in @('LOWER POCKET CORE','FRACTIONAL TERMINAL CORE','FINITE RESUME CORE','FINITE CUT CORE','FINITE OWNERSHIP CORE','FINITE COPLANAR CORE','FINITE OBLIQUE CORE','NATIVE CUT RECEIPT CORE','NATIVE BOUNDARY FOCAL','DISCHARGE CORE')) { Check-Marker "$original/core.log" "^HYD VARIABLE $m PASS" }
+    'HYD R15 CORE REUSED PASS run=52820780024 artifact=18270207241 unchanged=true receipts=5 core_not_repeated=true' | Tee-Object -FilePath "$out/core_verdict.txt"
     Set-Location $root
-    Push-Location $out
-    try {
-        $sw=[Diagnostics.Stopwatch]::StartNew()
-        & cl.exe /nologo /Dsmall=char /std:c++20 /EHsc /O2 /W4 /WX "/I$root\native\src" "$root\tests\clean_hydraulics\test_hydraulic_variable_discharge.cpp" /Fe:variable_discharge.exe *> core.build.log
-        $rc=$LASTEXITCODE; Timing 'core_build' $sw.ElapsedMilliseconds
-        if ($rc -ne 0) { Get-Content core.build.log; throw 'MSVC core compile failed' }
-        $sw.Restart()
-        & .\variable_discharge.exe *> core.log
-        $rc=$LASTEXITCODE; Timing 'core_run' $sw.ElapsedMilliseconds
-        Get-Content core.log
-        if ($rc -ne 0) { throw 'Core failed' }
-        if (@(Select-String -LiteralPath core.log -Pattern '^HYD VARIABLE NEAR LATTICE PORTAL CORE PASS').Count -ne 4) { throw 'Near-lattice cases missing' }
-        foreach ($m in @('LOWER POCKET CORE','FRACTIONAL TERMINAL CORE','FINITE RESUME CORE','FINITE CUT CORE','FINITE OWNERSHIP CORE','FINITE COPLANAR CORE','FINITE OBLIQUE CORE','NATIVE CUT RECEIPT CORE','NATIVE BOUNDARY FOCAL','DISCHARGE CORE')) { Check-Marker "$out/core.log" "^HYD VARIABLE $m PASS" }
-        'HYD R15 CORE PASS' | Tee-Object -FilePath "$out/core_verdict.txt"
-    } finally { Pop-Location }
     # Dependencies are the owner's existing build inputs, read-only.
     # Never compile or edit within the owner checkout or rebuild the engine.
     # Copy the prebuilt static godot-cpp lib and generated headers into the
@@ -109,6 +120,7 @@ try {
     if (-not (Test-Path -LiteralPath $api) -or -not (Test-Path -LiteralPath $ownerLib) -or -not (Test-Path -LiteralPath "$cpp/gen/include/godot_cpp/classes") -or -not (Test-Path -LiteralPath "$json/single_include/nlohmann/json.hpp")) { throw 'Existing native build inputs unavailable; do not build engine or download replacements' }
     $apiHash=(Get-FileHash -LiteralPath $api).Hash
     $libHash=(Get-FileHash -LiteralPath $ownerLib).Hash
+    if ($apiHash -ne '4AC922F62ABB7B323BFCEB72FE020073EDBA9FEB4C760EB6F0D476A787B838B6' -or $libHash -ne '1308FD0FFCD3D23659F067036B4C78FF0A34B035A5EBA4B98029E1616FEA6865') { throw 'R15 qualified dependency hash mismatch' }
     Copy-Item -LiteralPath $api -Destination "$root/extension_api.json" -Force
     & robocopy $cpp $localCpp /E /XD .git __pycache__ /XF *.obj *.o *.os *.dblite /R:1 /W:1 /NFL /NDL /NP *> "$out/copy_cpp.log"
     if ($LASTEXITCODE -ge 8) { throw 'godot-cpp dependency copy failed' }
@@ -117,9 +129,40 @@ try {
     if ((Get-FileHash -LiteralPath "$root/extension_api.json").Hash -ne $apiHash -or (Get-FileHash -LiteralPath $localLib).Hash -ne $libHash) { throw 'Native dependency copy mismatch' }
     "api_sha256=$apiHash godot_cpp_lib_sha256=$libHash engine_sha256=$engineHash runner=$env:RUNNER_NAME" | Tee-Object -FilePath "$out/native_dependencies.txt"
     Timing 'native_dependencies' $sw.ElapsedMilliseconds
-    if (Get-Command scons -ErrorAction SilentlyContinue) { $sconsCmd='scons'; $sconsPrefix=@() }
-    elseif (Get-Command python -ErrorAction SilentlyContinue) { $sconsCmd='python'; $sconsPrefix=@('-m','SCons') }
-    else { throw 'Existing SCons/Python not available on runner' }
+    $sw.Restart()
+    $sconsCmd=$null
+    $sconsPrefix=@()
+    if ($env:HYD_R15_SCONS_EXE -and (Test-Path -LiteralPath $env:HYD_R15_SCONS_EXE)) {
+        $candidate=$env:HYD_R15_SCONS_EXE
+        & $candidate --version *> "$out/scons_probe.log"
+        if ($LASTEXITCODE -eq 0) { $sconsCmd=$candidate }
+    }
+    if (-not $sconsCmd) {
+        $python=$env:HYD_R15_PYTHON_EXE
+        if (-not $python) { $python=(Get-Command python.exe -CommandType Application -ErrorAction Stop).Source }
+        & $python -c 'import sys,struct; sys.exit(0 if sys.platform=="win32" and struct.calcsize("P")==8 else 1)'
+        if ($LASTEXITCODE -ne 0) { throw 'Native x64 Windows Python unavailable' }
+        & $python -m SCons --version *> "$out/scons_probe.log"
+        if ($LASTEXITCODE -eq 0) {
+            $sconsCmd=$python
+            $sconsPrefix=@('-m','SCons')
+        } else {
+            # Provision only within this runner job, never the owner/user/global environment.
+            $venv=Join-Path $env:RUNNER_TEMP "hydraulic-r15-scons-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+            & $python -m venv $venv *> "$out/python_venv.log"
+            if ($LASTEXITCODE -ne 0) { Get-Content "$out/python_venv.log"; throw 'Isolated Python venv creation failed' }
+            $venvPython=Join-Path $venv 'Scripts/python.exe'
+            & $venvPython -m pip --isolated install --disable-pip-version-check --no-input 'SCons==4.8.1' *> "$out/scons_install.log"
+            if ($LASTEXITCODE -ne 0) { Get-Content "$out/scons_install.log"; throw 'Isolated SCons provisioning failed' }
+            $sconsCmd=Join-Path $venv 'Scripts/scons.exe'
+            $sconsPrefix=@()
+        }
+    }
+    & $sconsCmd @sconsPrefix --version *> "$out/scons_version.log"
+    if ($LASTEXITCODE -ne 0) { Get-Content "$out/scons_version.log"; throw 'Resolved SCons failed version probe' }
+    Get-Content "$out/scons_version.log"
+    "HYD R15 TOOLCHAIN PASS executable=$sconsCmd prefix=$sconsPrefix isolated_runner=true" | Tee-Object -FilePath "$out/toolchain_verdict.txt"
+    Timing 'native_toolchain' $sw.ElapsedMilliseconds
     $sconsArgs=@('-C','native','platform=windows','target=template_debug',"custom_api_file=$root\extension_api.json",'build_library=no','-j8')
     $sw.Restart()
     & $sconsCmd @sconsPrefix @sconsArgs '-n' *> "$out/native_plan.log"

@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/hydraulic-auto-r15.yml'
       - 'scripts/ci-hydraulic-auto-r15.ps1'
+      - 'scripts/ci-hydraulic-r15-toolchain.ps1'
   workflow_dispatch:
 permissions:
   contents: read
@@ -12,7 +13,7 @@ permissions:
 jobs:
   timed-replay:
     runs-on: [sandbox-v3-cpu, cpu-only]
-    timeout-minutes: 28
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -24,7 +25,24 @@ jobs:
           run-id: 52818212862
           github-token: ${{ github.token }}
           path: ci-hydraulic-r14-reuse
-      - name: Native boundary focal, isolated Native build and timed replay
+      - name: Download approved R15 Core receipts
+        uses: actions/download-artifact@v4
+        with:
+          name: hydraulic-auto-r15-52820780024
+          run-id: 52820780024
+          github-token: ${{ github.token }}
+          path: ci-hydraulic-r15-core-reuse
+      - name: Discover existing runner toolchain
+        id: toolchain
+        shell: pwsh
+        run: ./scripts/ci-hydraulic-r15-toolchain.ps1
+      - name: Provision runner-local Python if absent
+        if: steps.toolchain.outputs.needs_python == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+          architecture: x64
+      - name: Authenticated Core reuse, isolated Native build and timed replay
         shell: pwsh
         run: ./scripts/ci-hydraulic-auto-r15.ps1
       - name: Publish receipts and timings
