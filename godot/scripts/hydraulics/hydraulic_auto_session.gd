@@ -383,7 +383,10 @@ func _publish(id: int) -> bool:
             ports[key]={"state":"UNSEEN","queued_tick":ledger.tick}
             print("HYD_LAB AUTO_DISCOVERY_QUEUED basin=",id+1," port=",j+1," tick=",ledger.tick," stock_ml=",ledger.stocks[id]," source_on=",source_on)
     _mouth_visuals(id)
-    print("HYD_LAB AUTO_CONTROL PASS basin=",id+1," cap_m=",STORAGE.cap_m(c.profile)," ports=",c.distinct_cuts()," stock_ml=",ledger.stocks[id])
+    print("HYD_LAB AUTO_CONTROL PASS basin=",id+1," cap_m=",STORAGE.cap_m(c.profile)," ports=",c.distinct_cuts()," stock_ml=",ledger.stocks[id]," tick=",ledger.tick)
+    if n.has("growth_started_ms"):
+        print("HYD_LAB AUTO_CONTROL_TIMING basin=",id+1," cap_m=",STORAGE.cap_m(c.profile)," elapsed_ms=",Time.get_ticks_msec()-int(n.growth_started_ms)," tick_from=",n.growth_started_tick," tick_to=",ledger.tick," dispatches=",n.get("growth_dispatches",0)," work_us=",n.get("growth_work_us",0))
+        n.erase("growth_started_ms")
     _reciprocal_links()
     _reconcile_early(id)
     return true
@@ -401,10 +404,11 @@ func _update_growth_forecast(rates: PackedFloat64Array) -> void:
             continue
         var demand:=rates[i]
         var actual: float=e.q_lps
-        # Preserve the independent lookahead policy. A merged receiver
-        # must also forecast any actual supplemental crest-cache supply.
-        var receiver:=int(e.b if actual>=0.0 else e.a)
-        var inbound:=actual if absf(actual)>absf(demand) and ledger.members(receiver).size()>1 else demand
+        # Observed supplemental crest-cache supply is real committed
+        # inflow, including after a receiver splits into independent leaves.
+        # Forecast the larger of demand and actual forward supply; this
+        # only schedules observation, never changes the accepted rating.
+        var inbound:=maxf(demand,actual) if not e.reciprocal and actual>0.0 else demand
         if inbound>0.0:
             _forecast_net_lps[e.b]+=inbound
         elif inbound<0.0:
@@ -481,28 +485,37 @@ func _growth_need(i: int) -> Dictionary:
     var reserved_ml:=incoming if ledger.streaming_forward else int(ledger.profiles[i].capacity_ml)-ledger.stocks[i]-room_ml
     return {"reason":"MERGED_LOOKAHEAD" if ids.size()>1 else "NEAR_CAP" if near else "COMMITTED_LOOKAHEAD","head_m":head,"cap_m":cap,"stock_ml":ledger._sum(ids),"reserved_ml":reserved_ml,"room_ml":room_ml,"net_lps":net,"horizon_sim_s":horizon}
 
-func work() -> void:
-    if not current() or nodes.is_empty():
-        return
+# During an independent DOM observation, only already published controls
+# can progress. The active route's source and any early/retained candidate
+# stay frozen until admission; all native probes are private and stepped
+# serially on the main thread. The caller owns the wall-time cadence.
+func work(active_source: int=-1) -> int:
+    if not current() or nodes.is_empty() or active_source>=nodes.size():
+        return -1
     # One bounded geometry dispatch per frame. Source and receiver ticks do
     # not wait for unrelated mouth measurement.
     for k in nodes.size():
         var i:=(_cursor+k)%nodes.size()
         var n:=nodes[i]
         var c: RefCounted=n.control
-        if n.extension_failed:
+        if n.extension_failed or (active_source>=0 and (i==active_source or n.base or early.has(i) or retained_doms.has(i))):
             continue
         c.stock_ml=ledger.stocks[i]
         if c.status in ["PORTS","ROUTE","GEOMETRY","OUTLET_SCAN"]:
+            var started:=Time.get_ticks_usec()
             c.work()
+            if n.has("growth_started_ms"):
+                n.growth_dispatches=int(n.get("growth_dispatches",0))+1
+                n.growth_work_us=int(n.get("growth_work_us",0))+Time.get_ticks_usec()-started
             _sync_local_visual(i)
             _cursor=(i+1)%nodes.size()
             if c.status=="READY" and c.ready_count!=n.ready_count:
                 _publish(i)
-            return
+            return i
         if c.status=="READY" and c.ready_count!=n.ready_count:
             _publish(i)
-            return
+            _cursor=(i+1)%nodes.size()
+            return i
         if c.status in ["BASE_ONLY","INCONCLUSIVE"]:
             # Start close to the crest. If that narrow observed band
             # cannot validate, try the original larger band once. No
@@ -511,7 +524,7 @@ func work() -> void:
                 n.wide_retry=true
                 c._request(c.initial_wide_limit)
                 print("HYD_LAB AUTO_BANK_RETRY basin=",i+1," limit_ticks=",c.initial_wide_limit," policy=WIDE_FALLBACK")
-                return
+                return i
             if n.fault!=c.reason:
                 n.fault=c.reason
                 print("HYD_LAB AUTO_CONTROL_PENDING basin=",i+1," reason=",n.fault," stock_ml=",ledger.stocks[i])
@@ -520,9 +533,14 @@ func work() -> void:
             var need:=_growth_need(i)
             if not need.is_empty():
                 if c.expand():
+                    n.growth_started_ms=Time.get_ticks_msec()
+                    n.growth_started_tick=ledger.tick
+                    n.growth_dispatches=0
+                    n.growth_work_us=0
                     print("HYD_LAB AUTO_CONTROL_PREFETCH basin=",i+1," tick=",ledger.tick," reason=",need.reason," head_m=",need.head_m," cap_m=",need.cap_m," stock_ml=",need.stock_ml," reserved_ml=",need.reserved_ml," room_ml=",need.room_ml," net_lps=",need.net_lps," horizon_sim_s=",need.horizon_sim_s," requested_ticks=",c._requested," interface=",need.get("interface",{}))
                 _cursor=(i+1)%nodes.size()
-                return
+                return i
+    return -1
 
 func _plans_for(key: Vector2i,section: Dictionary,path: PackedVector3Array) -> Array[Dictionary]:
     return OVERFLOW.plans_after_crest(section,path,nodes[key.x].model,revision,generation)

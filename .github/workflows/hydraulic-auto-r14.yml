@@ -1,0 +1,36 @@
+name: Hydraulic auto R14
+on:
+  push:
+    branches: [exp/v3-clean-hydraulics]
+    paths:
+      - '.github/workflows/hydraulic-auto-r14.yml'
+      - 'scripts/ci-hydraulic-auto-r14.ps1'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  timed-replay:
+    runs-on: [sandbox-v3-cpu, cpu-only]
+    timeout-minutes: 19
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Download authenticated R13 evidence
+        uses: actions/download-artifact@v4
+        with:
+          name: hydraulic-auto-r13-52807772210
+          run-id: 52807772210
+          github-token: ${{ github.token }}
+          path: ci-hydraulic-r13-reuse
+      - name: Timed impacted focal and post-outlet natural replay
+        shell: pwsh
+        run: ./scripts/ci-hydraulic-auto-r14.ps1
+      - name: Publish receipts and timings
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hydraulic-auto-r14-${{ github.run_id }}
+          path: ci-hydraulic-r14-evidence/
+          retention-days: 14

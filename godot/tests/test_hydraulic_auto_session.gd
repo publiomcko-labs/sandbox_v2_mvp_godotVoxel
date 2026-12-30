@@ -40,6 +40,10 @@ class PrefetchControl extends RefCounted:
     var ready_count:=0
     var calls:=0
     var _requested:=72
+    var work_calls:=0
+    func work() -> bool:
+        work_calls+=1
+        return false
     func expand() -> bool:
         calls+=1
         status="PORTS"
@@ -416,6 +420,52 @@ func _prefetch_case(terrain: Node3D) -> bool:
     s.close()
     return true
 
+# Independent forward cache delivery can exceed the raw mouth rating.
+# It must request observation even after a split, without creating room.
+# During candidate DOM, the emitting model and all speculative controls
+# are frozen; eligible published controls progress using one dispatch.
+func _background_growth_case(terrain: Node3D) -> bool:
+    var g:=Geo.new()
+    var s:=SESSION.new(g,terrain,0,1)
+    var empty: Array[Dictionary]=[]
+    var controls: Array[PrefetchControl]=[]
+    for i in 4:
+        if s.admit(Model.new(i),empty,Vector3(i*10,0,0))!=i:
+            return false
+        var ctl:=PrefetchControl.new()
+        controls.append(ctl)
+        s.nodes[i].control=ctl
+        s.nodes[i].base=i==2
+    s.nodes[3].base=false
+    s.early[3]={"state":"BLOCKED"}
+    s.speed=10
+    var e:=s.ledger.add_link(0,1,0,1.0,20)
+    s.ledger.links[e].q_lps=0.2
+    s._update_growth_forecast(PackedFloat64Array([0.05]))
+    if s._forecast_net_lps[1]!=0.2 or s.ledger.members(1).size()!=1:
+        return false
+    var input:=s.ledger.input_ml
+    var before:=s.ledger.stocks.duplicate()
+    var old_cap: int=s.ledger.profiles[1].capacity_ml
+    # Source is also eligible in isolation, but is frozen during its DOM.
+    s._forecast_net_lps[0]=0.5
+    s._forecast_net_lps[2]=0.5
+    s._forecast_net_lps[3]=0.5
+    if s.work(0)!=1 or controls[1].calls!=1 or controls[0].calls!=0 or controls[2].calls!=0 or controls[3].calls!=0:
+        return false
+    if s.work(0)!=1 or controls[1].work_calls!=1:
+        return false
+    g.revision=1
+    if s.work(0)!=-1 or controls[1].work_calls!=1:
+        return false
+    g.revision=0
+    if s.ledger.input_ml!=input or s.ledger.stocks!=before or s.ledger.profiles[1].capacity_ml!=old_cap or not s.ledger.conserved():
+        return false
+    s.early.erase(3)
+    s.close()
+    print("HYD AUTO BACKGROUND GROWTH FOCAL PASS emitter_frozen=true speculative_guard=true independent_cache_forecast=true stale_guard=true one_dispatch=true conserved=true")
+    return true
+
 func _interface_section(cap: float,reverse: bool) -> Dictionary:
     var direction:= -1.0 if reverse else 1.0
     var faces:=PackedFloat64Array([0,1,direction,1,direction,cap,1,0,1,direction,cap,0,cap,1])
@@ -566,6 +616,10 @@ func _crest_cache_policy(terrain: Node3D) -> bool:
 func _run() -> void:
     var terrain:=Node3D.new()
     root.add_child(terrain)
+    if not _background_growth_case(terrain):
+        push_error("HYD AUTO BACKGROUND GROWTH FAIL")
+        quit(1)
+        return
     if not _crest_cache_policy(terrain):
         push_error("HYD AUTO CREST CACHE POLICY FAIL")
         quit(1)

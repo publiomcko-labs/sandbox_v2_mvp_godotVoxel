@@ -118,6 +118,17 @@ var _geometric_job: RefCounted
 var _geometric_candidate:=false
 var _geometric_force_gravity:=false
 var _auto_due:=0
+# A second *serial* observational slice during a DOM, never during
+# physical/ordered Scout work. The observed source remains frozen.
+var _auto_background_due:=0
+var _auto_background_calls:=0
+var _auto_background_us:=0
+var _auto_background_peak_us:=0
+var _auto_background_attempts:=0
+var _auto_background_seen: Dictionary={}
+var _auto_dom_phase:=""
+var _auto_dom_phase_ms:=0
+var _auto_dom_phase_tick:=0
 var _auto_last_log:=0
 var _auto_saved:=false
 var _variable: RefCounted
@@ -306,6 +317,7 @@ var _retained_reuse_checked:=false
 var _ci_replay_started:=0
 var _ci_replay_ms:=0
 var _ci_replay_ticks:=0
+var _ci_replay_checkpoints: Dictionary={}
 
 func _initialize() -> void:
     call_deferred("_focal" if OS.get_environment("HYD_LAB_FOCAL")=="1" else "_start")
@@ -665,6 +677,13 @@ func _clear_visuals() -> void:
     _auto=null
     _auto_key=Vector2i(-1,-1)
     _auto_due=0
+    _auto_background_due=0
+    _auto_background_calls=0
+    _auto_background_us=0
+    _auto_background_peak_us=0
+    _auto_background_attempts=0
+    _auto_background_seen.clear()
+    _auto_dom_phase=""
     _auto_last_log=0
     _auto_saved=false
     for stream in _variable_streams:
@@ -1231,6 +1250,10 @@ func _on_frame() -> void:
     if _ci_replay_ms>0:
         var tick:int=_auto.ledger.tick if is_instance_valid(_auto) else 0
         var done:bool=_ci_replay_ticks>0 and tick>=_ci_replay_ticks
+        for checkpoint in [420000,660000]:
+            if now-_ci_replay_started>=checkpoint and not _ci_replay_checkpoints.has(checkpoint):
+                _ci_replay_checkpoints[checkpoint]=true
+                print("HYD_LAB CI_REPLAY_CHECKPOINT requested_ms=",checkpoint," elapsed_ms=",now-_ci_replay_started," tick=",tick)
         if done or now-_ci_replay_started>=_ci_replay_ms:
             print("HYD_LAB CI_REPLAY_END elapsed_ms=",now-_ci_replay_started," tick=",tick," target_reached=",done)
             _ci_replay_ms=0
@@ -1529,6 +1552,16 @@ func _on_frame() -> void:
 
 # Live provisional shell: native geometry is exported in bounded append-only
 # pages. The final plane appears only after the complete capture/profile.
+# Wall-time residence in each candidate phase; not a claim of CPU time.
+func _auto_dom_timing(next: String,now: int) -> void:
+    if not is_instance_valid(_auto) or _auto_key.x<0 or next==_auto_dom_phase:
+        return
+    if not _auto_dom_phase.is_empty():
+        print("HYD_LAB AUTO_DOM_TIMING basin=",_auto_key.x+1," port=",_auto_key.y+1," phase=",_auto_dom_phase," elapsed_ms=",now-_auto_dom_phase_ms," tick_from=",_auto_dom_phase_tick," tick_to=",_auto.ledger.tick," next=",next)
+    _auto_dom_phase=next if next not in ["FINISHED","CLOSE"] else ""
+    _auto_dom_phase_ms=now
+    _auto_dom_phase_tick=_auto.ledger.tick
+
 func _implicit_frame(result: Dictionary,now: int) -> void:
     if not is_instance_valid(_implicit_view):
         _inconclusive("Visual implicito indisponivel",true)
@@ -1541,6 +1574,7 @@ func _implicit_frame(result: Dictionary,now: int) -> void:
                 _auto_finish_candidate()
                 return
         var phase:=str(result.get("phase",""))
+        _auto_dom_timing(phase,now)
         if phase!=_last_phase:
             _last_phase=phase
             print("HYD_LAB DOM_PHASE scenario=",_scenario," phase=",phase)
@@ -3515,6 +3549,9 @@ func _report() -> void:
         print("HYD_LAB SCENARIO ", "PASS" if _stage1_pass else "INCONCLUSIVE"," scenario=",_scenario," camera=",_camera_moved," motion=",_motion_observed," dynamics=",_dynamics_observed," rest=",_rest_observed," live_cells=",_dom_progress," profile=",_dom_final," no_authority=",no_authority)
 
 func _session_summary() -> void:
+    _auto_dom_timing("CLOSE",Time.get_ticks_msec())
+    if is_instance_valid(_auto) and _auto_background_attempts>0:
+        print("HYD_LAB AUTO_BACKGROUND_TIMING basin=",_auto_key.x+1," port=",_auto_key.y+1," dispatches=",_auto_background_calls," attempts=",_auto_background_attempts," total_us=",_auto_background_us," peak_us=",_auto_background_peak_us," source_frozen=true close=true")
     if _auto_mode and is_instance_valid(_auto):
         _auto_archive()
         var l: RefCounted=_auto.ledger
@@ -5332,6 +5369,15 @@ func _auto_admit() -> void:
     _auto_due=Time.get_ticks_msec()
 
 func _auto_finish_candidate() -> void:
+    _auto_dom_timing("FINISHED",Time.get_ticks_msec())
+    if _auto_background_attempts>0:
+        print("HYD_LAB AUTO_BACKGROUND_TIMING basin=",_auto_key.x+1," port=",_auto_key.y+1," dispatches=",_auto_background_calls," attempts=",_auto_background_attempts," total_us=",_auto_background_us," peak_us=",_auto_background_peak_us," source_frozen=true")
+    _auto_background_due=0
+    _auto_background_calls=0
+    _auto_background_us=0
+    _auto_background_peak_us=0
+    _auto_background_attempts=0
+    _auto_background_seen.clear()
     _discard_overflow_candidate()
     _geometric_force_gravity=false
     _implicit_receiver=false
@@ -5385,6 +5431,23 @@ func _auto_frame(now: int) -> void:
     var idle: bool=runtime.geometry_query.ordered_idle() and runtime.hydraulic_preview_idle() and not is_instance_valid(runtime._hybrid_job)
     if _auto_key.x<0 and idle and _auto.candidate().x<0:
         _auto.work()
+    elif _auto_key.x>=0 and _mode=="DOM" and not runtime.hydraulic_preview_idle() and runtime.geometry_query.ordered_idle() and not is_instance_valid(runtime._hybrid_job) and now>=_auto_background_due and (_auto.source_on or _auto.ledger.transit_ml()>0):
+        # Read-only snapshots and independent native probes, same epoch,
+        # main-thread serial dispatch. Never advance unpublished candidates
+        # or replace the active route emitter. Leave at least 33 ms between
+        # attempts; long nonpreemptible captures repay their time via cooldown.
+        var started:=Time.get_ticks_usec()
+        var basin: int=_auto.work(_auto_key.x)
+        var spent:=Time.get_ticks_usec()-started
+        _auto_background_attempts+=1
+        _auto_background_due=now+maxi(33,ceili(float(spent)/1000.0)*4)
+        if basin>=0:
+            _auto_background_calls+=1
+            _auto_background_us+=spent
+            _auto_background_peak_us=maxi(_auto_background_peak_us,spent)
+            if not _auto_background_seen.has(basin):
+                _auto_background_seen[basin]=true
+                print("HYD_LAB AUTO_BACKGROUND_CONTROL PASS active_source=",_auto_key.x+1," basin=",basin+1," tick=",_auto.ledger.tick," source_frozen=true conserved=",_auto.ledger.conserved())
     if _auto_key.x<0 and idle and _mode=="AUTO_NETWORK":
         var next: Vector2i=_auto.candidate()
         if next.x>=0:
