@@ -410,6 +410,35 @@ func _update_growth_forecast(rates: PackedFloat64Array) -> void:
         elif actual<0.0:
             _forecast_net_lps[e.b]+=actual
 
+# A reciprocal link shares geometry even while one reservoir is dry.
+# Its smaller published cap must follow the opposite *actual* wet head,
+# not wait for its own much larger storage curve to fill first. Only
+# request bounded observation; neither the ledger nor the rating changes
+# until the opposite native cut is reconciled and the profile published.
+func _reciprocal_growth_need(i: int) -> Dictionary:
+    if not current() or i<0 or i>=nodes.size() or nodes[i].base or ledger.members(i).size()!=1:
+        return {}
+    var cap:=STORAGE.cap_m(ledger.profiles[i])
+    for j in ledger.links.size():
+        var e: Dictionary=ledger.links[j]
+        if not e.reciprocal or e.internal or e.has("superseded_by") or e.get("reciprocal_pending",false) or (e.a!=i and e.b!=i):
+            continue
+        var other:=int(e.b if e.a==i else e.a)
+        var receiver_port:=int(e.receipt.get("receiver_port",-1))
+        var shared: Dictionary=e.receipt.get("shared_section",{})
+        if receiver_port<0 or e.port>=nodes[e.a].sections.size() or receiver_port>=nodes[e.b].sections.size() or shared.is_empty() or nodes[other].base:
+            continue
+        if shared.get("revision")!=revision or shared.get("generation")!=generation or ledger.stocks[other]<=0:
+            continue
+        var common:=float(shared.get("level_m",NAN))
+        var source_head:=ledger.level(other)
+        # Only the side limiting the proven common aperture is eligible.
+        # A small lookahead of one regular height band avoids oscillation.
+        if not is_finite(common) or cap>common+0.0001 or source_head<=float(e.sill) or source_head<common-0.0625:
+            continue
+        return {"edge":j+1,"other":other+1,"common_cap_m":common,"opposite_head_m":source_head}
+    return {}
+
 func _growth_need(i: int) -> Dictionary:
     if not current() or ledger.members(i).size()!=1:
         return {}
@@ -419,6 +448,9 @@ func _growth_need(i: int) -> Dictionary:
     if i==0 and source_on:
         net+=source_lps
     var horizon:=GEOMETRY_LOOKAHEAD_REAL_S*float(speed)
+    var interface_need:=_reciprocal_growth_need(i)
+    if not interface_need.is_empty():
+        return {"reason":"RECIPROCAL_APERTURE_LOOKAHEAD","head_m":head,"cap_m":cap,"stock_ml":ledger.stocks[i],"reserved_ml":ledger.incoming_ml(i),"room_ml":ledger.room(i),"net_lps":net,"horizon_sim_s":horizon,"interface":interface_need}
     var near: bool=ledger.stocks[i]>0 and head>=cap-0.015
     # Preserve the old physical-level fallback; forecast does not allow
     # unobserved capacity or manufacture mass. No expansion from a dry,
@@ -472,7 +504,7 @@ func work() -> void:
             var need:=_growth_need(i)
             if not need.is_empty():
                 if c.expand():
-                    print("HYD_LAB AUTO_CONTROL_PREFETCH basin=",i+1," tick=",ledger.tick," reason=",need.reason," head_m=",need.head_m," cap_m=",need.cap_m," stock_ml=",need.stock_ml," reserved_ml=",need.reserved_ml," room_ml=",need.room_ml," net_lps=",need.net_lps," horizon_sim_s=",need.horizon_sim_s," requested_ticks=",c._requested)
+                    print("HYD_LAB AUTO_CONTROL_PREFETCH basin=",i+1," tick=",ledger.tick," reason=",need.reason," head_m=",need.head_m," cap_m=",need.cap_m," stock_ml=",need.stock_ml," reserved_ml=",need.reserved_ml," room_ml=",need.room_ml," net_lps=",need.net_lps," horizon_sim_s=",need.horizon_sim_s," requested_ticks=",c._requested," interface=",need.get("interface",{}))
                 _cursor=(i+1)%nodes.size()
                 return
 
@@ -849,10 +881,17 @@ func _reciprocal_links() -> void:
             var key:=Vector2i(i,port)
             if _interface_checked.get(key,[])!=signature:
                 var joint:=INTERFACE.shared(a,b.sections[port])
+                # Cache both accepted and rejected current signatures;
+                # a failed intersection must not be repeated every tick.
+                _interface_checked[key]=signature
                 if not joint.is_empty():
+                    var previous:=float(e.receipt.get("shared_section",{}).get("level_m",NAN))
                     e.receipt.shared_section=joint
                     e.receipt.reciprocal_section=b.sections[port].duplicate(true)
-                    _interface_checked[key]=signature
+                    if not is_finite(previous) or absf(float(joint.level_m)-previous)>0.0001:
+                        print("HYD_LAB AUTO_RECIPROCAL_REFRESH PASS edge=",i+1," old_cap_m=",previous," common_cap_m=",joint.level_m," cap_a=",a.level_m," cap_b=",b.sections[port].level_m," common_area_m2=",joint.native_rating.area_m2," conserved=",ledger.conserved())
+                else:
+                    print("HYD_LAB AUTO_RECIPROCAL_REFRESH_PENDING edge=",i+1," cap_a=",a.level_m," cap_b=",b.sections[port].level_m," reason=COMMON_NATIVE_APERTURE_UNPROVEN")
             continue
         for j in b.sections.size():
             var key:=Vector2i(e.b,j)
@@ -944,7 +983,7 @@ func step() -> bool:
             if free.is_empty():
                 free=VARIABLE.port_rate(s,a)
             var dest: int=e.a if q<0.0 else e.b
-            samples.append({"a":e.a,"b":e.b,"head_m":a,"receiver_head_m":b,"sill_m":e.sill,"cap_m":s.level_m,"free_lps":free.get("free_lps",-1.0),"rating_status":free.get("status","INCONCLUSIVE"),"area_m2":free.get("area_m2",-1.0),"requested_lps":q,"sent_before_ml":e.sent_ml,"source_stock_ml":ledger.stocks[e.a],"receiver_stock_ml":ledger.stocks[e.b],"receiver_room_ml":ledger.room(dest),"reciprocal":e.reciprocal,"internal":e.internal,"reciprocal_pending":e.get("reciprocal_pending",false)})
+            samples.append({"a":e.a,"b":e.b,"head_m":a,"receiver_head_m":b,"sill_m":e.sill,"cap_m":s.level_m,"free_lps":free.get("free_lps",-1.0),"rating_status":free.get("status","INCONCLUSIVE"),"area_m2":free.get("area_m2",-1.0),"common_cap_m":e.receipt.get("shared_section",{}).get("level_m",NAN),"requested_lps":q,"sent_before_ml":e.sent_ml,"source_stock_ml":ledger.stocks[e.a],"receiver_stock_ml":ledger.stocks[e.b],"receiver_room_ml":ledger.room(dest),"reciprocal":e.reciprocal,"internal":e.internal,"reciprocal_pending":e.get("reciprocal_pending",false)})
     _refresh_flow_cache()
     if not ledger.step(0,source_lps if source_on else 0.0,rates):
         fault="LEDGER"
@@ -965,7 +1004,7 @@ func step() -> bool:
             receipt["flow_limit"]=e.get("flow_limit","UNKNOWN")
             receipt["conserved"]=ledger.conserved()
             last_flow_samples.append(receipt)
-            print("HYD_LAB AUTO_LINK_FLOW tick=",receipt.tick," edge=",receipt.edge," from=",int(receipt.a)+1," to=",int(receipt.b)+1," head_m=",receipt.head_m," receiver_head_m=",receipt.receiver_head_m," sill_m=",receipt.sill_m," cap_m=",receipt.cap_m," free_lps=",receipt.free_lps," area_m2=",receipt.area_m2," requested_lps=",receipt.requested_lps," sent_lps=",receipt.sent_lps," sent_total_ml=",receipt.sent_total_ml," delivered_total_ml=",receipt.delivered_total_ml," source_stock_ml=",receipt.source_stock_ml," receiver_stock_ml=",receipt.receiver_stock_ml," receiver_room_ml=",receipt.receiver_room_ml," reciprocal=",receipt.reciprocal," internal=",receipt.internal," reciprocal_pending=",receipt.reciprocal_pending," rating_status=",receipt.rating_status," flow_limit=",receipt.flow_limit," waiting_ml=",e.get("waiting_ml",0)," receiver_cache_ml=",ledger.flow_cache[e.b]," cache_sent_total_ml=",e.get("cache_sent_ml",0)," conserved=",receipt.conserved)
+            print("HYD_LAB AUTO_LINK_FLOW tick=",receipt.tick," edge=",receipt.edge," from=",int(receipt.a)+1," to=",int(receipt.b)+1," head_m=",receipt.head_m," receiver_head_m=",receipt.receiver_head_m," sill_m=",receipt.sill_m," cap_m=",receipt.cap_m," free_lps=",receipt.free_lps," area_m2=",receipt.area_m2," requested_lps=",receipt.requested_lps," common_cap_m=",receipt.common_cap_m," sent_lps=",receipt.sent_lps," sent_total_ml=",receipt.sent_total_ml," delivered_total_ml=",receipt.delivered_total_ml," source_stock_ml=",receipt.source_stock_ml," receiver_stock_ml=",receipt.receiver_stock_ml," receiver_room_ml=",receipt.receiver_room_ml," reciprocal=",receipt.reciprocal," internal=",receipt.internal," reciprocal_pending=",receipt.reciprocal_pending," rating_status=",receipt.rating_status," flow_limit=",receipt.flow_limit," waiting_ml=",e.get("waiting_ml",0)," receiver_cache_ml=",ledger.flow_cache[e.b]," cache_sent_total_ml=",e.get("cache_sent_ml",0)," conserved=",receipt.conserved)
     for i in ledger.links.size():
         var e:=ledger.links[i]
         if int(e.delivered_ml)>0 and not _first_deliveries.has(i):

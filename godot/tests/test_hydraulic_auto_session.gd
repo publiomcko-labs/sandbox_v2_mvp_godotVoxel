@@ -416,6 +416,65 @@ func _prefetch_case(terrain: Node3D) -> bool:
     s.close()
     return true
 
+func _interface_section(cap: float,reverse: bool) -> Dictionary:
+    var direction:= -1.0 if reverse else 1.0
+    var faces:=PackedFloat64Array([0,1,direction,1,direction,cap,1,0,1,direction,cap,0,cap,1])
+    return {"anchor":Vector3(0,1,0),"forward":Vector2(direction,0),"normal":Vector2(0,direction),"revision":0,"generation":1,"control_m":1.0,"level_m":cap,"native_faces":faces,"native_rating":SESSION.RATING.prepare(faces,cap-1.0)}
+
+func _reciprocal_prefetch_case(terrain: Node3D) -> bool:
+    var s:=SESSION.new(Geo.new(),terrain,0,1)
+    var empty: Array[Dictionary]=[]
+    if s.admit(Model.new(0),empty,Vector3.ZERO)!=0 or s.admit(Model.new(1),empty,Vector3(10,0,0))!=1:
+        return false
+    var full: Dictionary=s.ledger.profiles[1].duplicate(true)
+    var small:=full.duplicate(true)
+    small.ceiling_ticks=32
+    small.capacity_samples_ml=full.capacity_samples_ml.slice(0,33)
+    small.capacity_ml=small.capacity_samples_ml[-1]
+    s.ledger.profiles[1]=small
+    var a:=_interface_section(4.0,false)
+    var b:=_interface_section(2.0,true)
+    s.nodes[0].base=false
+    s.nodes[1].base=false
+    s.nodes[0].sections=[a]
+    s.nodes[1].sections=[b]
+    var joint:=SESSION.INTERFACE.shared(a,b)
+    if joint.is_empty():
+        return false
+    var e:=s.ledger.add_link(0,1,0,1.0,5)
+    if e<0 or not s.ledger.reconcile_links(e,-1,joint,0,b):
+        return false
+    s._forecast_net_lps=PackedFloat64Array([0.0,0.0])
+    var need:=s._growth_need(1)
+    if need.get("reason")!="RECIPROCAL_APERTURE_LOOKAHEAD" or need.interface.edge!=1 or need.interface.common_cap_m!=2.0 or s.ledger.stocks[1]!=0 or not s._growth_need(0).is_empty():
+        return false
+    s.geo.revision=1
+    if not s._growth_need(1).is_empty():
+        return false
+    s.geo.revision=0
+    var input: int=s.ledger.input_ml
+    var before:=s.ledger.stocks.duplicate()
+    var rate_before:=SESSION.INTERFACE.local_rate(joint,s.ledger.level(0),s.ledger.level(1))
+    var ctl:=PrefetchControl.new()
+    s.nodes[0].extension_failed=true
+    s.nodes[1].control=ctl
+    s.work()
+    if ctl.calls!=1 or s.ledger.stocks!=before or s.ledger.input_ml!=input or s.ledger.profiles[1].capacity_ml!=small.capacity_ml:
+        return false
+    var widened:=_interface_section(4.0,true)
+    if not s.ledger.replace_profile(1,full):
+        return false
+    s.nodes[1].sections=[widened]
+    s.nodes[1].ready_count+=1
+    s._reciprocal_links()
+    var after: Dictionary=s.ledger.links[e].receipt.shared_section
+    var rate_after:=SESSION.INTERFACE.local_rate(after,s.ledger.level(0),s.ledger.level(1))
+    if after.level_m!=4.0 or rate_after<=rate_before or not s._growth_need(1).is_empty() or s.ledger.stocks!=before or not s.ledger.conserved():
+        return false
+    print("HYD AUTO RECIPROCAL PREFETCH FOCAL PASS dry_receiver=true no_stock_change=true common_cap_before=",joint.level_m," common_cap_after=",after.level_m," q_before=",rate_before," q_after=",rate_after," stale_guard=true conserved=true")
+    s.close()
+    return true
+
 func _crest_cache_policy(terrain: Node3D) -> bool:
     var s:=SESSION.new(Geo.new(),terrain,0,1)
     var empty: Array[Dictionary]=[]
@@ -463,6 +522,10 @@ func _run() -> void:
     print("HYD AUTO CREST CACHE POLICY FOCAL PASS positive_proof=true budget_not_proof=true pending_route_guard=true stale_guard=true reciprocal_guard=true")
     if not _replay_case(terrain):
         push_error("HYD AUTO ADAPTER FAIL replay corridor")
+        quit(1)
+        return
+    if not _reciprocal_prefetch_case(terrain):
+        push_error("HYD AUTO RECIPROCAL PREFETCH FAIL")
         quit(1)
         return
     if not _prefetch_case(terrain):

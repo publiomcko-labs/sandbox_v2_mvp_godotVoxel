@@ -51,6 +51,10 @@ var _requested: int
 var _requested_exact:=NAN
 var _subband_attempted: Dictionary={}
 var _subband_deferred: Array[Dictionary]=[]
+# New unmeasurable nominations are provisional, not deletions. Retain the
+# complete inventory witness and revalidate the owner at every extension.
+var _extension_deferred: Array[Dictionary]=[]
+var outlet_aliases: Array[Dictionary]=[]
 var _scan:=0
 var _expansions:=0
 var status:="IDLE"
@@ -296,8 +300,14 @@ func _work_outlet_scan() -> bool:
             if Vector3(known.position).distance_to(Vector3(mouth.position))<0.25:
                 duplicate=true
                 break
+        if not duplicate:
+            for alias: Dictionary in outlet_aliases:
+                if alias.mouth==mouth:
+                    duplicate=true
+                    break
         if duplicate:
             continue
+        print("HYD_LAB VARIABLE_OUTLET_NOMINATION position=",mouth.get("position")," approach=",mouth.get("approach")," downstream=",mouth.get("downstream")," cap_ticks=",limit_ticks)
         if jobs.size()>=MAX_PORTS:
             unresolved+=1
             continue
@@ -309,6 +319,7 @@ func _work_outlet_scan() -> bool:
         jobs.append(job)
         _bank_min_ticks=maxi(_bank_min_ticks,floori(float(mouth.position.y)*16.0)+1)
         added+=1
+    _outlet_receipt["jobs_complete"]=unresolved==0
     print("HYD_LAB VARIABLE_OUTLET_SCAN_RESULT added=",added," unresolved=",unresolved," partial=",receipt.get("partial",true)," samples=",receipt.get("samples",0)," cap_ticks=",limit_ticks)
     if added==0:
         if _try_subband():
@@ -514,6 +525,8 @@ func expand() -> bool:
     return _request(wanted)
 
 func edit(bounds: AABB,next_revision: int,command: int) -> bool:
+    if not outlet_aliases.is_empty() or not _extension_deferred.is_empty():
+        return _fail("OUTLET_ALIAS_EDIT_RECONCILE_REQUIRED")
     if is_finite(_requested_exact):
         return _fail("SUBBAND_EDIT_RECONCILE_REQUIRED")
     if next_revision!=revision+1 or status!="READY" or not geo._generation_matches(generation):
@@ -891,6 +904,82 @@ func _defer_subband_nomination(why: String) -> bool:
     _next_port()
     return true
 
+# Generalize the sub-band recovery to ordinary extensions. Failure of
+# saddle calibration alone never proves that an outlet is redundant.
+func _defer_extension_nomination(why: String) -> bool:
+    if why!="NO_LOCAL_SADDLE_CUT" or is_finite(_requested_exact) or not _retaining_cuts() or _scan<sections.size() or _scan>=jobs.size() or port_ml[_scan]!=0:
+        return false
+    if _outlet_receipt.get("cap_ticks")!=limit_ticks or _outlet_receipt.get("revision")!=revision or _outlet_receipt.get("generation")!=generation or not _outlet_receipt.get("jobs_complete",false):
+        return false
+    var receipt: Dictionary=_outlet_receipt.get("receipt",{})
+    if receipt.get("status")!="OBSERVED_LOCAL_INVENTORY" or receipt.get("partial",true) or receipt.get("authorized",true):
+        return false
+    var mouth: Dictionary=_mouths[_scan]
+    if not receipt.get("mouths",[]).has(mouth) or _nomination_path(mouth).is_empty() or float(mouth.position.y)>=_request_height():
+        return false
+    _extension_deferred.append(mouth.duplicate(true))
+    print("HYD_LAB VARIABLE_EXTENSION_NOMINATION_DEFER position=",mouth.position," reason=",why," native_inventory_required=true cap_m=",_request_height())
+    _mouths.remove_at(_scan)
+    jobs.remove_at(_scan)
+    port_ml.remove_at(_scan)
+    actual_lps.remove_at(_scan)
+    _remainder.remove_at(_scan)
+    _next_port()
+    return true
+
+func _nomination_path(mouth: Dictionary) -> PackedVector3Array:
+    var path: PackedVector3Array=mouth.get("launch_path",PackedVector3Array()).duplicate()
+    var pos: Vector3=mouth.get("position",Vector3.INF)
+    var approach: Vector3=mouth.get("approach",Vector3.INF)
+    var downstream: Vector3=mouth.get("downstream",Vector3.INF)
+    if mouth.get("status")!="OBSERVED_LOCAL_RIM" or mouth.get("authorized",true) or mouth.get("revision")!=revision or mouth.get("generation")!=generation or not pos.is_finite() or not approach.is_finite() or not downstream.is_finite() or path.size()<2 or not path[0].is_equal_approx(pos) or not path[-1].is_equal_approx(downstream) or downstream.y>=pos.y-0.199:
+        return PackedVector3Array()
+    path.insert(0,approach)
+    for k in range(1,path.size()):
+        if not path[k].is_finite() or absf(Vector2(path[k].x-path[k-1].x,path[k].z-path[k-1].z).length()-0.5)>0.001:
+            return PackedVector3Array()
+    return path
+
+# An alias is permitted only for a forward crossing through a unique
+# native face at the new cap. No distance from the center heuristic can
+# rule out an observed crossing at the shoulder of a wide mouth.
+func _nomination_owner(mouth: Dictionary,cuts: Array[Dictionary],cap: float) -> int:
+    var path:=_nomination_path(mouth)
+    if path.is_empty() or mouth.position.y>=cap:
+        return -1
+    var owner:=-1
+    for i in cuts.size():
+        var cut: Dictionary=cuts[i]
+        if cut.has("alias_of") or not cut.has("native_faces") or float(cut.control_m)>=cap or float(mouth.position.y)<float(cut.control_m)-PARTITION.MAX_CONTROL_DELTA:
+            continue
+        # Crossing itself is directional and confined to the actual measured
+        # transverse profile. Native support also tests the connected face.
+        var faces: PackedFloat64Array=cut.native_faces
+        if faces.is_empty() or faces.size()%7!=0:
+            continue
+        for crossing in PARTITION.crossings(cut,path,cap):
+            if NATIVE_RATING.supports(faces,crossing.u,crossing.bed,cap):
+                if owner>=0 and owner!=i:
+                    return -1
+                owner=i
+                break
+    return owner
+
+func _extension_alias_proof(cuts: Array[Dictionary],cap: float) -> Dictionary:
+    var next: Array[Dictionary]=[]
+    if not current():
+        return {"ok":false}
+    for alias: Dictionary in outlet_aliases:
+        if _nomination_owner(alias.mouth,cuts,cap)!=int(alias.owner):
+            return {"ok":false,"position":alias.mouth.position,"reason":"RETAINED_OWNER_CHANGED"}
+        next.append(alias.duplicate(true))
+    for mouth: Dictionary in _extension_deferred:
+        var owner:=_nomination_owner(mouth,cuts,cap)
+        if owner<0:
+            return {"ok":false,"position":mouth.position,"reason":"UNOWNED_OR_AMBIGUOUS"}
+        next.append({"mouth":mouth.duplicate(true),"owner":owner})
+    return {"ok":true,"aliases":next}
+
 # One work dispatch per rendered frame; publish only after every section and
 # the entire bounded shape agree. Unlisted boundary is not a dry wall.
 func work() -> bool:
@@ -904,8 +993,9 @@ func work() -> bool:
             return false
         var s: Dictionary=job.result()
         if s.get("status")!="OBSERVED_ADAPTIVE_SECTION":
-            if _defer_subband_nomination(str(s.get("reason",""))):
+            if _defer_subband_nomination(str(s.get("reason",""))) or _defer_extension_nomination(str(s.get("reason",""))):
                 return false
+            print("HYD_LAB VARIABLE_PORT_OBSERVATION_PENDING mouth=",_scan+1," nomination=",_mouths[_scan].get("position")," reason=",s.get("reason")," cap_m=",_request_height())
             _remember_ridge(s)
             return _bank_retry("PORT_"+str(_scan+1)+"_"+str(s.get("reason")))
         var q:=STORAGE.rate(s,_request_height())
@@ -1075,6 +1165,14 @@ func work() -> bool:
         terminal_proof=_crest_inventory_proof(_outlet_receipt.get("receipt",{}),accepted,accepted_paths,_requested_exact)
         if terminal_proof.is_empty() or port_rate(accepted[int(_ridge_candidate.port)],_requested_exact).get("free_lps",0.0)<=0.0:
             return _fail("SUBBAND_INVENTORY_NOT_RECONCILED")
+    var alias_proof:=_extension_alias_proof(accepted,_request_height())
+    if not alias_proof.ok:
+        print("HYD_LAB VARIABLE_EXTENSION_NOMINATION_PENDING position=",alias_proof.get("position")," reason=",alias_proof.get("reason")," cap_m=",_request_height())
+        return _fail("EXTENSION_NOMINATION_NOT_RECONCILED")
+    if not _extension_deferred.is_empty():
+        print("HYD_LAB VARIABLE_EXTENSION_NOMINATION PASS deferred=",_extension_deferred.size()," aliases=",alias_proof.aliases.size()," cap_m=",_request_height()," exact_prefix=true unique_native_owner=true")
+    outlet_aliases.assign(alias_proof.aliases)
+    _extension_deferred.clear()
     model=candidate_model
     model_revision=revision
     profile=next

@@ -164,8 +164,22 @@ func reciprocal_pair_case() -> bool:
     return true
 
 
+func reciprocal_merge_cap_case() -> bool:
+    var n:=NETWORK.new()
+    var p:=curve(0,64,1000)
+    if n.add_basin(p,48000)!=0 or n.add_basin(p)!=1 or not n.step(1,480.0,PackedFloat64Array()):
+        return false
+    var e:=n.add_link(0,1,0,1.0,0,true,{"shared_section":{"level_m":2.0}})
+    if e<0 or n.try_merge(e) or n.groups()!=2 or not n.conserved():
+        return false
+    n.links[e].receipt.shared_section.level_m=3.5
+    if not n.try_merge(e) or n.groups()!=1 or n.history.size()!=1 or not n.conserved():
+        return false
+    print("HYD AUTO RECIPROCAL MERGE CAP FOCAL PASS above_common_cap_rejected=true after_observed_cap_accepted=true history_preserved=true conserved=true")
+    return true
+
 func _initialize() -> void:
-    if not check(reciprocal_pair_case() and fractional_case(),"reciprocal pair and fractional terminal ledger"):
+    if not check(reciprocal_pair_case() and reciprocal_merge_cap_case() and fractional_case(),"reciprocal pair and fractional terminal ledger"):
         return
     if not check(streaming_case(),"forward arrival/cache/geometry expansion"):
         return

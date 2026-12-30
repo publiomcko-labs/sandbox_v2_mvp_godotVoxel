@@ -367,6 +367,11 @@ func try_merge(edge: int) -> bool:
     if total+_reserved(ids)>_vol(ids,_cap(ids)):
         return false
     var h:=_head(ids,total)
+    # A real reciprocal receipt must cover the merged waterline. An
+    # overlapping lower aperture does not certify a higher merged pool.
+    var joint: Dictionary=e.receipt.get("shared_section",{})
+    if not joint.is_empty() and (not is_finite(float(joint.get("level_m",NAN))) or maxf(h,maxf(ha,hb))>float(joint.level_m)+HEAD_EPS):
+        return false
     if h<=maxf(float(e.sill),maxf(_split_floor(a),_split_floor(b)))+HEAD_EPS:
         return false
     var before:=stocks.duplicate()
