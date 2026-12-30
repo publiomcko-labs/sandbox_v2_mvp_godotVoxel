@@ -1,0 +1,34 @@
+name: Hydraulic CPU runner probe
+on:
+  push:
+    branches: [exp/v3-clean-hydraulics]
+    paths:
+      - '.github/workflows/hydraulic-cpu-runner-probe.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    name: CPU runner probe ${{ matrix.slot }}
+    runs-on: [sandbox-v3-cpu, cpu-only]
+    timeout-minutes: 2
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        slot: [1, 2]
+    steps:
+      - name: Check runner identity and local replay prerequisites
+        shell: pwsh
+        run: |
+          Write-Host "HYD RUNNER PROBE runner=$env:RUNNER_NAME os=$env:RUNNER_OS arch=$env:RUNNER_ARCH"
+          $root='C:\Dev\sandbox-self-godot-voxel-fluids\sandbox_v3_clean'
+          $engine='C:\Dev\sandbox-self-godot-voxel-fluids\godot_geo7\godot\bin\godot.windows.editor.x86_64.exe'
+          $dll=Join-Path $root 'godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          $evidence=Join-Path $root 'worlds/scout_certifications/hydraulic_network_auto_20261230_074629_995/source.txt'
+          $vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $msvc=$false
+          if (Test-Path $vswhere) { $msvc=[bool](& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath) }
+          Write-Host "HYD RUNNER PROBE engine=$(Test-Path -LiteralPath $engine -PathType Leaf) dll=$(Test-Path -LiteralPath $dll -PathType Leaf) evidence=$(Test-Path -LiteralPath $evidence -PathType Leaf) msvc=$msvc"
+          Start-Sleep -Seconds 20
+          Write-Host 'HYD RUNNER PROBE PASS (identity and read-only preflight; not a replay)'
