@@ -8,6 +8,11 @@ const OVERFLOW=preload("res://scripts/hydraulics/hydraulic_overflow_launch.gd")
 const PARTITION=preload("res://scripts/hydraulics/hydraulic_variable_partition.gd")
 const RATING=preload("res://scripts/hydraulics/hydraulic_variable_native_rating.gd")
 const STORAGE=preload("res://scripts/hydraulics/hydraulic_storage_control.gd")
+const EDIT_INDEX=preload("res://scripts/hydraulics/hydraulic_auto_edit_index.gd")
+var edit_index:=EDIT_INDEX.new()
+var edit_event: Dictionary={}
+var edit_tasks: Array[int]=[]
+var edit_receipts: Array[Dictionary]=[]
 var ledger:=NETWORK.new()
 var nodes: Array[Dictionary]=[]
 var ports: Dictionary={}
@@ -52,6 +57,255 @@ func _init(g: RefCounted,t: Node3D,r: int,gen: int) -> void:
     terrain=t
     revision=r
     generation=gen
+
+func _index_basin(id: int) -> void:
+    var n:=nodes[id]
+    var c: RefCounted=n.control
+    edit_index.put(Vector3i(EDIT_INDEX.BASIN,id,0),[EDIT_INDEX.profile_box(ledger.profiles[id])])
+    var sections: Array=n.mouths if n.base else n.sections
+    for j in sections.size():
+        var section: Dictionary=sections[j]
+        var boxes: Array[AABB]=[]
+        var at: Vector3=section.get("anchor",section.get("position",Vector3.INF))
+        if at.is_finite():
+            # Candidate footprint plus actual cached SDF tiles below.
+            # The route sampler uses the same mouth tile cache.
+            boxes.append(AABB(at-Vector3(1.5,2,1.5),Vector3(3,4,3)))
+        if j<c.jobs.size():
+            for f: Dictionary in c.jobs[j]._tiles.values():
+                boxes.append(AABB(Vector3(f.origin),Vector3(f.size)).grow(1.0))
+        if j<n.routes.size():
+            boxes.append_array(EDIT_INDEX.route_boxes(n.routes[j],2.0))
+        edit_index.put(Vector3i(EDIT_INDEX.MOUTH,id,j),boxes)
+
+func _hold_group(id: int,reason: String) -> void:
+    for member in ledger.members(id):
+        ledger.held_basins[member]=true
+        nodes[member].fault=reason
+        nodes[member].label.text="Bacia %d | geometria pendente"%[member+1]
+
+# Synchronous dirty event, no polling and no terrain reads at this point.
+func terrain_edit(bounds: AABB,next_revision: int,command: int) -> bool:
+    if not edit_event.is_empty() or next_revision!=revision+1 or not bounds.has_volume() or not bounds.position.is_finite() or not bounds.size.is_finite():
+        fault="EDIT_SEQUENCE_GAP"
+        return false
+    var dirty:=AABB(bounds.position.floor(),bounds.end.ceil()-bounds.position.floor()).grow(0.001)
+    var hits:=edit_index.hits(dirty)
+    edit_event={"bounds":bounds,"revision":next_revision,"command":command,"started":Time.get_ticks_msec(),"hits":hits,"patches":{},"blocked":{},"before_ml":ledger.input_ml}
+    edit_tasks.clear()
+    for id in early.keys():
+        _drop_early(id,"EDIT_OBSERVATION_EPOCH")
+    for id in retained_doms.keys():
+        var retained: Dictionary=retained_doms[id]
+        for visual in [retained.get("preview"),retained.get("label")]:
+            if is_instance_valid(visual) and not visual.is_queued_for_deletion():
+                visual.queue_free()
+    retained_doms.clear()
+    var affected: Dictionary={}
+    for key in hits:
+        if key.x==EDIT_INDEX.LINK:
+            ledger.held_edges[key.y]=true
+            for field in ["reverse_edge","superseded_by"]:
+                var other:=int(ledger.links[key.y].get(field,-1))
+                if other>=0:
+                    ledger.held_edges[other]=true
+            if ledger.links[key.y].internal:
+                _hold_group(ledger.links[key.y].a,"EDIT_INTERNAL_INTERFACE_PENDING")
+        elif key.x==EDIT_INDEX.MOUTH:
+            affected[key.y]=true
+            edit_event.blocked[key.y]="EDIT_MOUTH_RECONCILE_REQUIRED"
+        else:
+            affected[key.y]=true
+            edit_event.patches[key.y]=true
+    # Freeze only affected owners/groups. Other basins keep their geometry.
+    for id in affected:
+        if ledger.basin_held(id):
+            edit_event.blocked[id]="PRIOR_EDIT_PENDING"
+        if ledger.members(id).size()>1:
+            edit_event.blocked[id]="EDIT_MERGED_OWNERSHIP_REQUIRED"
+        _hold_group(id,edit_event.blocked.get(id,"EDIT_STORAGE_PATCH"))
+    # Rebase immutable metadata on the other dependents. There are no SDF
+    # reads here. In-progress observations are restarted only when necessary.
+    for i in nodes.size():
+        if not affected.has(i):
+            edit_tasks.append(i)
+    for i in affected:
+        edit_tasks.append(i)
+    print("HYD_LAB AUTO_EDIT_EVENT revision=",next_revision," command=",command," hits=",hits," affected_basins=",affected.size()," held_edges=",ledger.held_edges.size()," input_ml=",ledger.input_ml)
+    return true
+
+func _retag_section(s: Dictionary,r: int) -> void:
+    if s.has("revision"):
+        s.revision=r
+
+func _patch_disjoint(id: int,model: RefCounted,profile: Dictionary) -> bool:
+    var bounds:=EDIT_INDEX.profile_box(profile)
+    for i in nodes.size():
+        if i==id:
+            continue
+        var other: Dictionary=ledger.profiles[i]
+        if not bounds.intersects(EDIT_INDEX.profile_box(other)):
+            continue
+        if int(other.revision)!=int(profile.revision) or model.water_overlaps(nodes[i].model):
+            return false
+    return true
+
+func _rebind_control(id: int,event: Dictionary) -> void:
+    var n:=nodes[id]
+    var c: RefCounted=n.control
+    var r:=int(event.revision)
+    c.revision=r
+    c.model_revision=r
+    c._base.revision=r
+    if n.base:
+        c.base_model=n.model
+        c._base=ledger.profiles[id].duplicate(true)
+        c._seed=n.control_seed
+    else:
+        c.model=n.model
+        c.profile=ledger.profiles[id].duplicate(true)
+    for j in c.jobs.size():
+        c.jobs[j].apply_epoch(r,generation,[event])
+    for s in n.sections:
+        _retag_section(s,r)
+    for s in n.mouths:
+        _retag_section(s,r)
+    for s in c._mouths:
+        _retag_section(s,r)
+    c.sections=n.sections.duplicate(true)
+    if not c.cache_receipt.is_empty():
+        # The cached inventory may span more than the edited storage
+        # roots. Only reuse on a wholly disjoint edit.
+        if event.patches.has(id):
+            c.cache_receipt.clear()
+        else:
+            _retag_section(c.cache_receipt,r)
+    if c.status in ["PORTS","ROUTE","GEOMETRY","OUTLET_SCAN"]:
+        # Unpublished work is never committed under a different epoch.
+        # Keep the published model, then restart just that pending request.
+        c._same_epoch_extension=not n.base
+        c._request(c._requested)
+    elif event.patches.has(id) and not n.base:
+        c._outlet_receipt.clear()
+        c._outlet_scanned_caps.clear()
+        c._bank_failed_ticks=2147483647
+    _index_basin(id)
+
+# One owner per frame. Native patch observes only edited samples and their
+# bounded connectivity halo; the ledger commits after the replacement passes.
+func edit_work() -> bool:
+    if edit_event.is_empty():
+        return true
+    if geo.revision!=int(edit_event.revision):
+        fault="EDIT_SEQUENCE_GAP"
+        return false
+    if not geo._generation_matches(generation):
+        if Time.get_ticks_msec()-int(edit_event.started)>10000:
+            fault="EDIT_STREAMING_EPOCH_REQUIRED"
+        return false
+    var e:=edit_event
+    var r:=int(e.revision)
+    # Retag geometry that is provably disjoint before advancing any
+    # unrelated hydraulic tick. These are metadata-only operations.
+    while not edit_tasks.is_empty() and not e.patches.has(edit_tasks[0]) and not e.blocked.has(edit_tasks[0]):
+        var owner: int=edit_tasks.pop_front()
+        var node:=nodes[owner]
+        var prior: Dictionary=ledger.profiles[owner]
+        var bounds: AABB=e.bounds
+        if int(prior.revision)!=r-1:
+            continue
+        if node.model.network_rebase_disjoint(Vector3i(bounds.position.floor()),Vector3i(bounds.end.ceil()),r,generation):
+            prior.revision=r
+            _rebind_control(owner,e)
+        else:
+            _hold_group(owner,"EDIT_DISJOINT_RECEIPT_REQUIRED")
+    revision=r
+    # Mark the untouched interface receipts current before independent ticks.
+    for j in ledger.links.size():
+        if ledger.edge_held(j):
+            continue
+        var link:=ledger.links[j]
+        _retag_section(link.receipt,r)
+        for field in ["section","shared_section","reciprocal_section"]:
+            if link.receipt.has(field):
+                _retag_section(link.receipt[field],r)
+    if not edit_tasks.is_empty():
+        var id:=edit_tasks[0]
+        var n:=nodes[id]
+        var previous: Dictionary=ledger.profiles[id]
+        var old_revision:=int(previous.revision)
+        if old_revision!=r-1 or e.blocked.has(id):
+            if e.blocked.get(id,"")=="EDIT_MOUTH_RECONCILE_REQUIRED":
+                var c: RefCounted=n.control
+                for key: Vector3i in e.hits:
+                    if key.x==EDIT_INDEX.MOUTH and key.y==id and key.z<c.jobs.size():
+                        var job: RefCounted=c.jobs[key.z]
+                        if not e.has("mouth_jobs"):
+                            e.mouth_jobs={}
+                        if e.mouth_jobs.get(key)=="DONE":
+                            continue
+                        if not e.mouth_jobs.has(key):
+                            job.apply_epoch(r,generation,[e])
+                            job.request_absolute(ledger.level(id))
+                            e.mouth_jobs[key]=true
+                        if not job.work() and Time.get_ticks_msec()-int(e.started)<10000:
+                            return false
+                        e.mouth_jobs[key]="DONE"
+                        print("HYD_LAB AUTO_EDIT_MOUTH_LOCAL basin=",id+1," mouth=",key.z+1," result=",job.result()," native_cut_pending=true")
+            edit_tasks.pop_front()
+            return false
+        var bounds: AABB=e.bounds
+        var lo:=Vector3i(bounds.position.floor())
+        var hi:=Vector3i(bounds.end.ceil())
+        if not e.has("candidate"):
+            e.candidate=n.model.network_edit_copy(old_revision,generation)
+            e.patch_event={"bounds":bounds,"revision":r,"command":e.command}
+        var candidate: RefCounted=e.candidate
+        var receipt: Dictionary={"status":"INCONCLUSIVE","reason":"EDITABLE_CONTROL_UNAVAILABLE"}
+        if is_instance_valid(candidate):
+            receipt=STORAGE.patch_model(candidate,geo,previous,e.patch_event,generation,ledger.stocks[id])
+            if receipt.status=="PENDING" and Time.get_ticks_msec()-int(e.started)<10000:
+                return false
+        var stock: int=ledger.stocks[id]
+        var accepted:=false
+        if receipt.status=="PATCHED":
+            var next: Dictionary=candidate.storage_profile(r,generation)
+            if STORAGE.valid(next) and not next.get("partitioned_water",false) and candidate.network_sync_water(r,generation) and _patch_disjoint(id,candidate,next) and ledger.replace_profile(id,next):
+                n.model=candidate
+                n.history_models.append(candidate)
+                n.control_seed=next.get("hydraulic_anchor",n.control_seed)
+                n.rest=n.control_seed
+                n.render_head=NAN
+                n.fault=""
+                ledger.held_basins.erase(id)
+                _rebind_control(id,e)
+                accepted=true
+        if not accepted:
+            _hold_group(id,"EDIT_PENDING_"+str(receipt.get("reason","COMMIT")))
+        var record: Dictionary={"revision":r,"basin":id,"accepted":accepted,"stock_before_ml":stock,"stock_after_ml":ledger.stocks[id],"receipt":receipt,"conserved":ledger.conserved()}
+        edit_receipts.append(record)
+        print("HYD_LAB AUTO_EDIT_STORAGE ", "PASS" if accepted else "PENDING"," basin=",id+1," receipt=",record," scout_relaunches=0")
+        e.erase("candidate")
+        e.erase("patch_event")
+        edit_tasks.pop_front()
+        return false
+    revision=r
+    # Receipts for untouched links remain geometrically identical. Never
+    # reauthor an edited edge, or alter its queued packet destination.
+    for j in ledger.links.size():
+        if ledger.edge_held(j):
+            continue
+        var link:=ledger.links[j]
+        _retag_section(link.receipt,r)
+        for field in ["section","shared_section","reciprocal_section"]:
+            if link.receipt.has(field):
+                _retag_section(link.receipt[field],r)
+        if link.receipt.has("dynamic_merge"):
+            _retag_section(link.receipt.dynamic_merge,r)
+    _interface_checked.clear()
+    edit_event={}
+    print("HYD_LAB AUTO_EDIT_COMMIT PASS revision=",r," held_basins=",ledger.held_basins.keys()," held_edges=",ledger.held_edges.keys()," conserved=",ledger.conserved()," input_ml=",ledger.input_ml)
+    return true
 
 func current() -> bool:
     return is_instance_valid(geo) and geo.revision==revision and geo._generation_matches(generation)
@@ -322,6 +576,7 @@ func admit(model: RefCounted,mouths: Array[Dictionary],rest: Vector3,dom_seed: V
     ctl.open(geo,base,mouths,control_seed,initial,model,3,true)
     nodes.append({"model":model,"base":true,"control":ctl,"sections":[],"routes":[],"mouths":mouths.duplicate(true),"surface":_mesh(STORAGE.CURRENT_COLOR),"render_head":NAN,"render_stock":-1,"render_state":"","ready_count":0,"wide_retry":false,"extension_failed":false,"fault":"","history_models":[model],"preview":null,"marks":[],"survey":{},"rest":rest,"control_seed":control_seed,"label":_label(rest+Vector3.UP*1.0,"Bacia %d | %s"%[id+1,"vazia" if initial==0 else "origem"],Color(0.4,0.85,1.0))})
     nodes[id].surface.visible=false
+    _index_basin(id)
     _mouth_visuals(id)
     if dom_seed!=null:
         print("HYD_LAB AUTO_DOM_CONTROL_SEED PASS basin=",id+1," route_rest=",rest," native_seed=",control_seed," floor_ticks=",base.floor_ticks," ceiling_ticks=",base.ceiling_ticks," capacity_ml=",base.capacity_ml)
@@ -332,7 +587,7 @@ func admit(model: RefCounted,mouths: Array[Dictionary],rest: Vector3,dom_seed: V
 func receiver_at(rest: Vector3) -> int:
     var found:=-1
     for i in nodes.size():
-        if nodes[i].model.water_contains(revision,generation,rest):
+        if not ledger.basin_held(i) and nodes[i].model.water_contains(revision,generation,rest):
             if found>=0:
                 return -2
             found=i
@@ -382,6 +637,7 @@ func _publish(id: int) -> bool:
         if not ports.has(key):
             ports[key]={"state":"UNSEEN","queued_tick":ledger.tick}
             print("HYD_LAB AUTO_DISCOVERY_QUEUED basin=",id+1," port=",j+1," tick=",ledger.tick," stock_ml=",ledger.stocks[id]," source_on=",source_on)
+    _index_basin(id)
     _mouth_visuals(id)
     print("HYD_LAB AUTO_CONTROL PASS basin=",id+1," cap_m=",STORAGE.cap_m(c.profile)," ports=",c.distinct_cuts()," stock_ml=",ledger.stocks[id]," tick=",ledger.tick)
     if n.has("growth_started_ms"):
@@ -498,7 +754,7 @@ func work(active_source: int=-1) -> int:
         var i:=(_cursor+k)%nodes.size()
         var n:=nodes[i]
         var c: RefCounted=n.control
-        if n.extension_failed or (active_source>=0 and (i==active_source or n.base or early.has(i) or retained_doms.has(i))):
+        if ledger.basin_held(i) or n.extension_failed or (active_source>=0 and (i==active_source or n.base or early.has(i) or retained_doms.has(i))):
             continue
         c.stock_ml=ledger.stocks[i]
         if c.status in ["PORTS","ROUTE","GEOMETRY","OUTLET_SCAN"]:
@@ -566,7 +822,7 @@ func candidate() -> Vector2i:
     var best:=Vector2i(-1,-1)
     var priority:=INF
     for key: Vector2i in ports:
-        if ports[key].state!="UNSEEN":
+        if ledger.basin_held(key.x) or ports[key].state!="UNSEEN":
             continue
         var sill:=float(nodes[key.x].sections[key.y].control_m)
         if not is_finite(sill):
@@ -578,7 +834,7 @@ func candidate() -> Vector2i:
         return best
     for i in nodes.size():
         var n:=nodes[i]
-        if not n.base or early.has(i):
+        if ledger.basin_held(i) or not n.base or early.has(i):
             continue
         var c: RefCounted=n.control
         if not c.status in ["PORTS","ROUTE","GEOMETRY","BASE_ONLY","INCONCLUSIVE"]:
@@ -889,6 +1145,7 @@ func connect_receiver(key: Vector2i,b: int,trace: PackedVector3Array,reused: boo
     if edge<0:
         return false
     _route_lengths.append(cumulative)
+    edit_index.put(Vector3i(EDIT_INDEX.LINK,edge,0),EDIT_INDEX.route_boxes(path,2.0))
     ports[key]={"state":"LINKED","edge":edge}
     if reused:
         returned_receivers+=1
@@ -903,7 +1160,7 @@ func _reciprocal_links() -> void:
     # do not require the returning port to still be UNSEEN.
     for i in ledger.links.size():
         var e: Dictionary=ledger.links[i]
-        if e.has("superseded_by"):
+        if ledger.edge_held(i) or e.has("superseded_by"):
             continue
         var a: Dictionary=nodes[e.a].sections[e.port]
         var b:=nodes[e.b]
@@ -964,7 +1221,7 @@ func _refresh_flow_cache() -> void:
     for i in nodes.size():
         var n:=nodes[i]
         var c: RefCounted=n.control
-        if n.base or n.extension_failed or c.cache_receipt.is_empty() or c.reason!="CREST_FLOW_CACHE_OBSERVED":
+        if ledger.basin_held(i) or n.base or n.extension_failed or c.cache_receipt.is_empty() or c.reason!="CREST_FLOW_CACHE_OBSERVED":
             continue
         var proof: Dictionary=c.cache_receipt
         var j:=int(proof.port)
@@ -998,7 +1255,7 @@ func _refresh_flow_cache() -> void:
 func _refresh_dynamic_candidates() -> void:
     for j in ledger.links.size():
         var e:=ledger.links[j]
-        if not e.reciprocal or e.has("superseded_by"):
+        if ledger.edge_held(j) or not e.reciprocal or e.has("superseded_by"):
             continue
         var a:=int(e.a)
         var b:=int(e.b)
@@ -1029,15 +1286,16 @@ func step() -> bool:
     # at 10 simulated seconds is independent of frame rate and F8 speed.
     var sample_now: bool=(ledger.tick+1)%FLOW_SAMPLE_TICKS==0
     var samples: Array[Dictionary]=[]
-    for e in ledger.links:
+    for edge in ledger.links.size():
+        var e:=ledger.links[edge]
         var s: Dictionary=nodes[e.a].sections[e.port]
         var a:=ledger.level(e.a)
         var b:=ledger.level(e.b)
         var q:=0.0
         var free: Dictionary={}
-        if not e.internal and e.reciprocal:
+        if not ledger.edge_held(edge) and not e.internal and e.reciprocal:
             q=INTERFACE.local_rate(e.receipt.get("shared_section",s),a,b)
-        elif not e.internal and not e.has("superseded_by") and not e.get("reciprocal_pending",false) and b<float(e.sill):
+        elif not ledger.edge_held(edge) and not e.internal and not e.has("superseded_by") and not e.get("reciprocal_pending",false) and b<float(e.sill):
             free=VARIABLE.port_rate(s,a)
             q=float(free.get("free_lps",0.0))
         rates.append(q)
@@ -1147,6 +1405,8 @@ func draw() -> bool:
         return false
     for i in nodes.size():
         var n:=nodes[i]
+        if ledger.basin_held(i):
+            continue
         var h:=ledger.level(i)
         var stock: int=ledger.stocks[i]
         if n.render_head==h and n.render_stock==stock:
@@ -1188,7 +1448,7 @@ func draw() -> bool:
     for i in ledger.links.size():
         var e:=ledger.links[i]
         var node:=_streams[i]
-        var show_flow: bool=not e.internal and not e.reciprocal and not e.has("superseded_by") and active.has(i)
+        var show_flow: bool=not ledger.edge_held(i) and not e.internal and not e.reciprocal and not e.has("superseded_by") and active.has(i)
         if show_flow:
             var path: PackedVector3Array=e.receipt.route
             var lengths:=_route_lengths[i]

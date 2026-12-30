@@ -21,6 +21,7 @@ class DomainSnapshotProbe : public RefCounted {
     std::unique_ptr<sandbox::clean_hydraulics::SurfaceBasin> surface_;
     std::unique_ptr<sandbox::clean_hydraulics::ImplicitBasin> implicit_;
     bool implicit_partitioned_=false;
+    Vector3i water_origin_{},water_size_{};
     int64_t implicit_revision_=-1,implicit_generation_=0;
     std::unique_ptr<sandbox::clean_hydraulics::implicit_view::WaterModel> water_model_;
     std::unique_ptr<sandbox::clean_hydraulics::ImplicitStorageRevision> editable_storage_;
@@ -43,6 +44,10 @@ public:
     Dictionary implicit_profile(int64_t revision,int64_t generation)const;
     Ref<DomainSnapshotProbe> implicit_water_model(int64_t revision,int64_t generation)const;
     Ref<DomainSnapshotProbe> implicit_editable_model(int64_t revision,int64_t generation)const;
+    Ref<DomainSnapshotProbe> implicit_network_model(int64_t revision,int64_t generation)const;
+    Ref<DomainSnapshotProbe> network_edit_copy(int64_t revision,int64_t generation)const;
+    bool network_sync_water(int64_t revision,int64_t generation);
+    bool network_rebase_disjoint(Vector3i lo,Vector3i hi,int64_t revision,int64_t generation);
     Dictionary storage_profile(int64_t revision,int64_t generation)const;
     Dictionary storage_patch(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3i dirty_lo,Vector3i dirty_hi,int64_t stock_ml=-1,bool resolve_partition=false);
     Dictionary storage_patch_extended(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3i dirty_lo,Vector3i dirty_hi,const PackedByteArray& slab_bytes,Vector3i slab_origin,Vector3i slab_size,int64_t stock_ml=-1,bool resolve_partition=false);

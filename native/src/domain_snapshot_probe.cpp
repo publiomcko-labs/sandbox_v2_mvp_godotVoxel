@@ -18,6 +18,10 @@ void DomainSnapshotProbe::_bind_methods(){
     ClassDB::bind_method(D_METHOD("implicit_geometry_page","revision","generation","cursor","budget"),&DomainSnapshotProbe::implicit_geometry_page);
     ClassDB::bind_method(D_METHOD("implicit_profile","revision","generation"),&DomainSnapshotProbe::implicit_profile);
     ClassDB::bind_method(D_METHOD("implicit_water_model","revision","generation"),&DomainSnapshotProbe::implicit_water_model);
+    ClassDB::bind_method(D_METHOD("implicit_network_model","revision","generation"),&DomainSnapshotProbe::implicit_network_model);
+    ClassDB::bind_method(D_METHOD("network_edit_copy","revision","generation"),&DomainSnapshotProbe::network_edit_copy);
+    ClassDB::bind_method(D_METHOD("network_sync_water","revision","generation"),&DomainSnapshotProbe::network_sync_water);
+    ClassDB::bind_method(D_METHOD("network_rebase_disjoint","lo","hi","revision","generation"),&DomainSnapshotProbe::network_rebase_disjoint);
     ClassDB::bind_method(D_METHOD("implicit_editable_model","revision","generation"),&DomainSnapshotProbe::implicit_editable_model);
     ClassDB::bind_method(D_METHOD("storage_profile","revision","generation"),&DomainSnapshotProbe::storage_profile);
     ClassDB::bind_method(D_METHOD("storage_patch","bytes","origin","size","revision","generation","dirty_lo","dirty_hi","stock_ml","resolve_partition"),&DomainSnapshotProbe::storage_patch,DEFVAL(int64_t(-1)),DEFVAL(false));
@@ -207,6 +211,9 @@ Ref<DomainSnapshotProbe> DomainSnapshotProbe::implicit_water_model(int64_t revis
         Ref<DomainSnapshotProbe> model;model.instantiate();
         model->water_model_=std::make_unique<sandbox::clean_hydraulics::implicit_view::WaterModel>(*implicit_,std::move(*p));
         model->implicit_revision_=revision;model->implicit_generation_=generation;model->implicit_partitioned_=implicit_partitioned_;
+        const auto field=implicit_->retained_capture();
+        model->water_origin_=Vector3i(field.origin[0],field.origin[1],field.origin[2]);
+        model->water_size_=Vector3i(field.size[0],field.size[1],field.size[2]);
         return model;
     }catch(const std::exception&){return {};}
 }
@@ -219,13 +226,56 @@ Ref<DomainSnapshotProbe> DomainSnapshotProbe::implicit_editable_model(int64_t re
         return model;
     }catch(const std::exception&){return {};}
 }
+// The automatic network alone opts into retained cut-control editing.
+// A legacy control remains readable, but cannot accept patches.
+Ref<DomainSnapshotProbe> DomainSnapshotProbe::implicit_network_model(int64_t revision,int64_t generation)const{
+    auto model=implicit_water_model(revision,generation);
+    if(model.is_null())return {};
+    try{model->editable_storage_=std::make_unique<sandbox::clean_hydraulics::ImplicitStorageRevision>(*implicit_,true);}
+    catch(const std::exception&){}
+    return model;
+}
+Ref<DomainSnapshotProbe> DomainSnapshotProbe::network_edit_copy(int64_t revision,int64_t generation)const{
+    if(!editable_storage_||!water_model_||revision!=implicit_revision_||generation!=implicit_generation_||
+       editable_storage_->revision()!=uint64_t(revision))return {};
+    try{
+        Ref<DomainSnapshotProbe> out;out.instantiate();
+        out->editable_storage_=std::make_unique<sandbox::clean_hydraulics::ImplicitStorageRevision>(*editable_storage_);
+        out->implicit_revision_=revision;out->implicit_generation_=generation;out->implicit_partitioned_=implicit_partitioned_;
+        out->water_origin_=water_origin_;out->water_size_=water_size_;return out;
+    }catch(const std::exception&){return {};}
+}
+bool DomainSnapshotProbe::network_sync_water(int64_t revision,int64_t generation){
+    if(!editable_storage_||editable_storage_->partition()||generation!=implicit_generation_||
+       revision!=implicit_revision_+1||editable_storage_->revision()!=uint64_t(revision))return false;
+    try{
+        auto model=std::make_unique<sandbox::clean_hydraulics::implicit_view::WaterModel>(*editable_storage_,editable_storage_->profile(),0);
+        const auto& o=editable_storage_->origin();const auto& s=editable_storage_->size();
+        water_model_=std::move(model);water_origin_=Vector3i(o[0],o[1],o[2]);water_size_=Vector3i(s[0],s[1],s[2]);
+        implicit_revision_=revision;return true;
+    }catch(const std::exception&){return false;}
+}
+bool DomainSnapshotProbe::network_rebase_disjoint(Vector3i lo,Vector3i hi,int64_t revision,int64_t generation){
+    if(!water_model_||revision!=implicit_revision_+1||generation!=implicit_generation_||water_size_.x<2)return false;
+    bool apart=false;
+    for(int a=0;a<3;++a){
+        if(lo[a]>hi[a])return false;
+        apart=apart||hi[a]<water_origin_[a]||int64_t(lo[a])>=int64_t(water_origin_[a])+water_size_[a];
+    }
+    if(!apart)return false;
+    if(editable_storage_){
+        const auto r=editable_storage_->disjoint({lo.x,lo.y,lo.z},{hi.x,hi.y,hi.z},uint64_t(revision),uint64_t(generation));
+        if(std::string_view(r.status)!="PATCHED")return false;
+    }
+    implicit_revision_=revision;return true;
+}
 Dictionary DomainSnapshotProbe::storage_profile(int64_t revision,int64_t generation)const{
     auto out=implicit_observation(revision,generation);
     if(!editable_storage_||revision<0||generation<=0||editable_storage_->revision()!=uint64_t(revision)||editable_storage_->generation()!=uint64_t(generation))return out;
     const auto& p=editable_storage_->profile();
     PackedInt64Array curve;for(auto v:p.ml)curve.push_back(v);
     const auto& o=editable_storage_->origin();const auto& s=editable_storage_->size();
-    out["status"]="OBSERVED_STORAGE";out["floor_ticks"]=p.floor_ticks;out["ceiling_ticks"]=p.ceiling_ticks;out["ceiling_m"]=p.ceiling();
+    out["status"]="OBSERVED_STORAGE";out["partitioned_control"]=implicit_partitioned_;out["floor_ticks"]=p.floor_ticks;out["ceiling_ticks"]=p.ceiling_ticks;out["ceiling_m"]=p.ceiling();
     out["capacity_ml"]=p.ml.back();out["capacity_samples_ml"]=curve;out["parts"]=int64_t(editable_storage_->parts());
     out["origin"]=Vector3i(o[0],o[1],o[2]);out["size"]=Vector3i(s[0],s[1],s[2]);
     const auto& partition=editable_storage_->partition();

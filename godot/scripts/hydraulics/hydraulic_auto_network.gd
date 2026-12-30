@@ -30,6 +30,16 @@ var streaming_forward:=false
 var flow_cache:=PackedInt64Array()
 # Only the adapter may arm an edge after a positive crest witness.
 var cache_edges: Dictionary={}
+# Revision barriers are geometry ownership, not a loss or a global pause.
+var held_basins: Dictionary={}
+var held_edges: Dictionary={}
+func basin_held(i: int) -> bool:
+    return held_basins.has(i)
+
+func edge_held(i: int) -> bool:
+    var e:=links[i]
+    return held_edges.has(i) or basin_held(e.a) or basin_held(e.b)
+
 
 func waiting_total_ml() -> int:
     var total:=0
@@ -61,13 +71,13 @@ func arm_cache(i: int,edge: int) -> bool:
     return true
 
 func _cache_edge_open(i: int,rates: PackedFloat64Array) -> bool:
-    if not streaming_forward or not cache_edges.has(i) or members(i).size()!=1:
+    if basin_held(i) or not streaming_forward or not cache_edges.has(i) or members(i).size()!=1:
         return false
     var j:=int(cache_edges[i])
     if j<0 or j>=links.size():
         return false
     var e:=links[j]
-    return e.a==i and not e.has("superseded_by") and not e.internal and not e.reciprocal and not e.get("reciprocal_pending",false) and rates[j]>0.0 and level(e.b)<float(e.sill) and level(i)>float(e.sill)
+    return not edge_held(j) and e.a==i and not e.has("superseded_by") and not e.internal and not e.reciprocal and not e.get("reciprocal_pending",false) and rates[j]>0.0 and level(e.b)<float(e.sill) and level(i)>float(e.sill)
 
 func _credit_delivery(edge: int,ml: int) -> void:
     delivered_ml+=ml
@@ -81,7 +91,7 @@ func _receive_forward(rates: PackedFloat64Array) -> PackedInt64Array:
     fresh.resize(profiles.size())
     for i in range(packets.size()-1,-1,-1):
         var p:=packets[i]
-        if p.due>tick:
+        if p.due>tick or edge_held(p.edge) or basin_held(p.b):
             continue
         if links[p.edge].reciprocal and not p.get("legacy_forward",false):
             var ids:=members(p.b)
@@ -97,7 +107,7 @@ func _receive_forward(rates: PackedFloat64Array) -> PackedInt64Array:
     # Reabsorb retained through-flow when a new curve/ordinary outflow
     # creates real storage room; never lose it on a policy change.
     for i in flow_cache.size():
-        if flow_cache[i]<=0:
+        if flow_cache[i]<=0 or basin_held(i):
             continue
         var take:=mini(flow_cache[i],room(i))
         if take>0:
@@ -107,7 +117,7 @@ func _receive_forward(rates: PackedFloat64Array) -> PackedInt64Array:
     for j in links.size():
         var e:=links[j]
         var amount:=int(e.waiting_ml)
-        if amount<=0:
+        if amount<=0 or edge_held(j):
             continue
         var b:=int(e.b)
         var take:=mini(amount,room(b))
@@ -416,7 +426,7 @@ func _capacity_covers(proof: Dictionary,q: float) -> bool:
 func _guard_dynamic_pairs(source: int,dose_lps: float) -> void:
     for j in links.size():
         var e:=links[j]
-        if not e.internal or not e.has("dynamic_merge"):
+        if edge_held(j) or not e.internal or not e.has("dynamic_merge"):
             continue
         var ids:=members(int(e.a))
         var total:=_sum(ids)
@@ -457,7 +467,7 @@ func _guard_dynamic_pairs(source: int,dose_lps: float) -> void:
 
 func try_merge(edge: int,before_step: PackedInt64Array=PackedInt64Array()) -> bool:
     var e:=links[edge]
-    if e.internal or not e.reciprocal or e.delay!=0 or e.get("dynamic_reject_tick",-1)==tick:
+    if edge_held(edge) or e.internal or not e.reciprocal or e.delay!=0 or e.get("dynamic_reject_tick",-1)==tick:
         return false
     var reverse:=int(e.get("reverse_edge",-1))
     if int(e.waiting_ml)>0 or (reverse>=0 and int(links[reverse].waiting_ml)>0):
@@ -584,7 +594,7 @@ func step(source: int,dose_lps: float,rates: PackedFloat64Array) -> bool:
     else:
         for i in range(packets.size()-1,-1,-1):
             var p:=packets[i]
-            if p.due>tick:
+            if p.due>tick or edge_held(p.edge) or basin_held(p.b):
                 continue
             var ids:=members(p.b)
             if _sum(ids)+int(p.ml)>_vol(ids,_cap(ids)):
@@ -604,6 +614,9 @@ func step(source: int,dose_lps: float,rates: PackedFloat64Array) -> bool:
         var e:=links[i]
         e.q_lps=0.0
         e["flow_limit"]="SUPERSEDED" if e.has("superseded_by") else "INTERNAL" if e.internal else "NO_REQUEST"
+        if edge_held(i):
+            e.flow_limit="EDIT_PENDING"
+            continue
         if e.internal or e.has("superseded_by") or rates[i]==0.0:
             continue
         var a: int=e.a if rates[i]>0 else e.b
@@ -670,10 +683,11 @@ func step(source: int,dose_lps: float,rates: PackedFloat64Array) -> bool:
             delivered_ml+=int(m.ml)
             e.delivered_ml+=int(m.ml)
     var ask:=dose_lps*100.0+_dose_rem
-    var dose:=mini(floori(ask),room(source))
+    var dose:=0 if basin_held(source) else mini(floori(ask),room(source))
     _dose_rem=ask-floor(ask)
     var ids:=members(source)
-    _distribute(ids,_sum(ids)+dose)
+    if not basin_held(source):
+        _distribute(ids,_sum(ids)+dose)
     var accepted_cache:=0
     if floori(ask)>dose and _cache_edge_open(source,rates) and stocks[source]==int(profiles[source].capacity_ml):
         accepted_cache=floori(ask)-dose

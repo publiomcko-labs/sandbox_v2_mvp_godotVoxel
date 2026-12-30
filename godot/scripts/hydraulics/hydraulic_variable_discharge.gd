@@ -1056,7 +1056,7 @@ func work() -> bool:
     if w.status!="READY":
         return _retry_cuts("SOURCE_BOUNDARY_"+str(w.status))
     var expanded: Dictionary=_probe.implicit_profile(revision,generation)
-    var candidate_model: RefCounted=_probe.implicit_water_model(revision,generation)
+    var candidate_model: RefCounted=_probe.implicit_network_model(revision,generation) if bank_recovery_enabled else _probe.implicit_water_model(revision,generation)
     var areas: PackedFloat64Array=w.get("section_cut_areas",PackedFloat64Array())
     var faces: Array=w.get("section_cut_faces",[])
     if expanded.get("status")!="OBSERVED_PROFILE" or not expanded.get("partitioned_control",false) or expanded.get("authorized",true) or not is_instance_valid(candidate_model) or areas.size()!=_active.size() or faces.size()!=_active.size():

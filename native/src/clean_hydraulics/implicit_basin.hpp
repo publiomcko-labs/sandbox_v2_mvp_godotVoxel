@@ -489,6 +489,8 @@ public:
     Sdf16Capture retained_capture()const{return {origin_,size_,revision_,state_==State::Ready,bytes_};}
     const Point& seed_position()const{return seed_;}
     bool partitioned()const{return cuts_.has_value()||!section_cuts_.empty();}
+    const auto& section_cuts()const{return section_cuts_;}
+    bool legacy_cuts()const{return cuts_.has_value();}
     const std::vector<double>& section_cut_areas()const{return cut_areas_;}
     const std::vector<std::vector<double>>& section_cut_faces()const{return cut_faces_;}
     std::uint64_t generation()const{return generation_;}

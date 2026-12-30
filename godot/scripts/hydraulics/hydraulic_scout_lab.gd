@@ -992,7 +992,7 @@ func _on_input(event: InputEvent) -> void:
         return
     if _adaptive_mode and is_instance_valid(inspection) and event is InputEventMouseButton and event.pressed and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED and event.button_index in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT]:
         if _auto_mode and is_instance_valid(_auto):
-            _show("Edicao de rede requer revalidacao de topologia; estoque preservado.")
+            _adaptive_edit_aim(event.button_index==MOUSE_BUTTON_RIGHT)
             root.set_input_as_handled()
             return
         if _mode=="IMPLICIT_ADAPTIVE_READY" or (_local_mode and _mode=="IMPLICIT_ADAPTIVE_UNAVAILABLE"):
@@ -1015,7 +1015,7 @@ func _on_input(event: InputEvent) -> void:
                     if _auto_key.x<0:
                         _auto.retry_pending()
                 KEY_J,KEY_K:
-                    _show("Edicao de rede ainda nao integrada; use o laboratorio de boca/estoque para editar.")
+                    _show("Mire na boca e use LMB/RMB; a edicao encaminha a revisao local.")
             root.set_input_as_handled()
             return
         if _variable_mode and is_instance_valid(_variable) and event.keycode in [KEY_C,KEY_N,KEY_EQUAL,KEY_PLUS,KEY_KP_ADD,KEY_MINUS,KEY_KP_SUBTRACT,KEY_J,KEY_K,KEY_R,KEY_P,KEY_F8]:
@@ -1959,7 +1959,9 @@ func _local_draw_water() -> void:
 
 func _local_on_edit(bounds: AABB,revision: int,command: int) -> void:
     if _auto_mode and is_instance_valid(_auto):
-        _auto.fault="EDIT_REVALIDATION_REQUIRED"
+        if _auto_key.x>=0:
+            _auto_abort("UNPUBLISHED_SCOUT_EDIT_EPOCH")
+        _auto.terrain_edit(bounds,revision,command)
         return
     if _variable_mode and is_instance_valid(_variable):
         if _variable.status=="READY":
@@ -2377,6 +2379,13 @@ func _adaptive_edit_aim(add: bool) -> void:
 
 func _adaptive_edit_at(center: Vector3,add: bool) -> void:
     if not _no_authority():
+        return
+    if _auto_mode and is_instance_valid(_auto):
+        if not _auto.edit_event.is_empty():
+            _show("Aguarde o recibo da edicao anterior.")
+            return
+        var edit_status: String=runtime.submit_brush(center,add,1.5)
+        print("HYD_LAB AUTO_BRUSH status=",edit_status," center=",center)
         return
     if _variable_mode:
         if not is_instance_valid(_variable) or _variable.status!="READY" or not _variable_edit_event.is_empty():
@@ -5419,6 +5428,20 @@ func _auto_existing_receiver() -> bool:
     return true
 
 func _auto_frame(now: int) -> void:
+    if not _auto.edit_event.is_empty() and _auto.fault.is_empty():
+        if not _auto.edit_work():
+            # Only affected owners wait for the geometry receipt. Continue
+            # independent hydraulic groups once disjoint metadata is current.
+            if _auto.current() and now>=_auto_due:
+                _auto_due=now+100
+                for i in _auto.speed:
+                    if not _auto.step():
+                        _auto.fault="EDIT_BALANCE"
+                        break
+                if _auto.fault.is_empty():
+                    _auto.draw()
+            _show("Revisao local em andamento; estoque afetado mantido.")
+            return
     if not _auto.current() or not _no_authority() or not _auto.fault.is_empty():
         var reason: String=_auto.fault if not _auto.fault.is_empty() else "EPOCH_OR_TOPOLOGY_CHANGED"
         if _auto_key.x>=0:
@@ -5527,7 +5550,7 @@ func _auto_archive() -> void:
     var leaves: Array[Dictionary]=[]
     for node: Dictionary in _auto.nodes:
         leaves.append({"mouths":node.mouths,"sections":node.sections,"routes":node.routes,"base":node.base,"flow_cache_receipt":node.control.cache_receipt})
-    var archive: Dictionary={"leaves":leaves,"revision":_auto.revision,"generation":_auto.generation,"profiles":l.profiles,"stocks":l.stocks,"links":l.links,"packets":l.packets,"flow_cache":l.flow_cache,"streaming_forward":l.streaming_forward,"history":l.history,"input_ml":l.input_ml,"tick":l.tick,"conserved":l.conserved()}
+    var archive: Dictionary={"leaves":leaves,"revision":_auto.revision,"generation":_auto.generation,"profiles":l.profiles,"stocks":l.stocks,"links":l.links,"packets":l.packets,"flow_cache":l.flow_cache,"streaming_forward":l.streaming_forward,"edit_receipts":_auto.edit_receipts,"held_basins":l.held_basins,"held_edges":l.held_edges,"history":l.history,"input_ml":l.input_ml,"tick":l.tick,"conserved":l.conserved()}
     file.store_var(archive)
     file.close()
     var readback:=FileAccess.open(path,FileAccess.READ)

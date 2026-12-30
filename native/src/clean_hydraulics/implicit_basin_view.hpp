@@ -74,18 +74,26 @@ public:
         for(const auto& id:basin.settled()){
             const auto* piece=basin.piece(id.first,id.second);
             if(!piece)throw std::invalid_argument("missing settled piece");
-            // Avoid retaining the search portals or cached integration data.
-            ImplicitBasin::Piece copy;
-            copy.root=piece->root;copy.part=piece->part;copy.full=piece->full;copy.section_cuts=piece->section_cuts;
-            copy.sdf=piece->sdf;copy.solid_cut=piece->solid_cut;
-            copy.min_y=piece->min_y;copy.max_y=piece->max_y;
-            copy.activation=piece->activation;copy.full_volume=piece->full_volume;
-            const double h=ceiling()-double(copy.root[1]);
-            if(h>copy.min_y&&h<=copy.max_y&&copy.activation<ceiling())
-                top_columns_[{copy.root[0],copy.root[2]}].push_back(pieces_.size());
-            pieces_.push_back(std::move(copy));
+            append(*piece);
         }
     }
+    template<class Retained> WaterModel(const Retained& retained,ImplicitBasin::Profile p,int):profile_(std::move(p)){
+        pieces_.reserve(retained.parts());
+        for(const auto& entry:retained.retained_pieces())for(const auto& piece:entry.second)append(piece);
+    }
+private:
+    void append(const ImplicitBasin::Piece& piece){
+        ImplicitBasin::Piece copy;
+        copy.root=piece.root;copy.part=piece.part;copy.full=piece.full;copy.section_cuts=piece.section_cuts;
+        copy.sdf=piece.sdf;copy.solid_cut=piece.solid_cut;
+        copy.min_y=piece.min_y;copy.max_y=piece.max_y;
+        copy.activation=piece.activation;copy.full_volume=piece.full_volume;
+        const double h=ceiling()-double(copy.root[1]);
+        if(h>copy.min_y&&h<=copy.max_y&&copy.activation<ceiling())
+            top_columns_[{copy.root[0],copy.root[2]}].push_back(pieces_.size());
+        pieces_.push_back(std::move(copy));
+    }
+public:
     const ImplicitBasin::Profile& profile()const{return profile_;}
     std::size_t parts()const{return pieces_.size();}
     double ceiling()const{return profile_.ceiling();}

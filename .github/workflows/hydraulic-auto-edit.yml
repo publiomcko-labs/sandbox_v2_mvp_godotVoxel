@@ -1,0 +1,44 @@
+name: Hydraulic auto edit R1
+on:
+  push:
+    branches: [exp/v3-clean-hydraulics]
+    paths:
+      - '.github/workflows/hydraulic-auto-edit.yml'
+      - 'scripts/ci-hydraulic-auto-edit.ps1'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  local-edit-focals:
+    runs-on: [sandbox-v3-cpu, cpu-only]
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: hydraulic-auto-r15-52854119991
+          run-id: 52854119991
+          github-token: ${{ github.token }}
+          path: ci-hydraulic-r15-prior
+      - name: Discover existing runner toolchain
+        id: toolchain
+        shell: pwsh
+        run: ./scripts/ci-hydraulic-r15-toolchain.ps1
+      - name: Prepare verified portable Python and SCons if absent
+        if: steps.toolchain.outputs.needs_python == 'true'
+        shell: pwsh
+        run: ./scripts/ci-hydraulic-r15-portable.ps1
+      - name: Local revision, native binding and ledger focals
+        shell: pwsh
+        run: ./scripts/ci-hydraulic-auto-edit.ps1
+      - name: Publish receipts and timings
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hydraulic-auto-edit-${{ github.run_id }}
+          path: ci-hydraulic-auto-edit-evidence/
+          if-no-files-found: error
+          retention-days: 14

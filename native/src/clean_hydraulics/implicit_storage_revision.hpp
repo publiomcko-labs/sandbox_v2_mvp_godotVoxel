@@ -54,10 +54,12 @@ class ImplicitStorageRevision {
     Point seed_{};
     std::uint64_t revision_=0,generation_=0;
     std::int64_t ceiling_=0;
+    double terminal_m_=std::numeric_limits<double>::quiet_NaN();
     std::vector<std::uint8_t> bytes_;
     Pieces pieces_;
     Delta delta_;
     B::Profile profile_;
+    std::vector<B::SectionCut> retained_cuts_;
     std::optional<implicit_wet_partition::State> partition_;
     std::size_t parts_=0;
     static bool inside(const Root& p,const Root& o,const Root& s,bool samples=false){
@@ -71,23 +73,23 @@ class ImplicitStorageRevision {
         if(a==b)return true;
         return std::isfinite(a)&&std::isfinite(b)&&std::abs(a-b)<=1e-9&&std::floor(a*16)==std::floor(b*16);
     }
-    double cap()const{return double(ceiling_)/16;}
+    double cap()const{return std::isnan(terminal_m_)?double(ceiling_)/16:terminal_m_;}
     Sdf16Capture field()const{return {origin_,size_,revision_,true,bytes_};}
-    static void contribution(Delta& d,const Piece& p,std::int64_t ceiling,int sign){
+    void contribution(Delta& d,const Piece& p,std::int64_t ceiling,int sign)const{
         const auto begin=std::int64_t(std::floor(p.activation*16))+1;
         if(begin>ceiling)return;
         const auto end=std::min(ceiling,std::max(begin,std::int64_t(std::ceil((p.root[1]+p.max_y)*16))));
         long double prior=0;
         for(auto h=begin;h<=end;++h){
-            const long double v=p.below_tick(h);
+            const long double v=h==ceiling&&!std::isnan(terminal_m_)?p.below(cap()):p.below_tick(h);
             d[h]+=sign*(v-prior);prior=v;
         }
     }
     // The editable profile is sized by the *observed* envelope, not by
     // the initial discovery's 512 height samples. Every row adds at most
     // 16 curve samples; the existing capture sample budget bounds memory.
-    static std::optional<B::Profile> curve(const Delta& d,std::int64_t floor,std::int64_t ceiling,
-                                           const Root& origin,const Root& size,const char** reason=nullptr){
+    std::optional<B::Profile> curve(const Delta& d,std::int64_t floor,std::int64_t ceiling,
+                                           const Root& origin,const Root& size,const char** reason=nullptr)const{
         auto fail=[reason](const char* code)->std::optional<B::Profile>{if(reason)*reason=code;return {};};
         std::size_t sample_count=1;
         for(int a=0;a<3;++a){
@@ -97,7 +99,7 @@ class ImplicitStorageRevision {
         const auto min_tick=std::int64_t(origin[1])*16;
         const auto max_tick=(std::int64_t(origin[1])+size[1]-1)*16;
         if(floor>=ceiling||floor<min_tick||ceiling>max_tick)return fail("PROFILE_HEIGHT_OUTSIDE_ENVELOPE");
-        B::Profile p;p.floor_ticks=floor;p.ceiling_ticks=ceiling;
+        B::Profile p;p.floor_ticks=floor;p.ceiling_ticks=ceiling;p.terminal_m=terminal_m_;
         p.ml.reserve(std::size_t(ceiling-floor+1));
         long double total=0;
         auto it=d.begin();
@@ -328,8 +330,10 @@ class ImplicitStorageRevision {
         const auto v=std::min(stock,p.ml.back());
         const auto it=std::lower_bound(p.ml.begin(),p.ml.end(),v);
         const auto i=std::size_t(it-p.ml.begin());
-        if(i==0||*it==v)return (double(p.floor_ticks)+double(i))/16;
-        return (double(p.floor_ticks)+double(i)-1+double(v-p.ml[i-1])/double(*it-p.ml[i-1]))/16;
+        const auto high=i+1==p.ml.size()?p.ceiling():(double(p.floor_ticks)+double(i))/16;
+        if(i==0||*it==v)return high;
+        const auto low=(double(p.floor_ticks)+double(i)-1)/16;
+        return low+(high-low)*double(v-p.ml[i-1])/double(*it-p.ml[i-1]);
     }
 
 public:
@@ -355,9 +359,10 @@ public:
         double old_head=0,new_head=0,split_sill=0;
         std::size_t partition_visits=0,pool_count=0;
     };
-    explicit ImplicitStorageRevision(const B& b):seed_(b.seed_position()),generation_(b.generation()),ceiling_(b.ceiling_ticks()){
+    explicit ImplicitStorageRevision(const B& b,bool network=false):seed_(b.seed_position()),generation_(b.generation()),ceiling_(b.ceiling_ticks()){
         const auto f=b.retained_capture();const auto p=b.profile();
-        if(!f.available||!p||b.partitioned())throw std::invalid_argument("storage requires ready unpartitioned observation");
+        if(!f.available||!p||(b.partitioned()&&(!network||b.legacy_cuts())))throw std::invalid_argument("storage requires ready unpartitioned observation");
+        retained_cuts_=b.section_cuts();terminal_m_=p->terminal_m;
         origin_=f.origin;size_=f.size;revision_=f.revision;bytes_.assign(f.bytes.begin(),f.bytes.end());
         for(const auto& id:b.settled()){
             const auto* part=b.piece(id.first,id.second);if(!part)throw std::invalid_argument("missing settled piece");
@@ -368,6 +373,7 @@ public:
         profile_=*p;
     }
     const B::Profile& profile()const{return profile_;}
+    const auto& retained_pieces()const{return pieces_;}
     const auto& partition()const{return partition_;}
     const Point& anchor()const{return seed_;}
     const Root& origin()const{return origin_;}
@@ -457,6 +463,17 @@ public:
         if(!r.changed_samples){
             if(growing){r.reason="EXTENSION_WITHOUT_RETAINED_CHANGE";return r;}
             revision_=f.revision;r.status="PATCHED";r.reason="SAMPLES_UNCHANGED";r.reused=parts_;return r;}
+        if(!retained_cuts_.empty()){
+            if(growing||std::any_of(touched.begin(),touched.end(),[](bool v){return v;})){r.reason="CUT_CONTROL_BOUNDARY_EDIT";return r;}
+            for(const auto& cut:retained_cuts_){
+                double lo=inf,hi=-inf;
+                for(int x:{f.origin[0]-1,f.origin[0]+f.size[0]})
+                    for(int z:{f.origin[2]-1,f.origin[2]+f.size[2]}){
+                        const auto v=cut.eval({double(x),0,double(z)});lo=std::min(lo,v);hi=std::max(hi,v);
+                    }
+                if(lo<=implicit_geometry::epsilon&&hi>=-implicit_geometry::epsilon){r.reason="CUT_SECTION_RECONCILE_REQUIRED";return r;}
+            }
+        }
         auto before=graph(field(),old_o,old_s),after=graph(f,f.origin,f.size,stock_ml>=0);
         r.roots=roots;r.terminals=before.terminals.size();
         if(!before.valid||!after.valid){r.reason=after.seed_blocked?"SEED_BLOCKED_REQUIRES_RELOCATION":"LOCAL_GRAPH_UNAVAILABLE";return r;}
@@ -470,7 +487,8 @@ public:
         // With a live stock we also need the retained connectivity at
         // the proposed head. Reuse the existing exterior pieces, but
         // traverse their portals; no new whole-basin SDF observation.
-        const bool same=stock_ml<0&&!growing&&!possible_external&&before.terminals.size()<=256&&equivalent(before,after);
+        const bool same=(stock_ml<0||!retained_cuts_.empty())&&!growing&&!possible_external&&before.terminals.size()<=256&&equivalent(before,after);
+        if(!retained_cuts_.empty()&&!same){r.reason="CUT_CONTROL_LOCAL_TOPOLOGY_CHANGED";return r;}
         Point next_anchor=seed_;
         double anchor_level=inf;
         std::vector<std::pair<const Piece*,std::size_t>> next_exterior;
@@ -547,7 +565,7 @@ public:
             contribution(next_delta,revised,ceiling_,1);
         }
         r.exterior_relabelled=relabel.size();
-        const auto floor=stock_ml>=0?std::int64_t(std::floor(anchor_level*16)):
+        const auto floor=stock_ml>=0&&!same?std::int64_t(std::floor(anchor_level*16)):
             after.seed?std::int64_t(std::floor(after.seed_level*16)):profile_.floor_ticks;
         r.new_floor_ticks=floor;
         const char* curve_failure="PROFILE_EMPTY_ADMITTED_REGION";
@@ -563,6 +581,15 @@ public:
                 if(overlap_volume(old,p,h)<=implicit_geometry::epsilon)return;
                 r.split_sill=activation;split=true;
             };
+            if(!retained_cuts_.empty()){
+                // Local boundary minimax proof preserves the exterior labels.
+                // A lower water level can nonetheless strand existing wet
+                // pieces even outside the edit; reject rather than reassign.
+                for(const auto& [root,parts]:pieces_)if(!inside(root,f.origin,f.size))
+                    for(const auto& p:parts)if(p.activation<r.old_head&&p.activation>=r.new_head-1e-9&&p.below(r.old_head)>implicit_geometry::epsilon){
+                        r.reason="CUT_CONTROL_WET_PARTITION_REQUIRED";return r;
+                    }
+            }
             if(!partition_){
                 for(const auto& [p,node]:next_exterior)trapped(*p,*p,p->activation,nd[node]);
                 for(std::size_t i=0;i<after.pieces.size();++i){
@@ -571,7 +598,7 @@ public:
                     for(const auto j:it->second)trapped(before.pieces[j],p,od[j],nd[i]);
                 }
             }
-            if(split&&!resolve_partition){r.reason="WET_SPLIT_REQUIRES_STOCK_PARTITION";return r;}
+            if(split&&(!resolve_partition||!retained_cuts_.empty())){r.reason="WET_SPLIT_REQUIRES_STOCK_PARTITION";return r;}
             if(split||partition_){
                 namespace W=implicit_wet_partition;
                 std::vector<W::Input> input;
