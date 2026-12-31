@@ -762,7 +762,11 @@ private:
             l.diag_src_y = src.surface_y();
             l.diag_recv_y = recv_surf;
             if (h <= 0) continue;
-            const double q = std::min(m.law_lps(h), l.channel_cap_lps);
+            // Litres above the certified top (`excess`) have no real geometry behind them: their "head" is an artefact of a
+            // tiny top area and must not drive the weir law (it drained whole reservoirs in 0.1 s). The law only sees the
+            // head the certified body can really hold above the sill, plus a small allowance.
+            const double h_law = src.fixed ? h : std::min(h, std::max(0.0, src.max_head_m() - m.sill_head_m) + 0.5);
+            const double q = std::min(m.law_lps(h_law), l.channel_cap_lps);
             l.rate_lps = q;
             const double f = q * dt + l.residual;
             Litres whole = static_cast<Litres>(std::floor(f));
