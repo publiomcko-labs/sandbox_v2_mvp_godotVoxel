@@ -5517,13 +5517,21 @@ func _auto_frame(now: int) -> void:
             if is_instance_valid(n.control) and n.control.status in ["PORTS","ROUTE","GEOMETRY"]:
                 pending_text="Validando boca / volume: "+n.control.status
                 break
+    if l.quarantined_route_ml()>0:
+        pending_text+=" | %.3f L em rota antiga (retidos)"%[l.quarantined_route_ml()/1000.0]
+    if not _auto.route_repairs.is_empty():
+        pending_text+=" | %d reparos locais de rota"%[_auto.route_repairs.size()]
     if _auto._extended_cascade_reported:
         pending_text+=" | Cascata A-B-C-D observada (>=1 L por link)"
     elif _auto._cascade_reported:
         pending_text+=" | Cascata A-B-C observada; aguarde D"
     var flows:=PackedStringArray()
-    for i in mini(3,l.links.size()):
+    for i in l.links.size():
         var e: Dictionary=l.links[i]
+        if e.get("route_retired",false):
+            continue
+        if flows.size()>=3:
+            break
         var tag: String=str(e.get("flow_limit",""))
         var limit: String=" | receptor cheio/reservado" if tag=="RECEIVER_ROOM" else (" | cache" if tag=="CREST_CACHE" else (" | estoque sobre soleira" if tag=="SOURCE_STOCK_ABOVE_SILL" else (" | remanso" if tag=="RECIPROCAL_HEAD" else "")))
         flows.append("%d->%d %.1f L/s%s"%[int(e.a)+1,int(e.b)+1,float(e.q_lps),limit])
@@ -5550,7 +5558,7 @@ func _auto_archive() -> void:
     var leaves: Array[Dictionary]=[]
     for node: Dictionary in _auto.nodes:
         leaves.append({"mouths":node.mouths,"sections":node.sections,"routes":node.routes,"base":node.base,"flow_cache_receipt":node.control.cache_receipt})
-    var archive: Dictionary={"leaves":leaves,"revision":_auto.revision,"generation":_auto.generation,"profiles":l.profiles,"stocks":l.stocks,"links":l.links,"packets":l.packets,"flow_cache":l.flow_cache,"streaming_forward":l.streaming_forward,"edit_receipts":_auto.edit_receipts,"held_basins":l.held_basins,"held_edges":l.held_edges,"history":l.history,"input_ml":l.input_ml,"tick":l.tick,"conserved":l.conserved()}
+    var archive: Dictionary={"leaves":leaves,"revision":_auto.revision,"generation":_auto.generation,"profiles":l.profiles,"stocks":l.stocks,"links":l.links,"packets":l.packets,"flow_cache":l.flow_cache,"streaming_forward":l.streaming_forward,"edit_receipts":_auto.edit_receipts,"route_edit_receipts":_auto.route_edit_receipts,"quarantined_route_ml":l.quarantined_route_ml(),"held_basins":l.held_basins,"held_edges":l.held_edges,"history":l.history,"input_ml":l.input_ml,"tick":l.tick,"conserved":l.conserved()}
     file.store_var(archive)
     file.close()
     var readback:=FileAccess.open(path,FileAccess.READ)

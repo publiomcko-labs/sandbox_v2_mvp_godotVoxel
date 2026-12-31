@@ -38,7 +38,7 @@ func basin_held(i: int) -> bool:
 
 func edge_held(i: int) -> bool:
     var e:=links[i]
-    return held_edges.has(i) or basin_held(e.a) or basin_held(e.b)
+    return e.get("route_retired",false) or held_edges.has(i) or basin_held(e.a) or basin_held(e.b)
 
 
 func waiting_total_ml() -> int:
@@ -57,10 +57,10 @@ func incoming_ml(i: int) -> int:
     var ids:=members(i)
     var total:=0
     for p in packets:
-        if ids.has(int(p.b)):
+        if ids.has(int(p.b)) and not links[p.edge].get("route_retired",false):
             total+=int(p.ml)
     for e in links:
-        if ids.has(int(e.b)):
+        if ids.has(int(e.b)) and not e.get("route_retired",false):
             total+=int(e.get("waiting_ml",0))
     return total
 
@@ -156,10 +156,58 @@ func add_link(a: int,b: int,port: int,sill: float,delay: int,reciprocal: bool=fa
     if a<0 or a>=profiles.size() or b<0 or b>=profiles.size() or a==b or port<0 or not is_finite(sill) or delay<0 or (reciprocal and delay!=0):
         return -1
     for e in links:
-        if e.a==a and e.port==port:
+        if e.a==a and e.port==port and not e.get("route_retired",false):
             return -1
     links.append({"a":a,"b":b,"port":port,"sill":sill,"delay":delay,"reciprocal":reciprocal,"internal":false,"q_lps":0.0,"sent_ml":0,"delivered_ml":0,"remainder":0.0,"waiting_ml":0,"cache_sent_ml":0,"receipt":receipt.duplicate(true)})
     return links.size()-1
+
+# A repaired route keeps the same edge/packet IDs if the receiver is
+# unchanged. A different receiver gets a new edge; legacy packets and
+# waiting volume stay quarantined on the old account, never redirected.
+func repair_forward_link(edge: int,b: int,sill: float,delay: int,receipt: Dictionary) -> int:
+    if edge<0 or edge>=links.size() or b<0 or b>=profiles.size() or not held_edges.has(edge) or not is_finite(sill) or delay<1 or not conserved():
+        return -1
+    var e:=links[edge]
+    if e.a==b or e.internal or e.reciprocal or e.has("superseded_by") or basin_held(e.a) or basin_held(b) or receipt.get("revision",-1)!=profiles[e.a].revision or receipt.get("revision",-1)!=profiles[b].revision or receipt.get("generation",-1)!=profiles[e.a].generation or receipt.get("generation",-1)!=profiles[b].generation or receipt.get("route",PackedVector3Array()).size()<2:
+        return -1
+    var old: Dictionary={"receipt":e.receipt.duplicate(true),"sill":e.sill,"delay":e.delay,"receiver":e.b,"tick":tick}
+    if b==e.b:
+        if not e.has("route_history"):
+            e.route_history=[]
+        e.route_history.append(old)
+        e.receipt=receipt.duplicate(true)
+        e.sill=sill
+        e.delay=delay
+        e.q_lps=0.0
+        e.erase("reciprocal_pending")
+        held_edges.erase(edge)
+        cache_edges.erase(int(e.a))
+        return edge
+    # Preflight every duplicate before mutating the old edge.
+    for i in links.size():
+        if i!=edge and links[i].a==e.a and links[i].port==e.port and not links[i].get("route_retired",false):
+            return -1
+    e.route_retired=true
+    var replacement:=add_link(e.a,b,e.port,sill,delay,false,receipt)
+    if replacement<0:
+        e.erase("route_retired")
+        return -1
+    e.superseded_by=replacement
+    e.q_lps=0.0
+    e.erase("reciprocal_pending")
+    links[replacement].previous_route_edge=edge
+    cache_edges.erase(int(e.a))
+    return replacement
+
+func quarantined_route_ml() -> int:
+    var total:=0
+    for e in links:
+        if e.get("route_retired",false):
+            total+=int(e.waiting_ml)
+    for p in packets:
+        if links[p.edge].get("route_retired",false):
+            total+=int(p.ml)
+    return total
 
 # Promote two observed opposite links to one interface without changing
 # any existing edge ID, packet destination, delivered counter or stock.
@@ -203,11 +251,11 @@ func cascade_chain(source: int=0,minimum_ml: int=CASCADE_MIN_DELIVERED_ML) -> Di
     var reached: Dictionary={}
     for i in links.size():
         var e:=links[i]
-        if e.a==source and not e.reciprocal and e.delivered_ml>=minimum_ml:
+        if e.a==source and not e.reciprocal and not e.get("route_retired",false) and e.delivered_ml>=minimum_ml:
             reached[e.b]=i
     for i in links.size():
         var e:=links[i]
-        if not e.reciprocal and reached.has(e.a) and e.b!=source and e.b!=e.a and e.delivered_ml>=minimum_ml:
+        if not e.reciprocal and not e.get("route_retired",false) and reached.has(e.a) and e.b!=source and e.b!=e.a and e.delivered_ml>=minimum_ml:
             var first: int=reached[e.a]
             return {"basins":[source+1,int(e.a)+1,int(e.b)+1],"edges":[first+1,i+1],"delivered_ml":[links[first].delivered_ml,e.delivered_ml]}
     return {}
@@ -219,7 +267,7 @@ func extended_cascade_chain(source: int=0,minimum_ml: int=CASCADE_MIN_DELIVERED_
     var outgoing: Dictionary={}
     for i in links.size():
         var e:=links[i]
-        if e.reciprocal or e.delivered_ml<minimum_ml:
+        if e.reciprocal or e.get("route_retired",false) or e.delivered_ml<minimum_ml:
             continue
         if not outgoing.has(e.a):
             outgoing[e.a]=[]
@@ -340,7 +388,7 @@ func _distribute(ids: Array[int],v: int) -> bool:
 func _reserved(ids: Array[int]) -> int:
     var total:=0
     for p in packets:
-        if ids.has(int(p.b)) and (not streaming_forward or (links[p.edge].reciprocal and not p.get("legacy_forward",false))):
+        if ids.has(int(p.b)) and not links[p.edge].get("route_retired",false) and (not streaming_forward or (links[p.edge].reciprocal and not p.get("legacy_forward",false))):
             total+=int(p.ml)
     return total
 
@@ -435,13 +483,13 @@ func _guard_dynamic_pairs(source: int,dose_lps: float) -> void:
         var incoming:=PackedInt64Array([0,0])
         if not proof.is_empty():
             for p in packets:
-                if p.due<=tick:
+                if p.due<=tick and not edge_held(p.edge):
                     if p.b==e.a:
                         incoming[0]+=int(p.ml)
                     elif p.b==e.b:
                         incoming[1]+=int(p.ml)
             for k in links.size():
-                if k!=j:
+                if k!=j and not edge_held(k):
                     if links[k].b==e.a:
                         incoming[0]+=int(links[k].waiting_ml)
                     elif links[k].b==e.b:

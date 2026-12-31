@@ -9,10 +9,13 @@ const PARTITION=preload("res://scripts/hydraulics/hydraulic_variable_partition.g
 const RATING=preload("res://scripts/hydraulics/hydraulic_variable_native_rating.gd")
 const STORAGE=preload("res://scripts/hydraulics/hydraulic_storage_control.gd")
 const EDIT_INDEX=preload("res://scripts/hydraulics/hydraulic_auto_edit_index.gd")
+const ROUTE_EDIT=preload("res://scripts/hydraulics/hydraulic_auto_route_revision.gd")
 var edit_index:=EDIT_INDEX.new()
 var edit_event: Dictionary={}
 var edit_tasks: Array[int]=[]
 var edit_receipts: Array[Dictionary]=[]
+var route_repairs: Dictionary={}
+var route_edit_receipts: Array[Dictionary]=[]
 var ledger:=NETWORK.new()
 var nodes: Array[Dictionary]=[]
 var ports: Dictionary={}
@@ -93,6 +96,13 @@ func terrain_edit(bounds: AABB,next_revision: int,command: int) -> bool:
     var hits:=edit_index.hits(dirty)
     edit_event={"bounds":bounds,"revision":next_revision,"command":command,"started":Time.get_ticks_msec(),"hits":hits,"patches":{},"mouth_hits":{},"blocked":{},"before_ml":ledger.input_ml}
     edit_tasks.clear()
+    # An intervening global revision invalidates unpublished repair work,
+    # not its accumulated dirty spans. Reuse the last committed route.
+    for key in route_repairs:
+        var repair: Dictionary=route_repairs[key]
+        repair.erase("job")
+        if repair.state!="BLOCKED":
+            repair.state="LOCAL"
     for id in early.keys():
         _drop_early(id,"EDIT_OBSERVATION_EPOCH")
     for id in retained_doms.keys():
@@ -109,8 +119,12 @@ func terrain_edit(bounds: AABB,next_revision: int,command: int) -> bool:
                 var other:=int(ledger.links[key.y].get(field,-1))
                 if other>=0:
                     ledger.held_edges[other]=true
-            if ledger.links[key.y].internal:
-                _hold_group(ledger.links[key.y].a,"EDIT_INTERNAL_INTERFACE_PENDING")
+            var edge: Dictionary=ledger.links[key.y]
+            if edge.internal:
+                _hold_group(edge.a,"EDIT_INTERNAL_INTERFACE_PENDING")
+            elif not edge.reciprocal and not edge.has("superseded_by"):
+                _pending_port(edge.a,edge.port)
+                _queue_route_repair(Vector2i(edge.a,edge.port),bounds)
         elif key.x==EDIT_INDEX.MOUTH:
             affected[key.y]=true
             edit_event.patches[key.y]=true
@@ -147,6 +161,8 @@ func _hold_mouth_edge(id: int,port: int) -> void:
         port=int(n.sections[port].get("alias_of",port))
     for i in ledger.links.size():
         var e: Dictionary=ledger.links[i]
+        if e.get("route_retired",false):
+            continue
         if (e.a==id and e.port==port) or (e.b==id and int(e.receipt.get("receiver_port",-1))==port):
             ledger.held_edges[i]=true
             for field in ["reverse_edge","superseded_by"]:
@@ -165,9 +181,10 @@ func _pending_port(id: int,j: int) -> void:
     n.edit_route_pending[j]=true
     _hold_mouth_edge(id,j)
     var key:=Vector2i(id,j)
-    if ports.has(key):
-        ports[key].state="EDIT_ROUTE_PENDING"
-        ports[key].reason="EDITED_MOUTH_ROUTE_RECONCILE_REQUIRED"
+    if not ports.has(key):
+        ports[key]={"queued_tick":ledger.tick}
+    ports[key].state="EDIT_ROUTE_PENDING"
+    ports[key].reason="EDITED_MOUTH_ROUTE_RECONCILE_REQUIRED"
 
 # Match the retained native cut by plane identity, not by current candidate
 # order (recovery can alias earlier nominations). Only changed triangles are
@@ -228,6 +245,162 @@ func _edited_sections(id: int,candidate: RefCounted,old_revision: int,r: int) ->
         section.revision=r
         changed.append(owner)
     return {"ok":true,"sections":next,"changed":changed}
+
+# Record exactly the dirty event boxes, never an enclosing world-size
+# union. One job per canonical port; a second edit restarts only the
+# uncommitted local proof at the new epoch.
+func _queue_route_repair(key: Vector2i,bounds: AABB) -> void:
+    if key.x<0 or key.x>=nodes.size() or key.y<0 or key.y>=nodes[key.x].sections.size():
+        return
+    var prior: Dictionary=ports.get(key,{})
+    var edge:=int(prior.get("repair_edge",prior.get("edge",-1)))
+    if edge>=0 and (ledger.links[edge].reciprocal or ledger.links[edge].internal or ledger.links[edge].has("superseded_by")):
+        return # merged / shared native interface needs its own transaction
+    if not route_repairs.has(key):
+        route_repairs[key]={"bounds":[],"edge":edge}
+    var repair: Dictionary=route_repairs[key]
+    if not repair.bounds.has(bounds):
+        repair.bounds.append(bounds)
+    repair.state="LOCAL"
+    repair.erase("job")
+
+func _route_record(key: Vector2i,r: Dictionary,state: String,reason: String) -> void:
+    var receipt: Dictionary={"port":key,"edge":r.edge,"revision":revision,"state":state,"reason":reason,"local_cells":r.get("local_cells",0),"route_cells":r.get("route_cells",0),"reused_segments":r.get("reused_segments",0),"conserved":ledger.conserved(),"quarantined_ml":ledger.quarantined_route_ml()}
+    route_edit_receipts.append(receipt)
+    print("HYD_LAB AUTO_EDIT_ROUTE ",state," receipt=",receipt)
+
+func _route_block(key: Vector2i,r: Dictionary,reason: String) -> int:
+    r.state="BLOCKED"
+    r.erase("job")
+    ports[key].reason=reason
+    _route_record(key,r,"PENDING",reason)
+    return key.x
+
+func _sync_route_section(key: Vector2i,s: Dictionary,path: PackedVector3Array) -> void:
+    var n:=nodes[key.x]
+    n.sections[key.y]=s
+    n.routes[key.y]=path
+    var c: RefCounted=n.control
+    c.sections[key.y]=s.duplicate(true)
+    # Some focal controls are admitted before the route list is populated.
+    while c.routes.size()<=key.y:
+        c.routes.append(PackedVector3Array())
+    c.routes[key.y]=path.duplicate()
+    _index_basin(key.x)
+    _mouth_visuals(key.x)
+
+func _finish_route_port(key: Vector2i) -> void:
+    var n:=nodes[key.x]
+    n.sections[key.y].erase("edit_route_pending")
+    n.control.sections[key.y].erase("edit_route_pending")
+    if n.has("edit_route_pending"):
+        n.edit_route_pending.erase(key.y)
+        if n.edit_route_pending.is_empty():
+            n.control.reason=""
+    route_repairs.erase(key)
+    _interface_checked.clear()
+
+func _queue_targeted_discovery(key: Vector2i,r: Dictionary,reason: String) -> int:
+    # The freshly observed local cut-to-descent witness is ready. Only
+    # this port may launch; the old edge remains held during observation.
+    if _plans_for(key,nodes[key.x].sections[key.y],nodes[key.x].routes[key.y]).is_empty():
+        return _route_block(key,r,"LOCAL_LAUNCH_UNPROVEN")
+    ports[key]={"state":"UNSEEN","queued_tick":ledger.tick,"repair_edge":r.edge,"reason":reason}
+    _route_record(key,r,"TARGETED_DISCOVERY",reason)
+    route_repairs.erase(key)
+    return key.x
+
+func _route_repair_work() -> int:
+    for key: Vector2i in route_repairs:
+        var r: Dictionary=route_repairs[key]
+        var n:=nodes[key.x]
+        if r.state=="BLOCKED" or ledger.basin_held(key.x) or n.base or ledger.profiles[key.x].revision!=revision:
+            continue
+        var edge:=int(r.edge)
+        if edge>=0 and (ledger.basin_held(ledger.links[edge].b) or ledger.profiles[ledger.links[edge].b].revision!=revision):
+            continue
+        var s: Dictionary=n.sections[key.y]
+        if not r.has("job"):
+            var job:=ROUTE_EDIT.new()
+            var dirty: Array[AABB]=[]
+            dirty.assign(r.bounds)
+            if r.state=="LOCAL":
+                if key.y>=n.routes.size() or not job.begin(geo,n.routes[key.y],dirty,revision,generation,float(s.level_m),true,int(s.get("route_outlet_index",-1))):
+                    return _route_block(key,r,"LOCAL_WITNESS_UNAVAILABLE")
+            elif not job.begin(geo,ledger.links[edge].receipt.get("route",PackedVector3Array()),dirty,revision,generation,float(s.level_m),false,-1,float(s.control_m)):
+                return _queue_targeted_discovery(key,r,"RETAINED_ROUTE_UNAVAILABLE")
+            r.job=job
+        var job: RefCounted=r.job
+        if not job.work():
+            return key.x
+        var proof: Dictionary=job.result
+        r.erase("job")
+        if r.state=="LOCAL":
+            r.local_cells=proof.cells
+            if proof.status!="OBSERVED":
+                return _route_block(key,r,"LOCAL_"+str(proof.reason))
+            var path: PackedVector3Array=proof.path
+            var cut_index:=int(proof.outlet_index)
+            if cut_index<1 or cut_index>=path.size()-1:
+                return _route_block(key,r,"CUT_INDEX")
+            var next:=s.duplicate(true)
+            var control:=float(next.sill_m)
+            for p in path:
+                control=maxf(control,p.y)
+            var cut:=path[cut_index]
+            var offset:=Vector2(cut.x-next.anchor.x,cut.z-next.anchor.z)
+            if not next.has("native_faces") or absf(offset.dot(next.forward))>0.0001 or not RATING.supports(next.native_faces,offset.dot(next.normal),cut.y,float(next.level_m)) or control>=float(next.level_m):
+                return _route_block(key,r,"NATIVE_CUT_OR_CONTROL")
+            next.control_m=control
+            next.route_outlet_index=cut_index
+            if _plans_for(key,next,path).is_empty():
+                return _route_block(key,r,"LOCAL_DESCENT_UNPROVEN")
+            _sync_route_section(key,next,path)
+            if edge<0:
+                return _queue_targeted_discovery(key,r,"EDITED_UNCONNECTED_PORT")
+            r.state="LINK"
+            return key.x
+        r.route_cells=proof.cells
+        r.reused_segments=proof.reused_segments
+        if proof.status!="OBSERVED":
+            return _queue_targeted_discovery(key,r,str(proof.reason))
+        var path: PackedVector3Array=proof.path
+        var old: Dictionary=ledger.links[edge]
+        var cut: Vector3=n.routes[key.y][int(s.route_outlet_index)]
+        if path.size()<2 or not path[0].is_equal_approx(cut) or receiver_at(path[-1])!=old.b:
+            return _queue_targeted_discovery(key,r,"CUT_OR_RECEIVER_CHANGED")
+        # Edited portions may not return to the source footprint.
+        # The retained cut itself may be on the closed source boundary.
+        var left:=false
+        var box:=EDIT_INDEX.profile_box(ledger.profiles[key.x])
+        for p in path:
+            var within:=p.x>=box.position.x and p.x<=box.end.x and p.z>=box.position.z and p.z<=box.end.z
+            if not within or not n.model.water_covers(revision,generation,p):
+                left=true
+            elif left:
+                return _queue_targeted_discovery(key,r,"ROUTE_RETURNS_TO_SOURCE")
+        var lengths:=PackedFloat64Array([0.0])
+        for k in range(1,path.size()):
+            lengths.append(lengths[-1]+path[k-1].distance_to(path[k]))
+        if lengths[-1]<=0.0 or not left:
+            return _route_block(key,r,"INVALID_REPAIRED_ROUTE")
+        var receipt: Dictionary=old.receipt.duplicate(true)
+        receipt.merge({"section":s.duplicate(true),"route":path,"revision":revision,"generation":generation,"edit_route_repair":"RETAINED_LOCAL_SPANS","launch_cut":cut},true)
+        receipt.section.erase("edit_route_pending")
+        # Old launch parameters describe the previous route observation,
+        # not a new Scout run. Preserve them in ledger.route_history.
+        for field in ["local_prefix_samples","launch_crest","launch_bed","scout_start"]:
+            receipt.erase(field)
+        var delay:=maxi(1,ceili(lengths[-1]/NETWORK.DT))
+        if ledger.repair_forward_link(edge,old.b,float(s.control_m),delay,receipt)!=edge:
+            return _route_block(key,r,"LEDGER_ROUTE_COMMIT")
+        _route_lengths[edge]=lengths
+        edit_index.put(Vector3i(EDIT_INDEX.LINK,edge,0),EDIT_INDEX.route_boxes(path,2.0))
+        ports[key]={"state":"LINKED","edge":edge}
+        _route_record(key,r,"PASS","RETAINED_RECEIVER")
+        _finish_route_port(key)
+        return key.x
+    return -1
 
 func _retag_section(s: Dictionary,r: int) -> void:
     if s.has("revision"):
@@ -374,8 +547,11 @@ func edit_work() -> bool:
                 n.sections=section_update.sections
                 for j in e.mouth_hits.get(id,[]):
                     _pending_port(id,int(j))
+                    if int(j)<n.sections.size():
+                        _queue_route_repair(Vector2i(id,int(n.sections[j].get("alias_of",j))),bounds)
                 for j in section_update.changed:
                     _pending_port(id,int(j))
+                    _queue_route_repair(Vector2i(id,j),bounds)
                     var section: Dictionary=n.sections[j]
                     print("HYD_LAB AUTO_EDIT_MOUTH PASS basin=",id+1," port=",j+1," revision=",r," anchor=",section.anchor," sill_m=",section.sill_m," area_m2=",section.native_rating.area_m2," route_pending=true")
                 if not n.get("edit_route_pending",{}).is_empty():
@@ -445,11 +621,11 @@ func try_replay_source() -> bool:
         return false
     for i in ledger.links.size():
         var a:=ledger.links[i]
-        if a.a!=0 or not _prepared_forward(a):
+        if a.a!=0 or ledger.edge_held(i) or not _prepared_forward(a):
             continue
         for j in ledger.links.size():
             var b:=ledger.links[j]
-            if b.a!=a.b or b.b==0 or b.b==b.a or not _prepared_forward(b):
+            if b.a!=a.b or b.b==0 or b.b==b.a or ledger.edge_held(j) or not _prepared_forward(b):
                 continue
             replay_source_pending=false
             replay_source_started=true
@@ -858,6 +1034,10 @@ func _growth_need(i: int) -> Dictionary:
 func work(active_source: int=-1) -> int:
     if not current() or nodes.is_empty() or active_source>=nodes.size():
         return -1
+    if active_source<0 and edit_event.is_empty():
+        var repairing:=_route_repair_work()
+        if repairing>=0:
+            return repairing
     # One bounded geometry dispatch per frame. Source and receiver ticks do
     # not wait for unrelated mouth measurement.
     for k in nodes.size():
@@ -1221,9 +1401,14 @@ func reuse_retained_dom(key: Vector2i,plan: Dictionary,trace: PackedVector3Array
     return true
 
 func retry_pending() -> void:
+    for key in route_repairs:
+        route_repairs[key].erase("job")
+        if route_repairs[key].state=="BLOCKED":
+            route_repairs[key].state="LOCAL"
     for key: Vector2i in ports:
         if ports[key].state=="BLOCKED":
-            ports[key]={"state":"UNSEEN","queued_tick":ledger.tick}
+            ports[key].state="UNSEEN"
+            ports[key].queued_tick=ledger.tick
     for i in nodes.size():
         if early.has(i) and early[i].state=="BLOCKED":
             _drop_early(i,"MANUAL_RETRY")
@@ -1253,12 +1438,29 @@ func connect_receiver(key: Vector2i,b: int,trace: PackedVector3Array,reused: boo
         receipt.launch_crest=plan.crest
         receipt.launch_bed=plan.seed_bed
         receipt.scout_start=plan.start
-    var edge:=ledger.add_link(key.x,b,key.y,float(s.control_m),delay,false,receipt)
+    var old_edge:=int(ports[key].get("repair_edge",-1))
+    var edge: int
+    if old_edge>=0:
+        # The ordinary Scout + native DOM acceptance path supplies the
+        # new receiver proof. Do not mutate any previous packet.
+        receipt.edit_route_repair="TARGETED_DISCOVERY"
+        receipt.section.erase("edit_route_pending")
+        edge=ledger.repair_forward_link(old_edge,b,float(s.control_m),delay,receipt)
+    else:
+        edge=ledger.add_link(key.x,b,key.y,float(s.control_m),delay,false,receipt)
     if edge<0:
         return false
-    _route_lengths.append(cumulative)
+    if edge==_route_lengths.size():
+        _route_lengths.append(cumulative)
+    else:
+        _route_lengths[edge]=cumulative
+    if old_edge>=0 and old_edge!=edge:
+        edit_index.remove(Vector3i(EDIT_INDEX.LINK,old_edge,0))
     edit_index.put(Vector3i(EDIT_INDEX.LINK,edge,0),EDIT_INDEX.route_boxes(path,2.0))
     ports[key]={"state":"LINKED","edge":edge}
+    if old_edge>=0 or nodes[key.x].get("edit_route_pending",{}).has(key.y):
+        _finish_route_port(key)
+        print("HYD_LAB AUTO_EDIT_ROUTE_DISCOVERY PASS edge=",edge+1," old_edge=",old_edge+1," receiver=",b+1," quarantined_ml=",ledger.quarantined_route_ml()," conserved=",ledger.conserved())
     if reused:
         returned_receivers+=1
     print("HYD_LAB AUTO_LINK PASS edge=",edge+1," from=",key.x+1," to=",b+1," port=",key.y+1," existing=",reused," delay_ticks=",delay," scout_method=",receipt.scout_method)
@@ -1479,9 +1681,11 @@ func status_line() -> String:
         elif e.state=="OBSERVED":
             provisional+=1
     for packet in ledger.packets:
-        if first_due<0 or int(packet.due)<first_due:
+        if not ledger.edge_held(int(packet.edge)) and (first_due<0 or int(packet.due)<first_due):
             first_due=int(packet.due)
     var eta:="sem pacotes" if first_due<0 else "proxima chegada em %.1f s sim."%[maxi(0,first_due-ledger.tick)*NETWORK.DT]
+    if ledger.quarantined_route_ml()>0:
+        eta+=" | %.3f L retidos em rota antiga"%[ledger.quarantined_route_ml()/1000.0]
     if _cascade_reported:
         eta+=" | cascata observada"
     if replay_source_pending:
@@ -1494,6 +1698,8 @@ func _inflight_spans() -> Dictionary:
     var spans: Dictionary={}
     for packet in ledger.packets:
         var i:=int(packet.edge)
+        if ledger.edge_held(i):
+            continue
         var delay:=maxi(1,int(ledger.links[i].delay))
         var width:=1.0/float(delay)
         var start:=clampf(1.0-float(int(packet.due)-ledger.tick)/float(delay),0.0,1.0-width)
