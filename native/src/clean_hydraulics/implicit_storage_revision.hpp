@@ -21,14 +21,14 @@ class ImplicitStorageRevision {
     static constexpr std::size_t max_patch_roots=3072,max_terminals=1024,max_exterior_parts=32768;
     static constexpr int max_lower_growth=12;
     struct Edge {std::size_t target;double level;};
-    struct Terminal {Face face;Root outside;std::size_t node;double level;};
+    struct Terminal {Face face;Root outside;std::size_t node;double level;std::uint32_t mask=0;};
     struct Graph {
         std::vector<Piece> pieces;
         std::vector<std::vector<Edge>> edges;
         std::vector<Terminal> terminals;
         std::optional<std::size_t> seed;
         double seed_level=inf;
-        bool valid=false,seed_blocked=false;
+        bool valid=false,seed_blocked=false,cut_aware=false;
         std::vector<double> distances(const std::vector<std::pair<std::size_t,double>>& sources,double cap)const{
             using Q=std::pair<double,std::size_t>;
             std::priority_queue<Q,std::vector<Q>,std::greater<Q>> q;
@@ -60,6 +60,31 @@ class ImplicitStorageRevision {
     Delta delta_;
     B::Profile profile_;
     std::vector<B::SectionCut> retained_cuts_;
+    struct CutRecord {
+        std::vector<double> areas;
+        std::vector<std::vector<double>> faces;
+    };
+    using CutRecords=std::map<Root,CutRecord>;
+    CutRecords cut_records_;
+    static bool plane_hits(const B::SectionCut& cut,const Root& o,const Root& s){
+        double lo=inf,hi=-inf;
+        for(int x:{o[0],o[0]+s[0]-1})for(int z:{o[2],o[2]+s[2]-1}){
+            const auto v=cut.eval({double(x),0,double(z)});lo=std::min(lo,v);hi=std::max(hi,v);
+        }
+        return lo<=implicit_geometry::epsilon&&hi>=-implicit_geometry::epsilon;
+    }
+    // Exact triangles indexed by native root; only touched roots are replaced.
+    static bool record_root(B& worker,const Root& root,const std::vector<Piece>& parts,CutRecords& out){
+        bool hit=false;
+        for(const auto& cut:worker.section_cuts_)hit|=plane_hits(cut,root,{2,2,2});
+        if(!hit)return true;
+        std::fill(worker.cut_areas_.begin(),worker.cut_areas_.end(),0.0);
+        for(auto& f:worker.cut_faces_)f.clear();
+        for(const auto& part:parts)if(!worker.observe_section_cuts(part,part.activation))return false;
+        if(std::any_of(worker.cut_areas_.begin(),worker.cut_areas_.end(),[](double a){return a>0;}))
+            out.emplace(root,CutRecord{worker.cut_areas_,worker.cut_faces_});
+        return true;
+    }
     std::optional<implicit_wet_partition::State> partition_;
     std::size_t parts_=0;
     static bool inside(const Root& p,const Root& o,const Root& s,bool samples=false){
@@ -118,19 +143,33 @@ class ImplicitStorageRevision {
         if(p.ml.back()<=0)return fail("PROFILE_ZERO_VOLUME");
         return p;
     }
-    Graph graph(const Sdf16Capture& capture,const Root& o,const Root& s,bool allow_blocked=false)const{
-        Graph g;
+    Graph graph(const Sdf16Capture& capture,const Root& o,const Root& s,bool allow_blocked=false,const B* cut_geometry=nullptr)const{
+        Graph g;g.cut_aware=cut_geometry!=nullptr;
         for(int z=o[2];z<o[2]+s[2]-1;++z)for(int x=o[0];x<o[0]+s[0]-1;++x)for(int y=o[1];y<o[1]+s[1]-1;++y){
             const Root r{x,y,z};const auto cell=capture.read(r,capture.revision);if(!cell.available)return g;
-            auto local=B::pieces_for_field(r,cell);
+            auto local=cut_geometry?cut_geometry->section_pieces(r,cell):B::pieces_for_field(r,cell);
             for(auto& p:local)g.pieces.push_back(std::move(p));
         }
         g.edges.resize(g.pieces.size());
         using Port=std::pair<std::size_t,B::Portal>;
-        std::map<Face,std::vector<Port>> ports;
-        for(std::size_t i=0;i<g.pieces.size();++i)for(const auto& p:g.pieces[i].portals)
-            if(p.level<cap())ports[p.key].push_back({i,p});
-        for(const auto& [face,port]:ports){
+        using Key=std::pair<Face,std::uint32_t>;
+        std::map<Key,std::vector<Port>> ports;
+        std::map<std::pair<Root,int>,std::size_t> by_piece;
+        if(cut_geometry)for(std::size_t i=0;i<g.pieces.size();++i)by_piece.emplace(std::pair{g.pieces[i].root,g.pieces[i].part},i);
+        for(std::size_t i=0;i<g.pieces.size();++i)for(const auto& p:g.pieces[i].portals){
+            if(p.level>=cap())continue;
+            if(p.direct_part==-2){ports[{p.key,p.side_mask}].push_back({i,p});continue;}
+            const auto found=by_piece.find({p.target,p.direct_part});
+            if(found==by_piece.end()||found->second==i)return g;
+            const auto j=found->second;
+            const auto& q=g.pieces[j];
+            if(std::none_of(q.portals.begin(),q.portals.end(),[&](const B::Portal& a){
+                return a.target==g.pieces[i].root&&a.direct_part==g.pieces[i].part&&same_level(a.level,p.level);
+            }))return g;
+            if(i<j)g.connect(i,j,p.level);
+        }
+        for(const auto& [key,port]:ports){
+            const auto& [face,mask]=key;
             const auto& [i,a]=port.front();
             if(port.size()==2){
                 const auto& [j,b]=port.back();
@@ -139,7 +178,7 @@ class ImplicitStorageRevision {
             }else if(port.size()==1&&!inside(a.target,o,s)){
                 if(g.terminals.size()>=max_terminals)return g;
                 const auto n=g.edges.size();g.edges.emplace_back();
-                g.terminals.push_back({face,a.target,n,a.level});g.connect(i,n,a.level);
+                g.terminals.push_back({face,a.target,n,a.level,mask});g.connect(i,n,a.level);
             }else return g;
         }
         Root sr{};Point local{};
@@ -147,7 +186,8 @@ class ImplicitStorageRevision {
         if(inside(sr,o,s)){
             using namespace implicit_geometry;
             for(std::size_t i=0;i<g.pieces.size();++i){
-                const auto& p=g.pieces[i];if(p.root!=sr||(!p.full&&(!contains_tetra(local,p.part)||p.sdf(local)<=0)))continue;
+                const auto& p=g.pieces[i];if(p.root!=sr||(!p.full&&(!contains_tetra(local,p.tetra_part())||p.sdf(local)<=0)))continue;
+                if(std::any_of(p.section_cuts.begin(),p.section_cuts.end(),[&](const auto& cut){return cut.eval(seed_)< -epsilon;}))continue;
                 g.seed=g.edges.size();g.edges.emplace_back();g.seed_level=double(sr[1])+p.min_y;g.connect(i,*g.seed,g.seed_level);break;
             }
             if(!g.seed||g.seed_level>=cap()){g.seed_blocked=true;g.seed.reset();if(!allow_blocked)return g;}
@@ -158,7 +198,7 @@ class ImplicitStorageRevision {
         if(!a.valid||!b.valid||a.terminals.size()!=b.terminals.size()||bool(a.seed)!=bool(b.seed))return false;
         for(std::size_t i=0;i<a.terminals.size();++i){
             const auto& x=a.terminals[i];const auto& y=b.terminals[i];
-            if(x.face!=y.face||x.outside!=y.outside||!same_level(x.level,y.level))return false;
+            if(x.face!=y.face||x.outside!=y.outside||x.mask!=y.mask||!same_level(x.level,y.level))return false;
         }
         const auto an=a.boundary_nodes(),bn=b.boundary_nodes();
         // Compare continuous minimax elevations, not merely connectivity at
@@ -174,7 +214,7 @@ class ImplicitStorageRevision {
         if(g.seed)sources.push_back({*g.seed,g.seed_level});
         for(const auto& t:g.terminals){
             const auto it=pieces_.find(t.outside);if(it==pieces_.end())continue;
-            for(const auto& p:it->second)for(const auto& port:p.portals)if(port.key==t.face){
+            for(const auto& p:it->second)for(const auto& port:p.portals)if(port.direct_part==-2&&port.key==t.face&&(!g.cut_aware||port.side_mask==t.mask)){
                 sources.push_back({t.node,std::max(p.activation,t.level)});break;
             }
         }
@@ -358,6 +398,7 @@ public:
         std::int64_t old_floor_ticks=0,new_floor_ticks=0;
         double old_head=0,new_head=0,split_sill=0;
         std::size_t partition_visits=0,pool_count=0;
+        std::size_t cut_roots_rebuilt=0,cut_roots_reused=0;
     };
     explicit ImplicitStorageRevision(const B& b,bool network=false):seed_(b.seed_position()),generation_(b.generation()),ceiling_(b.ceiling_ticks()){
         const auto f=b.retained_capture();const auto p=b.profile();
@@ -371,6 +412,23 @@ public:
         const auto c=curve(delta_,p->floor_ticks,ceiling_,origin_,size_);
         if(!c||c->ml!=p->ml)throw std::invalid_argument("retained capacity mismatch");
         profile_=*p;
+        if(!retained_cuts_.empty()){
+            B worker(retained_cuts_,ceiling_,terminal_m_);
+            for(const auto& [root,parts]:pieces_)if(!record_root(worker,root,parts,cut_records_))
+                throw std::invalid_argument("retained native cut receipt mismatch");
+        }
+    }
+    const auto& cuts()const{return retained_cuts_;}
+    CutRecord cut_receipts()const{
+        CutRecord all{std::vector<double>(retained_cuts_.size(),0.0),std::vector<std::vector<double>>(retained_cuts_.size())};
+        for(const auto& [root,rec]:cut_records_){
+            (void)root;
+            for(std::size_t i=0;i<all.areas.size();++i){
+                all.areas[i]+=rec.areas[i];
+                all.faces[i].insert(all.faces[i].end(),rec.faces[i].begin(),rec.faces[i].end());
+            }
+        }
+        return all;
     }
     const B::Profile& profile()const{return profile_;}
     const auto& retained_pieces()const{return pieces_;}
@@ -395,7 +453,7 @@ public:
         if(!apart){r.reason="EDIT_INTERSECTS_CAPTURE";return r;}
         revision_=rev;r.status="PATCHED";r.reason="DISJOINT_REUSED";r.reused=parts_;return r;
     }
-    Receipt patch(const Sdf16Capture& f,std::uint64_t gen,const Root& dirty_lo,const Root& dirty_hi,const Sdf16Capture* slab=nullptr,std::int64_t stock_ml=-1,bool resolve_partition=false){
+    Receipt patch(const Sdf16Capture& f,std::uint64_t gen,const Root& dirty_lo,const Root& dirty_hi,const Sdf16Capture* slab=nullptr,std::int64_t stock_ml=-1,bool resolve_partition=false,bool reconcile_cuts=false){
         Receipt r;r.old_ml=r.new_ml=profile_.ml.back();
         r.old_floor_ticks=r.new_floor_ticks=profile_.floor_ticks;
         r.anchor_before=r.anchor_after=seed_;
@@ -463,6 +521,7 @@ public:
         if(!r.changed_samples){
             if(growing){r.reason="EXTENSION_WITHOUT_RETAINED_CHANGE";return r;}
             revision_=f.revision;r.status="PATCHED";r.reason="SAMPLES_UNCHANGED";r.reused=parts_;return r;}
+        bool cut_patch=false;
         if(!retained_cuts_.empty()){
             if(growing||std::any_of(touched.begin(),touched.end(),[](bool v){return v;})){r.reason="CUT_CONTROL_BOUNDARY_EDIT";return r;}
             for(const auto& cut:retained_cuts_){
@@ -471,10 +530,22 @@ public:
                     for(int z:{f.origin[2]-1,f.origin[2]+f.size[2]}){
                         const auto v=cut.eval({double(x),0,double(z)});lo=std::min(lo,v);hi=std::max(hi,v);
                     }
-                if(lo<=implicit_geometry::epsilon&&hi>=-implicit_geometry::epsilon){r.reason="CUT_SECTION_RECONCILE_REQUIRED";return r;}
+                if(lo<=implicit_geometry::epsilon&&hi>=-implicit_geometry::epsilon){
+                    if(!reconcile_cuts){r.reason="CUT_SECTION_RECONCILE_REQUIRED";return r;}
+                    cut_patch=true;
+                }
             }
         }
-        auto before=graph(field(),old_o,old_s),after=graph(f,f.origin,f.size,stock_ml>=0);
+        // Keep the published plane and finite dry-bank bounds. Only the
+        // terrain within it changes the wet aperture. A new route/plane or
+        // an opening beyond the banks requires a different topology gate.
+        std::optional<B> cut_geometry;
+        if(cut_patch){
+            B worker(retained_cuts_,ceiling_,terminal_m_);
+            cut_geometry=std::move(worker);
+        }
+        const B* geometry=cut_geometry?&*cut_geometry:nullptr;
+        auto before=graph(field(),old_o,old_s,false,geometry),after=graph(f,f.origin,f.size,stock_ml>=0,geometry);
         r.roots=roots;r.terminals=before.terminals.size();
         if(!before.valid||!after.valid){r.reason=after.seed_blocked?"SEED_BLOCKED_REQUIRES_RELOCATION":"LOCAL_GRAPH_UNAVAILABLE";return r;}
         // A touched face with any portal is not necessarily a reachable
@@ -563,6 +634,29 @@ public:
             contribution(next_delta,*old,ceiling_,-1);
             auto revised=*old;revised.activation=level;
             contribution(next_delta,revised,ceiling_,1);
+        }
+        CutRecords next_cut_records;
+        if(cut_patch){
+            // Bottom is a witness guard, not a wall. An edited local SDF
+            // may lower the wet bed inside the same dry-bank aperture.
+            auto cuts=retained_cuts_;
+            for(auto& cut:cuts)if(plane_hits(cut,f.origin,f.size))cut.bottom=std::min(cut.bottom,double(f.origin[1]));
+            B worker(cuts,ceiling_,terminal_m_);
+            for(const auto& [root,parts]:replacement)if(!record_root(worker,root,parts,next_cut_records)){
+                r.reason=worker.failure_.reason;return r;
+            }
+            std::vector<std::size_t> sizes(retained_cuts_.size(),0);
+            for(const auto& [root,rec]:cut_records_)if(!inside(root,f.origin,f.size)){
+                ++r.cut_roots_reused;
+                for(std::size_t i=0;i<sizes.size();++i)sizes[i]+=rec.faces[i].size();
+            }
+            for(const auto& [root,rec]:next_cut_records){
+                (void)root;++r.cut_roots_rebuilt;
+                for(std::size_t i=0;i<sizes.size();++i)sizes[i]+=rec.faces[i].size();
+            }
+            if(std::any_of(sizes.begin(),sizes.end(),[](std::size_t n){return n>7*65536;})){
+                r.reason="CUT_FACE_LIMIT";return r;
+            }
         }
         r.exterior_relabelled=relabel.size();
         const auto floor=stock_ml>=0&&!same?std::int64_t(std::floor(anchor_level*16)):
@@ -682,6 +776,22 @@ public:
         // thread. std::map node transfer does not allocate replacement nodes.
         for(int z=f.origin[2];z<f.origin[2]+f.size[2]-1;++z)for(int x=f.origin[0];x<f.origin[0]+f.size[0]-1;++x)for(int y=f.origin[1];y<f.origin[1]+f.size[1]-1;++y)pieces_.erase({x,y,z});
         pieces_.merge(replacement);
+        if(cut_patch){
+            for(auto it=cut_records_.begin();it!=cut_records_.end();){
+                if(inside(it->first,f.origin,f.size))it=cut_records_.erase(it);else ++it;
+            }
+            cut_records_.merge(next_cut_records);
+            // Retain an observed new minimum, not the patch's lower bound.
+            for(std::size_t i=0;i<retained_cuts_.size();++i){
+                double bed=inf;
+                for(const auto& [root,rec]:cut_records_){
+                    (void)root;
+                    for(std::size_t k=0;k<rec.faces[i].size();k+=7)
+                        for(std::size_t j:{1u,3u,5u})bed=std::min(bed,rec.faces[i][k+j]);
+                }
+                if(std::isfinite(bed)&&plane_hits(retained_cuts_[i],f.origin,f.size))retained_cuts_[i].bottom=std::min(retained_cuts_[i].bottom,bed);
+            }
+        }
         for(const auto& [old,level]:relabel){
             // Outside map nodes were never erased; no allocation here.
             auto& parts=pieces_.find(old->root)->second;
@@ -694,7 +804,7 @@ public:
             const Root k{x,f.origin[1],z};const auto i=offset(k,f.origin,f.size),j=offset(k,origin_,size_);
             std::copy_n(f.bytes.begin()+std::ptrdiff_t(i),2*std::size_t(f.size[1]),bytes_.begin()+std::ptrdiff_t(j));
         }
-        revision_=f.revision;r.status="PATCHED";r.reason=growing?"LOCAL_LOWER_ENVELOPE_EXTENDED":same?"LOCAL_EQUIVALENT_BOUNDARY":"LOCAL_ROOTED_RECONCILE";return r;
+        revision_=f.revision;r.status="PATCHED";r.reason=growing?"LOCAL_LOWER_ENVELOPE_EXTENDED":cut_patch?"LOCAL_CUT_EQUIVALENT_BOUNDARY":same?"LOCAL_EQUIVALENT_BOUNDARY":"LOCAL_ROOTED_RECONCILE";return r;
     }
     std::optional<std::vector<Point>> section(double h)const{
         if(!std::isfinite(h)||h<double(profile_.floor_ticks)/16||h>cap()||(partition_&&std::abs(h-partition_->primary_level)>1e-9))return {};

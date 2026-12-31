@@ -104,6 +104,12 @@ public:
         bool fractional()const{return ceiling()!=double(ceiling_ticks)/16.0;}
     };
 private:
+    friend class ImplicitStorageRevision;
+    // Geometry-only worker for bounded retained patches. No retained field,
+    // search queue, or new basin discovery is constructed.
+    ImplicitBasin(const std::vector<SectionCut>& cuts,std::int64_t ceiling,double terminal)
+        :section_cuts_(cuts),cut_areas_(cuts.size(),0.0),cut_faces_(cuts.size()),
+         ceiling_ticks_(ceiling),terminal_m_(terminal){}
     struct RootData { std::vector<Piece> pieces; };
     struct Event {
         double activation=0;
