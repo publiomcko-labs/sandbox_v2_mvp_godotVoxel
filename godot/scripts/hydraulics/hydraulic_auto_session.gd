@@ -114,7 +114,7 @@ func terrain_edit(bounds: AABB,next_revision: int,command: int) -> bool:
         return false
     var dirty:=AABB(bounds.position.floor(),bounds.end.ceil()-bounds.position.floor()).grow(0.001)
     var hits:=edit_index.hits(dirty)
-    edit_event={"bounds":bounds,"revision":next_revision,"command":command,"started":Time.get_ticks_msec(),"hits":hits,"patches":{},"mouth_hits":{},"blocked":{},"before_ml":ledger.input_ml}
+    edit_event={"bounds":bounds,"revision":next_revision,"command":command,"started":Time.get_ticks_msec(),"hits":hits,"patches":{},"mouth_hits":{},"blocked":{},"interfaces":{},"staged":{},"before_ml":ledger.input_ml}
     edit_tasks.clear()
     # Unpublished observations are epoch-bound. Re-arm only the active
     # candidate and failed anchors intersecting this actual edit.
@@ -143,6 +143,8 @@ func terrain_edit(bounds: AABB,next_revision: int,command: int) -> bool:
                 visual.queue_free()
     retained_doms.clear()
     var affected: Dictionary={}
+    var prior_held:=ledger.held_basins.duplicate()
+    var interface_hits: Dictionary={}
     for key in hits:
         if key.x==EDIT_INDEX.LINK:
             if ledger.links[key.y].get("route_retired",false):
@@ -159,9 +161,11 @@ func terrain_edit(bounds: AABB,next_revision: int,command: int) -> bool:
                 if other>=0:
                     ledger.held_edges[other]=true
             var edge: Dictionary=ledger.links[key.y]
-            if edge.internal:
-                _hold_group(edge.a,"EDIT_INTERNAL_INTERFACE_PENDING")
-            elif not edge.reciprocal and not edge.has("superseded_by"):
+            if edge.reciprocal or edge.internal:
+                interface_hits[key.y]=true
+            elif edge.has("superseded_by") and ledger.links[int(edge.superseded_by)].reciprocal:
+                interface_hits[int(edge.superseded_by)]=true
+            elif not edge.has("superseded_by"):
                 _pending_port(edge.a,edge.port)
                 _queue_route_repair(Vector2i(edge.a,edge.port),bounds)
         elif key.x==EDIT_INDEX.MOUTH:
@@ -174,9 +178,17 @@ func terrain_edit(bounds: AABB,next_revision: int,command: int) -> bool:
         else:
             affected[key.y]=true
             edit_event.patches[key.y]=true
-    # Freeze only affected owners/groups. Other basins keep their geometry.
+    # Isolate edited physical leaves at their existing shared interfaces.
+    # Only incident reciprocal edges are invalidated; unrelated members
+    # of the old merged component retain their geometry and balance.
+    for j in ledger.links.size():
+        var edge: Dictionary=ledger.links[j]
+        if edge.reciprocal and not edge.get("route_retired",false) and (affected.has(edge.a) or affected.has(edge.b)):
+            interface_hits[j]=true
+    for j in interface_hits:
+        _begin_interface_edit(j,next_revision)
     for id in affected:
-        if ledger.basin_held(id):
+        if prior_held.has(id):
             edit_event.blocked[id]="PRIOR_EDIT_PENDING"
         if ledger.members(id).size()>1:
             edit_event.blocked[id]="EDIT_MERGED_OWNERSHIP_REQUIRED"
@@ -190,6 +202,43 @@ func terrain_edit(bounds: AABB,next_revision: int,command: int) -> bool:
         edit_tasks.append(i)
     print("HYD_LAB AUTO_EDIT_EVENT revision=",next_revision," command=",command," hits=",hits," affected_basins=",affected.size()," held_edges=",ledger.held_edges.size()," input_ml=",ledger.input_ml)
     return true
+
+# Preserve canonical port/edge identities across a closed aperture.
+func _begin_interface_edit(edge: int,r: int) -> void:
+    var link: Dictionary=ledger.links[edge]
+    var a:=Vector2i(link.a,link.port)
+    var b:=Vector2i(link.b,int(link.receipt.get("receiver_port",-1)))
+    if a.y<0 or b.y<0 or a.y>=nodes[a.x].sections.size() or b.y>=nodes[b.x].sections.size():
+        _hold_group(a.x,"EDIT_INTERFACE_IDENTITY_REQUIRED")
+        return
+    if not ledger.begin_interface_edit(edge,r):
+        _hold_group(a.x,"EDIT_INTERFACE_SPLIT_REQUIRED")
+        return
+    edit_event.interfaces[edge]={"a":a,"b":b,"old_a":nodes[a.x].sections[a.y].duplicate(true),"old_b":nodes[b.x].sections[b.y].duplicate(true)}
+    _pending_port(a.x,a.y)
+    _pending_port(b.x,b.y)
+
+func _finish_interface_edits(event: Dictionary) -> void:
+    for edge in event.interfaces:
+        var item: Dictionary=event.interfaces[edge]
+        var a: Vector2i=item.a
+        var b: Vector2i=item.b
+        var sa: Dictionary=nodes[a.x].sections[a.y]
+        var sb: Dictionary=nodes[b.x].sections[b.y]
+        var link: Dictionary=ledger.links[edge]
+        var proof: Dictionary=INTERFACE.edited(sa,sb,item.old_a,item.old_b,float(link.interface_edit_floor_m),int(event.revision),generation)
+        if ledger.commit_interface_edit(edge,int(event.revision),proof,sa,sb):
+            for key in [a,b]:
+                var n:=nodes[key.x]
+                if proof.status=="OPEN":
+                    n.sections[key.y].control_m=proof.shared.control_m
+                    n.control.sections[key.y].control_m=proof.shared.control_m
+                ports[key]={"state":"LINKED" if proof.status=="OPEN" else "EDIT_INTERFACE_CLOSED","edge":edge}
+                _finish_route_port(key)
+                _mouth_visuals(key.x)
+            print("HYD_LAB AUTO_EDIT_INTERFACE ",proof.status," edge=",edge+1," revision=",event.revision," conserved=",ledger.conserved())
+        else:
+            print("HYD_LAB AUTO_EDIT_INTERFACE PENDING edge=",edge+1," revision=",event.revision," reason=APERTURE_OR_LEGACY_OWNERSHIP_UNPROVEN conserved=",ledger.conserved())
 
 # The native section can be republished without authorizing an edited
 # longitudinal route. Preserve edge ID/packets; route repair is a separate
@@ -848,6 +897,88 @@ func _rebind_control(id: int,event: Dictionary) -> bool:
         _queue_retired_owners(id)
     return true
 
+# Publication is separated from native work so two intersecting dirty
+# envelopes can authenticate one another at the SAME revision.
+func _publish_edit_candidate(id: int,candidate: RefCounted,next: Dictionary,section_update: Dictionary,e: Dictionary) -> bool:
+    var n:=nodes[id]
+    var r:=int(e.revision)
+    var stock: int=ledger.stocks[id]
+    var bounds: AABB=e.bounds
+    var accepted:=false
+    if ledger.replace_profile(id,next):
+        n.model=candidate
+        n.sections=section_update.sections
+        var added: Dictionary=section_update.get("added",{})
+        if not added.is_empty():
+            var ctl: RefCounted=n.control
+            n.mouths.append(added.mouth.duplicate(true))
+            n.routes.append(PackedVector3Array())
+            ctl._mouths.append(added.mouth.duplicate(true))
+            ctl.jobs.append(added.job)
+            ctl.routes.append(PackedVector3Array())
+            ctl.port_ml.resize(ctl.jobs.size())
+            ctl.actual_lps.resize(ctl.jobs.size())
+            ctl._remainder.resize(ctl.jobs.size())
+            print("HYD_LAB AUTO_EDIT_NEW_OUTLET PASS basin=",id+1," port=",int(added.index)+1," revision=",r," preserved_stock_ml=",stock," local_native_face=true")
+        for j in e.mouth_hits.get(id,[]):
+            _pending_port(id,int(j))
+            if int(j)<n.sections.size():
+                _queue_route_repair(Vector2i(id,int(n.sections[j].get("alias_of",j))),bounds)
+        for j in section_update.changed:
+            _pending_port(id,int(j))
+            _queue_route_repair(Vector2i(id,j),bounds)
+            var section: Dictionary=n.sections[j]
+            print("HYD_LAB AUTO_EDIT_MOUTH PASS basin=",id+1," port=",j+1," revision=",r," anchor=",section.anchor," sill_m=",section.sill_m," area_m2=",section.native_rating.area_m2," route_pending=true")
+        if not n.get("edit_route_pending",{}).is_empty():
+            _mouth_visuals(id)
+        n.history_models.append(candidate)
+        n.control_seed=next.get("hydraulic_anchor",n.control_seed)
+        n.rest=n.control_seed
+        n.render_head=NAN
+        n.fault=""
+        if _rebind_control(id,e):
+            ledger.held_basins.erase(id)
+            accepted=true
+        else:
+            _hold_group(id,"EDIT_CONTROL_REBIND_REQUIRED")
+    return accepted
+
+# Check the whole staged set before any profile is made visible. If one
+# owner is rejected, its old envelope is stale: iteratively reject only
+# other candidates whose envelopes actually intersect it.
+func _publish_staged_edits(e: Dictionary) -> void:
+    var staged: Dictionary=e.staged
+    var invalid: Dictionary={}
+    var updated:=true
+    while updated:
+        updated=false
+        for id in staged:
+            if invalid.has(id):
+                continue
+            var item: Dictionary=staged[id]
+            var box:=EDIT_INDEX.profile_box(item.profile)
+            for other in nodes.size():
+                if other==id:
+                    continue
+                var paired: bool=staged.has(other) and not invalid.has(other)
+                var p: Dictionary=staged[other].profile if paired else ledger.profiles[other]
+                if not box.intersects(EDIT_INDEX.profile_box(p)):
+                    continue
+                var model: RefCounted=staged[other].model if paired else nodes[other].model
+                if int(p.revision)!=int(e.revision) or item.model.water_overlaps(model):
+                    invalid[id]=true
+                    updated=true
+                    break
+    for id in staged:
+        var item: Dictionary=staged[id]
+        var accepted: bool=not invalid.has(id) and _publish_edit_candidate(id,item.model,item.profile,item.sections,e)
+        if not accepted:
+            _hold_group(id,"EDIT_PENDING_STAGED_OWNERSHIP")
+        var record: Dictionary={"revision":e.revision,"basin":id,"accepted":accepted,"stock_before_ml":item.stock,"stock_after_ml":ledger.stocks[id],"receipt":item.receipt,"conserved":ledger.conserved()}
+        edit_receipts.append(record)
+        print("HYD_LAB AUTO_EDIT_STORAGE ","PASS" if accepted else "PENDING"," basin=",id+1," receipt=",record," scout_relaunches=0")
+    staged.clear()
+
 # One owner per frame. Native patch observes only edited samples and their
 # bounded connectivity halo; the ledger commits after the replacement passes.
 func edit_work() -> bool:
@@ -916,42 +1047,19 @@ func edit_work() -> bool:
                 section_update=_edited_sections(id,candidate,old_revision,r)
             if not section_update.ok:
                 receipt.reason=section_update.reason
-            if section_update.ok and STORAGE.valid(next) and not next.get("partitioned_water",false) and candidate.network_sync_water(r,generation) and _patch_disjoint(id,candidate,next) and ledger.replace_profile(id,next):
-                n.model=candidate
-                n.sections=section_update.sections
-                var added: Dictionary=section_update.get("added",{})
-                if not added.is_empty():
-                    var ctl: RefCounted=n.control
-                    n.mouths.append(added.mouth.duplicate(true))
-                    n.routes.append(PackedVector3Array())
-                    ctl._mouths.append(added.mouth.duplicate(true))
-                    ctl.jobs.append(added.job)
-                    ctl.routes.append(PackedVector3Array())
-                    ctl.port_ml.resize(ctl.jobs.size())
-                    ctl.actual_lps.resize(ctl.jobs.size())
-                    ctl._remainder.resize(ctl.jobs.size())
-                    print("HYD_LAB AUTO_EDIT_NEW_OUTLET PASS basin=",id+1," port=",int(added.index)+1," revision=",r," preserved_stock_ml=",stock," local_native_face=true")
-                for j in e.mouth_hits.get(id,[]):
-                    _pending_port(id,int(j))
-                    if int(j)<n.sections.size():
-                        _queue_route_repair(Vector2i(id,int(n.sections[j].get("alias_of",j))),bounds)
-                for j in section_update.changed:
-                    _pending_port(id,int(j))
-                    _queue_route_repair(Vector2i(id,j),bounds)
-                    var section: Dictionary=n.sections[j]
-                    print("HYD_LAB AUTO_EDIT_MOUTH PASS basin=",id+1," port=",j+1," revision=",r," anchor=",section.anchor," sill_m=",section.sill_m," area_m2=",section.native_rating.area_m2," route_pending=true")
-                if not n.get("edit_route_pending",{}).is_empty():
-                    _mouth_visuals(id)
-                n.history_models.append(candidate)
-                n.control_seed=next.get("hydraulic_anchor",n.control_seed)
-                n.rest=n.control_seed
-                n.render_head=NAN
-                n.fault=""
-                if _rebind_control(id,e):
-                    ledger.held_basins.erase(id)
-                    accepted=true
-                else:
-                    _hold_group(id,"EDIT_CONTROL_REBIND_REQUIRED")
+            if section_update.ok and STORAGE.valid(next) and not next.get("partitioned_water",false) and candidate.network_sync_water(r,generation):
+                if not e.interfaces.is_empty():
+                    # Dirty owners are held and isolated. Their current mL
+                    # cannot change while these per-owner patches are staged.
+                    var ids:=ledger.members(id)
+                    if ids.size()==1 and NETWORK.valid_curve(next) and stock+ledger._reserved(ids)<=int(next.capacity_ml):
+                        e.staged[id]={"model":candidate,"profile":next,"sections":section_update,"receipt":receipt,"stock":stock}
+                        e.erase("candidate")
+                        e.erase("patch_event")
+                        edit_tasks.pop_front()
+                        return false
+                elif _patch_disjoint(id,candidate,next):
+                    accepted=_publish_edit_candidate(id,candidate,next,section_update,e)
         if not accepted:
             _hold_group(id,"EDIT_PENDING_"+str(receipt.get("reason","COMMIT")))
         var record: Dictionary={"revision":r,"basin":id,"accepted":accepted,"stock_before_ml":stock,"stock_after_ml":ledger.stocks[id],"receipt":receipt,"conserved":ledger.conserved()}
@@ -961,6 +1069,8 @@ func edit_work() -> bool:
         e.erase("patch_event")
         edit_tasks.pop_front()
         return false
+    _publish_staged_edits(e)
+    _finish_interface_edits(e)
     revision=r
     # Receipts for untouched links remain geometrically identical. Never
     # reauthor an edited edge, or alter its queued packet destination.

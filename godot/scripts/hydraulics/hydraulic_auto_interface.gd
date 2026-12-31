@@ -135,6 +135,45 @@ static func shared(a: Dictionary,b: Dictionary) -> Dictionary:
     joint.native_rating=rating
     return joint
 
+# A retained shared plane may close completely or change activation.
+# Compare stable plane identity against both previous native receipts.
+# A one-sided/mismatched aperture is ambiguity, not a closed-cut proof.
+static func edited(a: Dictionary,b: Dictionary,old_a: Dictionary,old_b: Dictionary,floor_m: float,r: int,g: int) -> Dictionary:
+    if not is_finite(floor_m):
+        return {}
+    for pair in [[a,old_a],[b,old_b]]:
+        var now: Dictionary=pair[0]
+        var old: Dictionary=pair[1]
+        if now.get("revision")!=r or now.get("generation")!=g or now.has("alias_of") or not now.has("native_faces") or not now.has("native_rating"):
+            return {}
+        if now.get("anchor")!=old.get("anchor") or now.get("forward")!=old.get("forward") or now.get("normal")!=old.get("normal"):
+            return {}
+    if (Vector2(a.forward)+Vector2(b.forward)).length()>EPS or (Vector2(a.normal)+Vector2(b.normal)).length()>EPS:
+        return {}
+    var offset:=Vector2(b.anchor.x-a.anchor.x,b.anchor.z-a.anchor.z)
+    if absf(offset.dot(a.forward))>EPS:
+        return {}
+    var ra:=RATING.prepare(a.native_faces,float(a.native_rating.area_m2))
+    var rb:=RATING.prepare(b.native_faces,float(b.native_rating.area_m2))
+    if ra.is_empty() or rb.is_empty():
+        return {}
+    if a.native_faces.is_empty() and b.native_faces.is_empty() and a.native_rating.area_m2==0.0 and b.native_rating.area_m2==0.0:
+        return {"status":"CLOSED"}
+    if ra.area_m2<=EPS or rb.area_m2<=EPS or not is_finite(ra.floor_m) or not is_finite(rb.floor_m):
+        return {}
+    var left:=a.duplicate(true)
+    var right:=b.duplicate(true)
+    var control:=maxf(floor_m,maxf(ra.floor_m,rb.floor_m))
+    left.control_m=control
+    right.control_m=control
+    var joint:=shared(left,right)
+    if joint.is_empty():
+        return {}
+    joint.control_m=maxf(control,float(joint.native_rating.floor_m))
+    if joint.control_m>=joint.level_m:
+        return {}
+    return {"status":"OPEN","shared":joint}
+
 static func reciprocal(a: Dictionary,b: Dictionary) -> bool:
     return not shared(a,b).is_empty()
 

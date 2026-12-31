@@ -407,6 +407,80 @@ func reconcile_links(edge: int,reverse: int,section: Dictionary,receiver_port: i
     cache_edges.erase(int(a.b))
     return conserved()
 
+# Terrain notification invalidates the shared aperture synchronously.
+# Stocks already represent the current per-leaf water shares; do not
+# replay the old merge receipt or move any transit/cache account.
+func begin_interface_edit(edge: int,r: int) -> bool:
+    var e:=links[edge]
+    if not e.reciprocal or e.has("superseded_by") or e.get("route_retired",false):
+        return false
+    var ids:=members(e.a)
+    var before:=stocks.duplicate()
+    var h:=_head(ids,_sum(ids))
+    if not e.has("interface_edit_floor_m"):
+        e.interface_edit_floor_m=float(e.sill)
+    held_edges[edge]=true
+    var reverse:=int(e.get("reverse_edge",-1))
+    if reverse>=0:
+        held_edges[reverse]=true
+    e.interface_edit_pending=r
+    e.q_lps=0.0
+    e.remainder=0.0
+    if e.internal:
+        e.internal=false
+        if not members(e.a).has(int(e.b)):
+            _event("EDIT_SPLIT",edge,ids,before,h)
+    e.erase("dynamic_merge")
+    e.erase("dynamic_release_reason")
+    cache_edges.erase(int(e.a))
+    cache_edges.erase(int(e.b))
+    return stocks==before and conserved()
+
+# Only a new two-sided, current, native aperture receipt can reactivate
+# an edge. Legacy forward cohorts need their own route recovery proof.
+func commit_interface_edit(edge: int,r: int,proof: Dictionary,a: Dictionary,b: Dictionary) -> bool:
+    var e:=links[edge]
+    if not e.reciprocal or e.internal or e.get("interface_edit_pending",-1)!=r or basin_held(e.a) or basin_held(e.b) or not conserved():
+        return false
+    if profiles[e.a].revision!=r or profiles[e.b].revision!=r or a.get("revision")!=r or b.get("revision")!=r:
+        return false
+    var reverse:=int(e.get("reverse_edge",-1))
+    if int(e.waiting_ml)>0 or (reverse>=0 and int(links[reverse].waiting_ml)>0):
+        return false
+    for p in packets:
+        if p.edge==edge or p.edge==reverse:
+            return false
+    if proof.get("status") not in ["OPEN","CLOSED"]:
+        return false
+    var old_a: Dictionary=e.receipt.get("section",{})
+    var old_b: Dictionary=e.receipt.get("reciprocal_section",{})
+    var verified:=INTERFACE.edited(a,b,old_a,old_b,float(e.interface_edit_floor_m),r,int(profiles[e.a].generation))
+    if verified.is_empty() or verified!=proof or profiles[e.a].generation!=profiles[e.b].generation:
+        return false
+    if not e.has("interface_edit_history"):
+        e.interface_edit_history=[]
+    e.interface_edit_history.append({"revision":r,"tick":tick,"previous_section":old_a.duplicate(true),"previous_shared_section":e.receipt.get("shared_section",{}).duplicate(true),"previous_reciprocal_section":old_b.duplicate(true),"result":proof.status})
+    e.receipt.section=a.duplicate(true)
+    e.receipt.reciprocal_section=b.duplicate(true)
+    e.receipt.section.erase("edit_route_pending")
+    e.receipt.reciprocal_section.erase("edit_route_pending")
+    e.receipt.revision=r
+    e.receipt.generation=a.generation
+    e.receipt.interface_edit_status=proof.status
+    e.erase("interface_edit_pending")
+    if proof.status=="OPEN":
+        e.receipt.shared_section=proof.shared.duplicate(true)
+        e.receipt.shared_section.erase("edit_route_pending")
+        e.receipt.section.control_m=proof.shared.control_m
+        e.receipt.reciprocal_section.control_m=proof.shared.control_m
+        e.sill=float(proof.shared.control_m)
+        held_edges.erase(edge)
+    else:
+        # No stale rating remains available to an active balance.
+        e.receipt.erase("shared_section")
+        held_edges[edge]=true
+    return conserved()
+
 # Qualification, not a simulation rule: require two actual forward
 # deliveries A -> B -> C across three distinct leaf IDs. A return to A,
 # empty preview, packets in flight or reciprocal aggregate counters alone
