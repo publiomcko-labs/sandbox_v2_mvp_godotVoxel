@@ -1,4 +1,4 @@
-name: Hydraulic auto edit R1
+name: Hydraulic auto edit R1 recovery
 on:
   push:
     branches: [exp/v3-clean-hydraulics]
@@ -23,6 +23,12 @@ jobs:
           run-id: 52854119991
           github-token: ${{ github.token }}
           path: ci-hydraulic-r15-prior
+      - uses: actions/download-artifact@v4
+        with:
+          name: hydraulic-auto-edit-52866212339
+          run-id: 52866212339
+          github-token: ${{ github.token }}
+          path: ci-hydraulic-auto-edit-r1-prior
       - name: Discover existing runner toolchain
         id: toolchain
         shell: pwsh

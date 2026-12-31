@@ -56,23 +56,29 @@ try {
         & (Join-Path $vs 'Common7/Tools/Launch-VsDevShell.ps1') -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
     }
 
-    Push-Location $out
-    try {
-        foreach ($test in @('test_hydraulic_auto_edit','test_hydraulic_storage_revision','test_hydraulic_variable_discharge')) {
-            $sw=[Diagnostics.Stopwatch]::StartNew()
-            & cl.exe /nologo /Dsmall=char /std:c++20 /EHsc /O2 /W4 /WX "/I$root\native\src" "$root\tests\clean_hydraulics\$test.cpp" "/Fe:$test.exe" *> "$test.build.log"
-            $rc=$LASTEXITCODE; Timing "$test-build" $sw.ElapsedMilliseconds
-            if ($rc -ne 0) { Get-Content "$test.build.log"; throw "$test build failed" }
-            $sw.Restart()
-            & ".\$test.exe" *> "$test.log"
-            $rc=$LASTEXITCODE; Timing "$test-run" $sw.ElapsedMilliseconds
-            if ($rc -ne 0) { Get-Content "$test.log"; throw "$test failed" }
-        }
-        if (@(Select-String test_hydraulic_auto_edit.log -Pattern '^HYD AUTO EDIT CUT CORE PASS').Count -ne 2) { throw 'Cut focal counts' }
-        Check-Marker test_hydraulic_storage_revision.log '^HYD STORAGE REVISION CORE PASS'
-        Check-Marker test_hydraulic_variable_discharge.log '^HYD VARIABLE DISCHARGE CORE PASS'
-        'HYD AUTO EDIT CORE PASS' | Tee-Object -FilePath "$out/core_verdict.txt"
-    } finally { Pop-Location }
+    # Reuse only the independently passed core gates, not the failed integration.
+    $editPrior='180983bb84db404aa3cc9e6a3737e25b09cf8d8e'
+    $editReuse=Join-Path $root 'ci-hydraulic-auto-edit-r1-prior'
+    $editHashes=@{
+        'source.txt'='6f2c002df1bdb5d0e6005772714e44cdf1987e988c93811e226d7a777cec6ce5'
+        'core_verdict.txt'='26b254172e6aa146e69f2fc676bbeca242737dcfb8c199061620b931550b7b5b'
+        'test_hydraulic_auto_edit.log'='fd21601fb8b919815a753526957c11b538f2bba21593c288f85406dbbd951349'
+        'test_hydraulic_storage_revision.log'='dd76bc85476aab3e61e58e93d91f4ecc1ea753bceb30237dd766c3f08967a4c8'
+        'test_hydraulic_variable_discharge.log'='2afbfd8ecb84b0f4169eabe42591813dc4be5954412c4f20d93d1ddf73370036'
+    }
+    if ((Get-Content "$editReuse/source.txt" -First 1).Trim() -ne $editPrior) { throw 'Prior edit source mismatch' }
+    git diff --quiet $editPrior HEAD -- native tests/clean_hydraulics
+    if ($LASTEXITCODE -ne 0) { throw 'Core sources differ; previous gates cannot be reused' }
+    foreach ($file in $editHashes.Keys) {
+        $path=Join-Path $editReuse $file
+        if ((Get-FileHash -LiteralPath $path).Hash.ToLowerInvariant() -ne $editHashes[$file]) { throw "Prior edit core receipt mismatch: $file" }
+        Copy-Item -LiteralPath $path -Destination (Join-Path $out "prior-r1-$file")
+    }
+    Check-Marker "$editReuse/core_verdict.txt" '^HYD AUTO EDIT CORE PASS'
+    if (@(Select-String "$editReuse/test_hydraulic_auto_edit.log" -Pattern '^HYD AUTO EDIT CUT CORE PASS').Count -ne 2) { throw 'Prior cut focal counts' }
+    Check-Marker "$editReuse/test_hydraulic_storage_revision.log" '^HYD STORAGE REVISION CORE PASS'
+    Check-Marker "$editReuse/test_hydraulic_variable_discharge.log" '^HYD VARIABLE DISCHARGE CORE PASS'
+    'HYD AUTO EDIT CORE REUSED PASS source=180983bb84db404aa3cc9e6a3737e25b09cf8d8e artifact=18289231732' | Tee-Object -FilePath "$out/core_verdict.txt"
 
     # Dependencies are the owner's existing build inputs, read-only.
     # Never compile or edit within the owner checkout or rebuild the engine.
@@ -163,7 +169,7 @@ try {
     Run-Godot 'edit_router' @('--headless','--path','godot','--script','res://tests/test_hydraulic_auto_edit.gd') 60000
     Check-Marker "$out/edit_router.log" '^HYD AUTO EDIT ROUTER FOCAL PASS'
     Run-Godot 'edit_native_session' @('--headless','--path','godot','--script','res://tests/test_hydraulic_auto_edit_native.gd') 60000
-    Check-Marker "$out/edit_native_session.log" '^HYD AUTO EDIT NATIVE SESSION PASS'
+    Check-Marker "$out/edit_native_session.log" '^HYD AUTO EDIT NATIVE SESSION PASS .*rebind_complete=true'
     Run-Godot 'auto_network' @('--headless','--path','godot','--script','res://tests/test_hydraulic_auto_network.gd') 60000
     Check-Marker "$out/auto_network.log" '^HYD AUTO REVERSIBLE MERGE FOCAL PASS'
     'HYD AUTO EDIT R1 FOCALS PASS natural_edited_cascade_pending=true mouth_and_link_reconciliation_pending=true' | Tee-Object -FilePath "$out/verdict.txt"

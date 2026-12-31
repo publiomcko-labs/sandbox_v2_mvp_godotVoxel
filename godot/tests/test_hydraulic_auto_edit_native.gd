@@ -68,6 +68,9 @@ func _case(terrain: Node3D) -> bool:
             return false
         if (int(s.ledger.profiles[0].capacity_ml)==old_cap)!=(r%2==0) or s.ledger.profiles[1].revision!=r:
             return false
+        for id in range(2):
+            if s.nodes[id].get("edit_rebound_revision",-1)!=r or s.nodes[id].control.revision!=r or s.nodes[id].control.model_revision!=r:
+                return false
     if g.full_reads!=reads or s.edit_receipts.size()!=3 or s.prelaunches!=0:
         return false
     var local_samples:=g.samples-first
@@ -75,7 +78,10 @@ func _case(terrain: Node3D) -> bool:
     var calls:=g.reads
     if not s.terrain_edit(AABB(Vector3(100,0,100),Vector3.ONE),4,4) or not s.edit_work() or g.reads!=calls or s.ledger.stocks!=old_stock:
         return false
-    print("HYD AUTO EDIT NATIVE SESSION PASS revisions=3 patch_samples=",local_samples," full_recaptures=0 disjoint_reads=0 conserved=true no_scout=true")
+    for id in range(2):
+        if s.nodes[id].get("edit_rebound_revision",-1)!=4 or s.nodes[id].control.revision!=4 or s.nodes[id].control.model_revision!=4:
+            return false
+    print("HYD AUTO EDIT NATIVE SESSION PASS revisions=3 patch_samples=",local_samples," full_recaptures=0 disjoint_reads=0 conserved=true no_scout=true rebind_complete=true")
     s.close()
     return true
 

@@ -150,7 +150,7 @@ func _patch_disjoint(id: int,model: RefCounted,profile: Dictionary) -> bool:
             return false
     return true
 
-func _rebind_control(id: int,event: Dictionary) -> void:
+func _rebind_control(id: int,event: Dictionary) -> bool:
     var n:=nodes[id]
     var c: RefCounted=n.control
     var r:=int(event.revision)
@@ -172,7 +172,11 @@ func _rebind_control(id: int,event: Dictionary) -> void:
         _retag_section(s,r)
     for s in c._mouths:
         _retag_section(s,r)
-    c.sections=n.sections.duplicate(true)
+    # Dictionary-backed node sections may be an untyped Array (notably at admission).
+    # Preserve the typed variable contract and independent copies of receipts.
+    var copied_sections: Array[Dictionary]=[]
+    copied_sections.assign(n.sections.duplicate(true))
+    c.sections=copied_sections
     if not c.cache_receipt.is_empty():
         # The cached inventory may span more than the edited storage
         # roots. Only reuse on a wholly disjoint edit.
@@ -190,6 +194,8 @@ func _rebind_control(id: int,event: Dictionary) -> void:
         c._outlet_scanned_caps.clear()
         c._bank_failed_ticks=2147483647
     _index_basin(id)
+    n.edit_rebound_revision=r
+    return true
 
 # One owner per frame. Native patch observes only edited samples and their
 # bounded connectivity halo; the ledger commits after the replacement passes.
@@ -216,7 +222,8 @@ func edit_work() -> bool:
             continue
         if node.model.network_rebase_disjoint(Vector3i(bounds.position.floor()),Vector3i(bounds.end.ceil()),r,generation):
             prior.revision=r
-            _rebind_control(owner,e)
+            if not _rebind_control(owner,e):
+                _hold_group(owner,"EDIT_CONTROL_REBIND_REQUIRED")
         else:
             _hold_group(owner,"EDIT_DISJOINT_RECEIPT_REQUIRED")
     revision=r
@@ -277,9 +284,11 @@ func edit_work() -> bool:
                 n.rest=n.control_seed
                 n.render_head=NAN
                 n.fault=""
-                ledger.held_basins.erase(id)
-                _rebind_control(id,e)
-                accepted=true
+                if _rebind_control(id,e):
+                    ledger.held_basins.erase(id)
+                    accepted=true
+                else:
+                    _hold_group(id,"EDIT_CONTROL_REBIND_REQUIRED")
         if not accepted:
             _hold_group(id,"EDIT_PENDING_"+str(receipt.get("reason","COMMIT")))
         var record: Dictionary={"revision":r,"basin":id,"accepted":accepted,"stock_before_ml":stock,"stock_after_ml":ledger.stocks[id],"receipt":receipt,"conserved":ledger.conserved()}
