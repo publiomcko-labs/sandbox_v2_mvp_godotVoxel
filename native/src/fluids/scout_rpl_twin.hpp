@@ -149,6 +149,7 @@ struct Twin {
     };
     std::vector<Body> bodies;
     std::size_t cache_hits = 0, local_recerts = 0, edit_absorbs = 0, fast_absorbs = 0;
+    int fast_why = 0;  // which condition last refused the submerged-edit fast path
 };
 
 inline void twin_note_edit(Twin& tw, Vec3 lo, Vec3 hi, std::uint64_t rev) {
@@ -955,10 +956,11 @@ inline void detect_merges(Twin& tw) {
 // delayed or in-flight water. Anything uncertain (edit not fully submerged, touching a mouth, a breach, several bodies,
 // an RPL basin) returns false and the normal rebuild runs.
 inline bool absorb_submerged_edits(Twin& tw, sandbox::fluids::SdfAuthority& authority, std::uint64_t revision) {
-    if (!tw.graph || tw.revision == ~0ull || tw.edits_rev < revision || !tw.terrain) return false;
+    tw.fast_why = 0;
+    if (!tw.graph || tw.revision == ~0ull || tw.edits_rev < revision || !tw.terrain) { tw.fast_why = 1; return false; }
     std::vector<const Twin::EditBox*> fresh;
     for (const auto& e : tw.edits) if (e.rev > tw.revision && e.rev <= revision) fresh.push_back(&e);
-    if (fresh.empty() || fresh.size() > 8) return false;
+    if (fresh.empty() || fresh.size() > 8) { tw.fast_why = 2; return false; }
     tw.terrain->bind(&authority, revision);
     struct Job { std::string id; std::size_t body; std::vector<EditBoxIn> boxes; };
     std::vector<Job> jobs;
@@ -972,25 +974,25 @@ inline bool absorb_submerged_edits(Twin& tw, sandbox::fluids::SdfAuthority& auth
                 bool mine = false;
                 for (const Vec3& q : bd.landings) mine = mine || (std::abs(q.x - pt.x) < 1.0 && std::abs(q.z - pt.z) < 1.0 && std::abs(q.y - pt.y) < 1.0);
                 if (!mine || !box_hit(e->lo, e->hi, bd.lo, bd.hi, 0.0)) continue;
-                if (owner >= 0 && static_cast<std::size_t>(owner) != bi) return false;  // two bodies: let the full rebuild decide
+                if (owner >= 0 && static_cast<std::size_t>(owner) != bi) { tw.fast_why = 3; return false; }  // two bodies: let the full rebuild decide
                 owner = static_cast<int>(bi);
                 oid = id;
             }
         }
-        if (owner < 0) return false;
+        if (owner < 0) { tw.fast_why = 4; return false; }
         const Basin& b = tw.graph->basin(oid);
         const double surf = b.surface_y();
-        if (b.fixed || e->hi.y >= surf - 0.15 || b.total() < 50) return false;  // not fully under water
+        if (b.fixed || e->hi.y >= surf - 0.15 || b.total() < 50) { tw.fast_why = 5; return false; }  // not fully under water
         const Vec3 m{0.75, 0.75, 0.75};
         const Vec3 lo{e->lo.x - m.x, e->lo.y - m.y, e->lo.z - m.z}, hi{e->hi.x + m.x, e->hi.y + m.y, e->hi.z + m.z};
         for (const auto& [mid, mo] : tw.graph->mouths())
             if (mo.position.x >= lo.x && mo.position.x <= hi.x && mo.position.y >= lo.y && mo.position.y <= hi.y &&
                 mo.position.z >= lo.z && mo.position.z <= hi.z)
-                return false;
+                { tw.fast_why = 6; return false; }
         for (const auto& [lid, l] : tw.graph->links())  // a ribbon is cosmetic where it runs under water; elsewhere re-scout
             for (const Vec3& q : l.path.polyline)
                 if (q.x >= lo.x && q.x <= hi.x && q.y >= lo.y && q.y <= hi.y && q.z >= lo.z && q.z <= hi.z && q.y > surf - 0.1)
-                    return false;
+                    { tw.fast_why = 7; return false; }
         std::size_t ji = 0;
         for (; ji < jobs.size(); ++ji) if (jobs[ji].id == oid) break;
         if (ji == jobs.size()) jobs.push_back({oid, static_cast<std::size_t>(owner), {}});
@@ -1004,9 +1006,9 @@ inline bool absorb_submerged_edits(Twin& tw, sandbox::fluids::SdfAuthority& auth
     std::vector<std::optional<PitExtension>> out;
     for (const Job& j : jobs) {
         const Twin::Body& bd = tw.bodies[j.body];
-        if (bd.ext.knots.size() < 2 || bd.ext.layer_cells.empty()) return false;
+        if (bd.ext.knots.size() < 2 || bd.ext.layer_cells.empty()) { tw.fast_why = 8; return false; }
         auto ex = absorb_edit_boxes(tw.terrain->view(), bd.ext, bd.ref_y, j.boxes, pp);
-        if (!ex || ex->knots.size() < 2 || ex->state != bd.ext.state || std::abs(ex->spill_y - bd.ext.spill_y) > 1e-9) return false;
+        if (!ex || ex->knots.size() < 2 || ex->state != bd.ext.state || std::abs(ex->spill_y - bd.ext.spill_y) > 1e-9) { tw.fast_why = 9; return false; }
         out.push_back(std::move(ex));
     }
     for (std::size_t i = 0; i < jobs.size(); ++i) {
@@ -1071,7 +1073,7 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
                 for (const auto& [lid, l] : tw.graph->links()) if (!l.sink) for (const auto& pk : l.queue) flying += static_cast<double>(pk.litres);
             }
             ++tw.rebuild_n;
-            tw.rebuild_log.push_back(std::to_string(tw.rebuild_n) + "|t=" + std::to_string(sim_s) + "|" + why + "|rev=" + std::to_string(revision) +
+            tw.rebuild_log.push_back(std::to_string(tw.rebuild_n) + "|t=" + std::to_string(sim_s) + "|" + why + "|rev=" + std::to_string(revision) + "|fw=" + std::to_string(tw.fast_why) +
                 "|basins=" + std::to_string(nb) + "|before_L=" + std::to_string(static_cast<long long>(before)) + "|flying_L=" +
                 std::to_string(static_cast<long long>(flying)) + "|merges=" + std::to_string(tw.merges) + "|blocked=" +
                 std::to_string(tw.blocked_rims.size()) + "|bodies=" + std::to_string(tw.bodies.size()) + "|hits=" + std::to_string(tw.cache_hits) +
