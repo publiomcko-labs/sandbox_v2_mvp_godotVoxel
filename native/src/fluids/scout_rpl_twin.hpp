@@ -48,7 +48,7 @@ inline double robust_top_area(const std::vector<sandbox::rpl::CapacityPoint>& k)
 struct TwinLinkRow {
     std::string mouth, receiver;
     double debited = 0, delivered = 0, in_transit = 0, transit_s = 0, channel_cap_lps = 0;
-    double rate_lps = 0, length_m = 0;
+    double rate_lps = 0, length_m = 0, flight_lps = 0;  // flight_lps: water still falling along the ribbon
     double diag_h_m = 0, diag_sill_y = 0, diag_src_y = 0, diag_recv_y = 0;
     int state = 0;  // LinkState as int: 0 Active, 1 Draining, 2 Closed, 3 Unresolved
     std::vector<Vec3> polyline;
@@ -111,6 +111,10 @@ struct Twin {
     std::map<std::string, Vec3> scout_points;  // scout-discovered pit basins (graph-only): id -> landing point
     std::vector<std::pair<Vec3, Litres>> scout_saved;  // carried across a rebuild
     bool force_rebuild = false;                        // communicating scout pits must be certified as one
+    // Ribbon of a link that was replaced by a rebuild while its water was still in flight: it keeps drawing
+    // until that water would have landed (otherwise the pool looks emptied and the water reappears elsewhere).
+    struct Ghost { std::vector<Vec3> poly; double sill_y = 0; double litres = 0; double start_s = 0, due_s = 0; };
+    std::vector<Ghost> ghosts;
     struct Delayed { Vec3 pt; Litres litres = 0; double due_s = 0; };
     std::vector<Delayed> delayed;  // in-flight litres of a replaced graph, delivered when they would have arrived
     std::vector<std::string> rebuild_log;  // one entry per rebuild (+ an AFTER entry): why, litres before/after
@@ -992,6 +996,20 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
         if (stale) {
             rep.rebuilt = true;
             tw.carry_inflight.clear();
+            if (tw.graph) {  // ribbons of links whose water is still falling keep drawing until it lands
+                for (const auto& [lid, l] : tw.graph->links()) {
+                    if (l.queue.empty() || l.path.polyline.size() < 2) continue;
+                    Twin::Ghost g;
+                    g.poly = l.path.polyline;
+                    g.sill_y = l.diag_sill_y;
+                    double last = 0;
+                    for (const auto& pk : l.queue) { g.litres += static_cast<double>(pk.litres); last = std::max(last, pk.arrive_s); }
+                    g.start_s = sim_s;
+                    g.due_s = sim_s + std::max(0.3, last - tw.graph->now());
+                    tw.ghosts.push_back(std::move(g));
+                    if (tw.ghosts.size() > 24) tw.ghosts.erase(tw.ghosts.begin());
+                }
+            }
             if (tw.graph) {  // in-flight litres of the old graph land at their receivers
                 for (const auto& [lid, l] : tw.graph->links()) {
                     if (l.sink) continue;
@@ -1344,6 +1362,7 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
             row.debited = static_cast<double>(l.debited);
             row.delivered = static_cast<double>(l.delivered);
             for (const auto& p : l.queue) row.in_transit += static_cast<double>(p.litres);
+            row.flight_lps = row.in_transit > 0 ? row.in_transit / std::max(0.5, l.transit_s) : 0.0;
             row.transit_s = l.transit_s;
             row.channel_cap_lps = std::isfinite(l.channel_cap_lps) ? l.channel_cap_lps : -1;
             row.rate_lps = l.rate_lps;
@@ -1355,6 +1374,20 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
             row.state = static_cast<int>(l.state);
             if (tw.with_paths) row.polyline = l.path.polyline;
             rep.links.push_back(row);
+        }
+        for (auto it = tw.ghosts.begin(); it != tw.ghosts.end();) it = it->due_s <= sim_s ? tw.ghosts.erase(it) : std::next(it);
+        if (tw.with_paths) {
+            std::size_t gi = 0;
+            for (const auto& g : tw.ghosts) {
+                TwinLinkRow row;
+                row.mouth = "ghost:" + std::to_string(gi++);
+                row.in_transit = g.litres;
+                row.flight_lps = g.litres / std::max(0.5, g.due_s - sim_s);
+                row.diag_sill_y = g.sill_y;
+                row.state = 0;
+                row.polyline = g.poly;
+                rep.links.push_back(std::move(row));
+            }
         }
         rep.ok = true;
         tw.terrain->unbind();

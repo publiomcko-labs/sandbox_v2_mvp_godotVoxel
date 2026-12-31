@@ -62,9 +62,9 @@ func tick(delta_s: float) -> void:
         if count >= MAX_LINKS:
             break
         var mouth := String(l.get("mouth", ""))
-        var rate := float(l.get("rate_lps", 0.0))
+        var rate := maxf(float(l.get("rate_lps", 0.0)), float(l.get("flight_lps", 0.0)))
         var poly: PackedVector3Array = l.get("polyline", PackedVector3Array())
-        if int(l.get("state", -1)) != 0 or rate < 1.0 or poly.size() < 2:
+        if int(l.get("state", -1)) > 1 or rate < 1.0 or poly.size() < 2:
             continue
         alive[mouth] = true
         count += 1
