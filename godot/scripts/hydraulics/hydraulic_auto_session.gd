@@ -149,7 +149,7 @@ func terrain_edit(bounds: AABB,next_revision: int,command: int) -> bool:
                 ledger.note_route_dirty(key.y,bounds)
                 retired_jobs[key.y]={}
                 var legacy: Dictionary=ledger.links[key.y]
-                if not legacy.has("superseded_by"):
+                if not legacy.has("superseded_by") and not legacy.get("recovery_only",false):
                     _pending_port(legacy.a,legacy.port)
                     _queue_route_repair(Vector2i(legacy.a,legacy.port),bounds)
                 continue
@@ -452,15 +452,10 @@ func _stranded_work() -> int:
             return ledger.links[edge].a
         # A queued observation can become unnecessary after another pocket
         # accounts for the same anchor. Never allocate empty orphan DOMs.
-        var needed: bool=ledger.packets.any(func(p: Dictionary)->bool:return p.edge==edge and not p.get("retired_suffix",false) and p.get("recovery_anchor",Vector3.INF)==req.anchor)
-        if not needed:
-            var e: Dictionary=ledger.links[edge]
-            var path: PackedVector3Array=e.receipt.get("route",PackedVector3Array())
-            needed=e.waiting_ml>0 and not path.is_empty() and path[-1]==req.anchor
-        if not needed:
+        if ledger.stranded_ml(edge,req.anchor)<=0:
             return ledger.links[edge].a
         var observer:=STRANDED.new()
-        if not observer.begin(geo,req.anchor,revision,generation):
+        if not observer.begin(geo,req.anchor,revision,generation,_retired_owner_at):
             return ledger.links[edge].a
         stranded_active=req
         stranded_active.job=observer
@@ -473,26 +468,76 @@ func _stranded_work() -> int:
     var proof: Dictionary=job.result
     var id:=-1
     var reason:=str(proof.reason)
-    if proof.status=="OBSERVED_ANCHOR_DOM" and proof.revision==revision and proof.generation==generation and _retired_owner_at(proof.anchor)==-1:
-        var view:=STRANDED_VIEW.new()
-        terrain.add_child(view)
-        var visual_ok:=view.append_shell(proof.shell) and view.replace_top(proof.top,proof.ceiling_ticks)
-        var mouths: Array[Dictionary]=[]
-        mouths.assign(proof.mouths)
-        if visual_ok:
-            id=admit(proof.model,mouths,proof.rest)
-        if id>=0:
-            if not retain_preview(id,view):
-                fault="STRANDED_PREVIEW"
-            retired_jobs[edge]={}
+    var recovered_edge:=-1
+    var moved:=0
+    if proof.status in ["OBSERVED_ANCHOR_DOM","OBSERVED_DOWNSTREAM_ROUTE"] and proof.revision==revision and proof.generation==generation and _retired_owner_at(proof.anchor)==-1 and ledger.stranded_ml(edge,proof.anchor)>0:
+        var downstream: bool=proof.status=="OBSERVED_DOWNSTREAM_ROUTE"
+        var candidate:=int(proof.get("receiver",-1))
+        var path: PackedVector3Array=proof.get("route_proof",{}).get("path",PackedVector3Array())
+        # Another known reservoir's observed envelope along the path
+        # is a conservative earlier-storage ambiguity. Do not bypass it.
+        if downstream and not _stranded_route_owners(path,candidate):
+            reason="EARLIER_OR_AMBIGUOUS_OWNER"
+        elif candidate>=0:
+            if downstream and _retired_owner_at(proof.rest)==candidate:
+                id=candidate
+            else:
+                reason="DESTINATION_OWNERSHIP_CHANGED"
         else:
-            view.queue_free()
-            reason="DOM_ADMISSION_OR_OVERLAP"
-    var receipt: Dictionary={"edge":edge,"anchor":stranded_active.anchor,"revision":revision,"receiver":id,"reason":reason,"conserved":ledger.conserved()}
+            var view:=STRANDED_VIEW.new()
+            terrain.add_child(view)
+            var visual_ok:=view.append_shell(proof.shell) and view.replace_top(proof.top,proof.ceiling_ticks)
+            var mouths: Array[Dictionary]=[]
+            mouths.assign(proof.mouths)
+            if visual_ok:
+                id=admit(proof.model,mouths,proof.rest)
+            if id>=0:
+                if not retain_preview(id,view):
+                    fault="STRANDED_PREVIEW"
+            else:
+                view.queue_free()
+                reason="DOM_ADMISSION_OR_OVERLAP"
+        if id>=0 and downstream:
+            recovered_edge=_commit_stranded_route(edge,id,proof)
+            if recovered_edge<0:
+                reason="STRANDED_ROUTE_COMMIT_REFUSED"
+                id=-1
+            else:
+                moved=int(ledger.links[recovered_edge].rerouted_in_ml)
+        elif id>=0:
+            retired_jobs[edge]={}
+    var receipt: Dictionary={"edge":edge,"anchor":stranded_active.anchor,"revision":revision,"receiver":id,"reason":reason,"recovery_edge":recovered_edge,"routed_ml":moved,"conserved":ledger.conserved()}
     stranded_receipts.append(receipt)
     print("HYD_LAB AUTO_STRANDED_DOM ","PASS" if id>=0 else "PENDING"," receipt=",receipt)
     stranded_active.clear()
     return ledger.links[edge].a
+
+# A broad-phase intersection with another retained basin does not prove
+# contact, but it prevents claiming an uninterrupted downstream-only
+# route past an earlier possible receiver. No full-network field scan.
+func _stranded_route_owners(path: PackedVector3Array,receiver: int) -> bool:
+    if path.size()<2:
+        return false
+    for box in EDIT_INDEX.route_boxes(path,0.001):
+        for key in edit_index.hits(box):
+            if key.x==EDIT_INDEX.BASIN and key.y!=receiver:
+                return false
+    return true
+
+func _commit_stranded_route(edge: int,receiver: int,proof: Dictionary) -> int:
+    var route: Dictionary=proof.get("route_proof",{})
+    var path: PackedVector3Array=route.get("path",PackedVector3Array())
+    if not current() or not edit_event.is_empty() or proof.get("revision",-1)!=revision or proof.get("generation",-1)!=generation or route.get("revision",-1)!=revision or route.get("generation",-1)!=generation or path.size()<2 or path[0]!=proof.anchor or path[-1]!=proof.rest or _retired_owner_at(proof.anchor)!=-1 or _retired_owner_at(path[-1])!=receiver or not _stranded_route_owners(path,receiver):
+        return -1
+    var id:=ledger.recover_stranded_route(edge,receiver,proof.anchor,route)
+    if id<0:
+        return -1
+    while _route_lengths.size()<id:
+        _route_lengths.append(RETIRED.lengths(ledger.links[_route_lengths.size()].receipt.get("route",PackedVector3Array())))
+    _route_lengths.append(RETIRED.lengths(path))
+    edit_index.put(Vector3i(EDIT_INDEX.LINK,id,0),EDIT_INDEX.route_boxes(path,2.0))
+    print("HYD_LAB AUTO_STRANDED_ROUTE PASS old_edge=",edge," recovery_edge=",id," receiver=",receiver," moved_ml=",ledger.links[id].rerouted_in_ml," delay_ticks=",ledger.links[id].delay," conserved=",ledger.conserved())
+    return id
 
 func _retired_work() -> int:
     for edge: int in retired_jobs:
@@ -1963,11 +2008,12 @@ func step() -> bool:
     var samples: Array[Dictionary]=[]
     for edge in ledger.links.size():
         var e:=ledger.links[edge]
-        var s: Dictionary=nodes[e.a].sections[e.port]
+        var recovery_only: bool=e.get("recovery_only",false)
+        var s: Dictionary={} if recovery_only else nodes[e.a].sections[e.port]
         var a:=ledger.level(e.a)
         var b:=ledger.level(e.b)
         var q:=0.0
-        var free: Dictionary={}
+        var free: Dictionary={"status":"RECOVERY_ONLY","free_lps":0.0,"area_m2":0.0} if recovery_only else {}
         if not ledger.edge_held(edge) and not e.internal and e.reciprocal:
             q=INTERFACE.local_rate(e.receipt.get("shared_section",s),a,b)
         elif not ledger.edge_held(edge) and not e.internal and not e.has("superseded_by") and not e.get("reciprocal_pending",false) and b<float(e.sill):
@@ -1975,10 +2021,10 @@ func step() -> bool:
             q=float(free.get("free_lps",0.0))
         rates.append(q)
         if sample_now:
-            if free.is_empty():
+            if free.is_empty() and not recovery_only:
                 free=VARIABLE.port_rate(s,a)
             var dest: int=e.a if q<0.0 else e.b
-            samples.append({"a":e.a,"b":e.b,"head_m":a,"receiver_head_m":b,"sill_m":e.sill,"cap_m":s.level_m,"free_lps":free.get("free_lps",-1.0),"rating_status":free.get("status","INCONCLUSIVE"),"area_m2":free.get("area_m2",-1.0),"common_cap_m":e.receipt.get("shared_section",{}).get("level_m",NAN),"requested_lps":q,"sent_before_ml":e.sent_ml,"source_stock_ml":ledger.stocks[e.a],"receiver_stock_ml":ledger.stocks[e.b],"receiver_room_ml":ledger.room(dest),"reciprocal":e.reciprocal,"internal":e.internal,"reciprocal_pending":e.get("reciprocal_pending",false)})
+            samples.append({"a":e.a,"b":e.b,"head_m":a,"receiver_head_m":b,"sill_m":e.sill,"cap_m":s.get("level_m",e.sill),"free_lps":free.get("free_lps",-1.0),"rating_status":free.get("status","INCONCLUSIVE"),"area_m2":free.get("area_m2",-1.0),"common_cap_m":e.receipt.get("shared_section",{}).get("level_m",NAN),"requested_lps":q,"sent_before_ml":e.sent_ml,"source_stock_ml":ledger.stocks[e.a],"receiver_stock_ml":ledger.stocks[e.b],"receiver_room_ml":ledger.room(dest),"reciprocal":e.reciprocal,"internal":e.internal,"reciprocal_pending":e.get("reciprocal_pending",false)})
     _refresh_flow_cache()
     if not ledger.step(0,source_lps if source_on else 0.0,rates):
         fault="LEDGER"

@@ -102,6 +102,64 @@ func recover_retired_packet(p: Dictionary,replacement: int,fraction: float,ancho
         t.rerouted_in_ml=int(t.get("rerouted_in_ml",0))+int(p.ml)
     return conserved()
 
+# Only still-frozen cohorts at the exact observed anchor are eligible.
+# An arrival queue is at its previous endpoint, not at the original donor.
+func stranded_ml(edge: int,anchor: Vector3) -> int:
+    if edge<0 or edge>=links.size() or not anchor.is_finite():
+        return 0
+    var e:=links[edge]
+    if not e.get("route_retired",false):
+        return 0
+    var total:=0
+    for p in packets:
+        if p.edge==edge and not p.get("retired_suffix",false) and p.has("anchor_fraction") and p.get("recovery_anchor",Vector3.INF)==anchor:
+            total+=int(p.ml)
+    var old_path: PackedVector3Array=e.receipt.get("route",PackedVector3Array())
+    if not old_path.is_empty() and old_path[-1]==anchor and not e.get("retired_arrival_open",false):
+        total+=int(e.waiting_ml)
+    return total
+
+# Recovery-only account has no mouth, source rate, or new source debit.
+# Use the same modeled travel clock as forward links, with conserved
+# lineage, waiting room and re-edit semantics of a retired account.
+func recover_stranded_route(edge: int,b: int,anchor: Vector3,proof: Dictionary) -> int:
+    if b<0 or b>=profiles.size() or basin_held(b) or not conserved() or stranded_ml(edge,anchor)<=0:
+        return -1
+    var e:=links[edge]
+    var path: PackedVector3Array=proof.get("path",PackedVector3Array())
+    if proof.get("status")!="OBSERVED" or not proof.get("exact_trace",false) or proof.get("revision",-1)!=profiles[b].revision or proof.get("generation",-1)!=profiles[b].generation or proof.get("cells",0)<=0 or path.size()<2 or path[0]!=anchor or path[0].y-path[-1].y<0.004:
+        return -1
+    var length:=0.0
+    for i in range(1,path.size()):
+        if not path[i].is_finite() or path[i].y>path[i-1].y:
+            return -1
+        length+=path[i-1].distance_to(path[i])
+    if not is_finite(length) or length<=0.0:
+        return -1
+    var id:=links.size()
+    var delay:=maxi(1,ceili(length/DT))
+    var receipt: Dictionary={"route":path.duplicate(),"revision":proof.revision,"generation":proof.generation,"scout_method":"STRANDED_AFFINE","anchor":anchor,"route_cells":proof.cells,"recovery_only":true}
+    links.append({"a":e.a,"b":b,"port":-1,"sill":anchor.y,"delay":delay,"reciprocal":false,"internal":false,"q_lps":0.0,"sent_ml":0,"delivered_ml":0,"remainder":0.0,"waiting_ml":0,"cache_sent_ml":0,"receipt":receipt,"route_retired":true,"recovery_only":true,"retired_arrival_open":true,"route_dirty":[],"route_hold_tick":tick,"recovery_parent":edge,"rerouted_in_ml":0})
+    var moved:=0
+    for p in packets:
+        if p.edge!=edge or p.get("retired_suffix",false) or not p.has("anchor_fraction") or p.get("recovery_anchor",Vector3.INF)!=anchor:
+            continue
+        var lineage: Array=p.get("route_lineage",[])
+        lineage.append({"edge":edge,"anchor":anchor,"tick":tick,"mode":"STRANDED_ROUTE","old_due":p.due})
+        p.route_lineage=lineage
+        p.merge({"edge":id,"b":b,"due":tick+delay,"travel_start":tick,"travel_ticks":delay,"start_fraction":0.0,"retired_suffix":true,"recovered_from_edge":edge,"recovery_anchor":anchor},true)
+        p.erase("anchor_fraction")
+        moved+=int(p.ml)
+    var old_path: PackedVector3Array=e.receipt.get("route",PackedVector3Array())
+    if not old_path.is_empty() and old_path[-1]==anchor and not e.get("retired_arrival_open",false) and e.waiting_ml>0:
+        var ml:=int(e.waiting_ml)
+        e.waiting_ml=0
+        packets.append({"edge":id,"b":b,"ml":ml,"due":tick+delay,"travel_start":tick,"travel_ticks":delay,"start_fraction":0.0,"retired_suffix":true,"recovered_from_edge":edge,"recovery_anchor":anchor,"route_lineage":[{"edge":edge,"anchor":anchor,"tick":tick,"mode":"STRANDED_WAITING_ROUTE","old_due":tick}]})
+        moved+=ml
+    e.rerouted_out_ml=int(e.get("rerouted_out_ml",0))+moved
+    links[id].rerouted_in_ml=moved
+    return id
+
 # A newly observed DOM may own the actual stranded anchor. Do not accept
 # proximity or the new route's destination as a substitute for ownership.
 func settle_retired_packet(p: Dictionary,b: int,anchor: Vector3) -> bool:
@@ -768,6 +826,9 @@ func step(source: int,dose_lps: float,rates: PackedFloat64Array) -> bool:
         var e:=links[i]
         e.q_lps=0.0
         e["flow_limit"]="SUPERSEDED" if e.has("superseded_by") else "INTERNAL" if e.internal else "NO_REQUEST"
+        if e.get("recovery_only",false):
+            e.flow_limit="RECOVERY_ONLY"
+            continue
         if edge_held(i):
             e.flow_limit="EDIT_PENDING"
             continue

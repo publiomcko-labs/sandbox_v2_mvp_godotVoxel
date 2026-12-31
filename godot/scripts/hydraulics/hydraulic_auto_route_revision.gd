@@ -127,8 +127,9 @@ func _breaks(a: float,b: float,ts: Array[float]) -> void:
         ts.append((float(v)-a)/(b-a))
 
 func _free(a: Vector3,b: Vector3) -> bool:
-    var x:=a+Vector3.UP*CLEARANCE
-    var y:=b+Vector3.UP*CLEARANCE
+    return _free_exact(a+Vector3.UP*CLEARANCE,b+Vector3.UP*CLEARANCE)
+
+func _free_exact(x: Vector3,y: Vector3) -> bool:
     var ts: Array[float]=[0.0,1.0]
     for k in 3:
         _breaks(x[k],y[k],ts)
@@ -203,5 +204,43 @@ func work(budget: int=12,time_us: int=2000) -> bool:
         else:
             _sub+=1
         if Time.get_ticks_usec()-start>=maxi(1,time_us):
+            break
+    return false
+
+# A stranded dose starts at its exact frozen AIR point, never a lifted
+# bed sample or a snapped route. Validate every affine breakpoint of the
+# observed descent, with the same bounded cell cache as retained repair.
+func begin_exact_trace(g: RefCounted,path: PackedVector3Array,revision: int,generation: int) -> bool:
+    if not is_instance_valid(g) or path.size()<2 or path.size()>MAX_POINTS or generation<=0:
+        return false
+    for i in path.size():
+        if not path[i].is_finite():
+            return false
+        if i>0 and (path[i].y>path[i-1].y or path[i].distance_to(path[i-1])>16.001):
+            return false
+    if path[0].y-path[-1].y<0.004:
+        return false
+    _geo=g
+    _path=path.duplicate()
+    _revision=revision
+    _generation=generation
+    return _live()
+
+func work_exact_trace(budget: int=8,time_us: int=2000) -> bool:
+    if not result.is_empty():
+        return true
+    var started:=Time.get_ticks_usec()
+    for op in maxi(1,budget):
+        if not _live():
+            return _finish("STALE")
+        if _segment>=_path.size()-1:
+            _out=_path.duplicate()
+            _finish("")
+            result.exact_trace=true
+            return true
+        if not _free_exact(_path[_segment],_path[_segment+1]):
+            return _finish(_failure if not _failure.is_empty() else "EXACT_TRACE_BLOCKED")
+        _segment+=1
+        if Time.get_ticks_usec()-started>=maxi(1,time_us):
             break
     return false
