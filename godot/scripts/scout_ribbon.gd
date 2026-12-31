@@ -66,9 +66,26 @@ func tick(delta_s: float) -> void:
         var poly: PackedVector3Array = l.get("polyline", PackedVector3Array())
         if int(l.get("state", -1)) > 1 or rate < 1.0 or poly.size() < 2:
             continue
+        # Submerged part of the ribbon is hidden: it stops where the path enters the receiver's water, and
+        # the whole ribbon is hidden while the source exit itself is under that water. It comes back by itself when
+        # the level drops (recv_y is read every tick), with no re-scout.
+        if not mouth.begins_with("ghost:"):
+            var recv_y := float(l.get("recv_y", -INF))
+            if is_finite(recv_y) and absf(recv_y) < 1.0e6:
+                var cut := poly.size()
+                for k in range(poly.size()):
+                    if poly[k].y < recv_y - 0.05:
+                        cut = k
+                        break
+                if cut < 2:
+                    continue
+                if cut < poly.size():
+                    poly = poly.slice(0, cut + 1)
+                    var last := poly[poly.size() - 1]
+                    poly[poly.size() - 1] = Vector3(last.x, maxf(last.y, recv_y), last.z)
         alive[mouth] = true
         count += 1
-        var key := "%d:%d" % [poly.size(), int(rate / 25.0)]
+        var key := "%d:%d:%d" % [poly.size(), int(rate / 25.0), int(poly[poly.size() - 1].y * 4.0)]
         var entry: Dictionary = _nodes.get(mouth, {})
         if entry.is_empty():
             var mi := MeshInstance3D.new()
