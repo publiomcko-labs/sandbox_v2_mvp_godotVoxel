@@ -34,6 +34,7 @@ public:
     // aperture. The rest of the plane is an ordinary traversable seam.
     struct SectionCut {
         double x=0,z=0,nx=0,nz=0,left=0,right=0,bottom=0;
+        bool local_face=false; // integer native face: no global side-mask changes
         double eval(const Point& world)const{return -(world[0]-x)*nx-(world[2]-z)*nz;}
         double across(const Point& world)const{return -(world[0]-x)*nz+(world[2]-z)*nx;}
     };
@@ -224,6 +225,7 @@ private:
             const implicit_geometry::Affine& sdf,const Point& offset)const{
         using namespace implicit_geometry;
         const double ceiling=ceiling_m();
+        if(face.empty())return {};
         if(!std::all_of(face.begin(),face.end(),[&](const Point& v){return std::abs(cut.eval(add(v,offset)))<=epsilon;}))return {};
         auto wet=clip_polygon(face,[&](const Point& v){return ceiling-offset[1]-v[1];});
         if(wet.empty()||minimum_y(wet)+offset[1]>=ceiling-epsilon)return {};
@@ -237,6 +239,7 @@ private:
         std::uint32_t bits=0;
         for(std::size_t i=0;i<section_cuts_.size();++i){
             const auto& cut=section_cuts_[i];
+            if(cut.local_face)continue;
             if(std::all_of(face.begin(),face.end(),[&](const Point& v){return std::abs(cut.eval(add(v,offset)))<=epsilon;}))bits|=std::uint32_t(1)<<i;
         }
         return bits;
@@ -244,6 +247,50 @@ private:
     bool blocks(const implicit_geometry::Polygon& face,const implicit_geometry::Affine& sdf,const Point& offset,std::uint32_t planes)const{
         for(std::size_t i=0;i<section_cuts_.size();++i)if((planes&(std::uint32_t(1)<<i))&&!aperture(face,section_cuts_[i],sdf,offset).empty())return true;
         return false;
+    }
+    // Native faces are already conforming. Reuse the original triangle
+    // identity and clip only its actual free polygon (including old cuts).
+    static implicit_geometry::Polygon portal_polygon(const Piece& p,const Portal& port){
+        using namespace implicit_geometry;
+        Polygon face;
+        for(const auto& v:port.key)face.push_back({double(v[0]-p.root[0]),double(v[1]-p.root[1]),double(v[2]-p.root[2])});
+        if(!p.full)face=clip_polygon(face,p.sdf);
+        for(const auto& c:p.section_cuts){
+            const Point offset{double(p.root[0]),double(p.root[1]),double(p.root[2])};
+            face=clip_polygon(face,[&](const Point& v){return c.eval(add(v,offset));});
+        }
+        return face;
+    }
+    static implicit_geometry::Affine face_sdf(const Piece& p){
+        return p.full?implicit_geometry::Affine{1,{}}:p.sdf;
+    }
+    static implicit_geometry::Polyhedron cut_facets(const Piece& p){
+        using namespace implicit_geometry;
+        if(!p.full)return p.solid_cut;
+        Polyhedron facets;
+        // Full cube has no solid_cut mesh. Its six external native faces
+        // consist of the same twelve conforming triangles as mixed cells.
+        for(int i=0;i<6;++i){
+            const auto t=tetra(i);
+            for(const auto& f:faces){
+                Polygon tri{t[f[0]],t[f[1]],t[f[2]]};
+                bool external=false;
+                for(int a=0;a<3;++a)for(int d:{0,1})
+                    external|=std::all_of(tri.begin(),tri.end(),[&](const Point& v){return v[a]==double(d);});
+                if(external)facets.push_back(std::move(tri));
+            }
+        }
+        return facets;
+    }
+    void block_local_faces(std::vector<Piece>& parts,const Point& offset)const{
+        using namespace implicit_geometry;
+        for(const auto& c:section_cuts_)if(c.local_face){
+            if(std::abs(c.eval(offset))>1+epsilon)continue;
+            for(auto& p:parts)std::erase_if(p.portals,[&](const Portal& port){
+                return port.direct_part==-2&&port.target!=p.root&&
+                    !aperture(portal_polygon(p,port),c,face_sdf(p),offset).empty();
+            });
+        }
     }
     // Split intersecting roots conformingly on BOTH sides. Every fragment
     // has a deterministic sign vector, so original triangular portals match
@@ -257,6 +304,7 @@ private:
         std::uint32_t fixed=0;
         for(std::size_t i=0;i<section_cuts_.size();++i){
             const auto& cut=section_cuts_[i];
+            if(cut.local_face)continue;
             double lo=std::numeric_limits<double>::infinity(),hi=-lo;
             for(int x:{0,1})for(int z:{0,1}){
                 const double h=cut.eval({offset[0]+x,offset[1],offset[2]+z});lo=std::min(lo,h);hi=std::max(hi,h);
@@ -266,7 +314,7 @@ private:
         }
         auto pieces=pieces_for_field(r,field,!active.empty());
         for(auto& p:pieces){p.side_mask=fixed;for(auto& portal:p.portals)portal.side_mask=fixed;}
-        if(active.empty())return pieces;
+        if(active.empty()){block_local_faces(pieces,offset);return pieces;}
         std::vector<Piece> out;
         for(auto& original:pieces){
             const auto base=original.part;
@@ -339,7 +387,7 @@ private:
             }
             for(auto& p:fragments)out.push_back(std::move(p));
         }
-        return out;
+        block_local_faces(out,offset);return out;
     }
     bool observe_section_cuts(const Piece& p,double activation){
         using namespace implicit_geometry;
@@ -347,8 +395,10 @@ private:
         const double ceiling=ceiling_m();
         for(std::size_t i=0;i<section_cuts_.size();++i){
             const auto& cut=section_cuts_[i];
-            for(const auto& f:p.solid_cut){
-                const auto wet=aperture(f,cut,p.sdf,offset);
+            if(p.full&&!cut.local_face)continue;
+            const auto sdf=face_sdf(p);
+            for(const auto& f:cut_facets(p)){
+                const auto wet=aperture(f,cut,sdf,offset);
                 if(wet.empty())continue; // remote coplanar water is NOT an outlet
                 const auto reject=[&](const char* why,const Point& v){
                     const auto w=add(v,offset);
@@ -369,14 +419,15 @@ private:
                     // positive free area; test the segment, not just vertices.
                     for(const auto& a:edge)for(const auto& b:edge){
                         const auto v=mul(add(a,b),0.5);
-                        if(v[1]+offset[1]<ceiling-epsilon&&p.sdf(v)>epsilon)
+                        if(v[1]+offset[1]<ceiling-epsilon&&sdf(v)>epsilon)
                             return reject(endpoint<0?"CUT_OUTSIDE_LEFT_BANK":"CUT_OUTSIDE_RIGHT_BANK",v);
                     }
                 }
                 // Reachability from the reverse (downstream) side proves
                 // a bypass/merge at this height; do not double-own water
                 // or export through an internal seam.
-                if(p.side_mask&(std::uint32_t(1)<<i))return reject("CUT_BYPASS_REACHED",wet.front());
+                if(cut.local_face ? cut.eval(add(offset,{.5,.5,.5}))<0 : (p.side_mask&(std::uint32_t(1)<<i))!=0)
+                    return reject("CUT_BYPASS_REACHED",wet.front());
                 cut_areas_[i]+=area(wet);
                 for(std::size_t j=2;j<wet.size();++j){
                     if(norm2(cross(sub(wet[j-1],wet[0]),sub(wet[j],wet[0])))<=epsilon*epsilon)continue;
@@ -449,6 +500,7 @@ public:
         if(!std::isnan(terminal_m_)&&(section_cuts_.empty()||!std::isfinite(terminal_m_)||
             terminal_m_<=double(ceiling_ticks_-1)/16.0||terminal_m_>double(ceiling_ticks_)/16.0))return;
         for(const auto& cut:section_cuts_){
+            if(cut.local_face&&!((std::abs(cut.nx)==1&&cut.nz==0&&std::floor(cut.x)==cut.x)||(std::abs(cut.nz)==1&&cut.nx==0&&std::floor(cut.z)==cut.z)))return;
             if(!std::isfinite(cut.x)||!std::isfinite(cut.z)||!std::isfinite(cut.nx)||!std::isfinite(cut.nz)||!std::isfinite(cut.left)||!std::isfinite(cut.right)||!std::isfinite(cut.bottom)||
                std::abs(cut.nx*cut.nx+cut.nz*cut.nz-1)>1e-5||cut.left<=0||cut.right<=0)return;
             // Every measured bank must be contained in the actual SDF

@@ -1,0 +1,184 @@
+# Isolated runner: no engine rebuild, no changes to owner's worktree.
+param([string]$OwnerRoot='C:\Dev\sandbox-self-godot-voxel-fluids\sandbox_v3_clean',
+      [string]$GodotExe='C:\Dev\sandbox-self-godot-voxel-fluids\godot_geo7\godot\bin\godot.windows.editor.x86_64.exe')
+$ErrorActionPreference='Stop'
+$PSNativeCommandUseErrorActionPreference=$false
+Set-Location (Join-Path $PSScriptRoot '..')
+$root=$PWD.Path
+$out=Join-Path $root 'ci-hydraulic-auto-edit-r5b-evidence'
+New-Item -ItemType Directory -Force $out | Out-Null
+$head=(git rev-parse HEAD).Trim()
+$head | Set-Content "$out/source.txt"
+$clock=[Diagnostics.Stopwatch]::StartNew()
+function Timing([string]$phase,[long]$ms) {
+    "HYD CI TIMING phase=$phase elapsed_ms=$ms" | Tee-Object -FilePath "$out/timings.log" -Append
+}
+function Check-Marker([string]$file,[string]$marker) {
+    if (-not (Select-String -LiteralPath $file -Pattern $marker -Quiet)) { throw "Missing $marker in $file" }
+}
+function Run-Godot([string]$name,[string[]]$arguments,[int]$timeout) {
+    $sw=[Diagnostics.Stopwatch]::StartNew()
+    $log=Join-Path $out "$name.log"
+    $err=Join-Path $out "$name.stderr.log"
+    $p=Start-Process -FilePath $GodotExe -ArgumentList $arguments -WorkingDirectory $root -RedirectStandardOutput $log -RedirectStandardError $err -PassThru
+    if (-not $p.WaitForExit($timeout)) { $p.Kill(); $p.WaitForExit(); Timing $name $sw.ElapsedMilliseconds; throw "$name timeout" }
+    Timing $name $sw.ElapsedMilliseconds
+    if ($p.ExitCode -ne 0 -or (Select-String -LiteralPath @($log,$err) -Pattern 'SCRIPT ERROR|Parse Error|V3_RUNTIME_FAIL|HYD AUTO .*FAIL|HYD SCOUT BATCH FAIL' -Quiet)) {
+        Get-Content $log -Tail 30; Get-Content $err -Tail 30
+        throw "$name failed exit=$($p.ExitCode)"
+    }
+}
+try {
+    $prior='d8a564118b727299854e86295a4208faadcda8c9'
+    git merge-base --is-ancestor $prior HEAD
+    if ($LASTEXITCODE -ne 0) { throw 'Approved R5A not ancestral' }
+    $reuse=Join-Path $root 'ci-hydraulic-auto-edit-r5a-qualified'
+    $hashes=@{
+        'source.txt'='d366f2dfafd3b6f56545fa8525ee95d56825e9d711f4c5050f09b54fe6c7ad9f'
+        'verdict.txt'='3478994f31301db849f64055c9d9d9f46031796def89bc3925627773f6a98086'
+        'core_verdict.txt'='588a17e0bd779ed2ff2bbeaa65f2e847c00f0502fc2452e3ffa02653027e0551'
+        'native_verdict.txt'='0de953ceb9f68c0b4729fac3a8b17936493694295bcc7213ffa922cbbf1abdf6'
+        'edit_mouth_native.log'='378224dc178f51ee3cd0ad4ed8b9f5a200a94d7219960d5354b86bd78563ff96'
+        'edit_stranded_dom.log'='09dcbaecacfa7e730aa9c364f3ad933fd6307570319d00a53c566b99db3fe5c1'
+    }
+    foreach ($file in $hashes.Keys) {
+        if ((Get-FileHash -LiteralPath (Join-Path $reuse $file)).Hash.ToLowerInvariant() -ne $hashes[$file]) { throw "Prior R5A receipt mismatch: $file" }
+    }
+    if ((Get-Content "$reuse/source.txt" -First 1).Trim() -ne $prior) { throw 'Prior R5A source mismatch' }
+    Check-Marker "$reuse/verdict.txt" '^HYD AUTO EDIT R5 BANK AND ANCHOR DOM FOCALS PASS'
+    'HYD AUTO EDIT R5B PRIOR R5A PASS artifact=18332448199' | Tee-Object -FilePath "$out/prior.txt"
+    $engineHash=(Get-FileHash -LiteralPath $GodotExe -Algorithm SHA256).Hash
+    if ($engineHash -ne '87A84A78114103E28CB15EB35C5D7BEE896405155ECA258720CD63C63E01D7C3') { throw 'R14 engine hash mismatch' }
+    Get-FileHash -LiteralPath $GodotExe -Algorithm SHA256 | Out-File "$out/engine.txt"
+    if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
+        $vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+        $vs=& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+        if (-not $vs) { throw 'MSVC missing' }
+        & (Join-Path $vs 'Common7/Tools/Launch-VsDevShell.ps1') -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+    }
+
+    # Both storage and finite-cut core headers changed. Recheck the four affected suites.
+    $changed=@(git diff --name-only $prior HEAD -- native tests/clean_hydraulics third_party)
+    $allowed=@('native/src/clean_hydraulics/implicit_basin.hpp','native/src/clean_hydraulics/implicit_storage_revision.hpp','native/src/domain_snapshot_probe.cpp','native/src/domain_snapshot_probe.hpp','tests/clean_hydraulics/test_hydraulic_auto_edit_mouth.cpp')
+    foreach ($path in $changed) { if ($allowed -notcontains $path) { throw "Unexpected Core/native scope: $path" } }
+    foreach ($test in @('test_hydraulic_auto_edit','test_hydraulic_auto_edit_mouth','test_hydraulic_variable_discharge','test_hydraulic_geometric_seed')) {
+        $swCore=[Diagnostics.Stopwatch]::StartNew()
+        & cl.exe /nologo /Dsmall=char /std:c++20 /EHsc /O2 /W4 /WX /I native/src "tests/clean_hydraulics/$test.cpp" "/Fo$out/$test.obj" "/Fe$out/$test.exe" *> "$out/$test.build.log"
+        if ($LASTEXITCODE -ne 0) { Get-Content "$out/$test.build.log"; throw "Core build failed: $test" }
+        & "$out/$test.exe" *> "$out/$test.log"
+        $rc=$LASTEXITCODE; Timing $test $swCore.ElapsedMilliseconds
+        if ($rc -ne 0) { Get-Content "$out/$test.log"; throw "Core failed: $test" }
+    }
+    Check-Marker "$out/test_hydraulic_auto_edit.log" '^HYD AUTO EDIT CUT CORE PASS'
+    Check-Marker "$out/test_hydraulic_auto_edit_mouth.log" '^HYD AUTO EDIT BANK CORE PASS'
+    Check-Marker "$out/test_hydraulic_auto_edit_mouth.log" '^HYD AUTO EDIT NEW OUTLET CORE PASS'
+    Check-Marker "$out/test_hydraulic_variable_discharge.log" '^HYD VARIABLE DISCHARGE CORE PASS'
+    Check-Marker "$out/test_hydraulic_geometric_seed.log" '^HYD GEOMETRIC DOM SEED CORE PASS'
+    'HYD AUTO EDIT R5B CORE PASS affected=4' | Tee-Object -FilePath "$out/core_verdict.txt"
+
+    # Dependencies are the owner's existing build inputs, read-only.
+    # Never compile or edit within the owner checkout or rebuild the engine.
+    # Copy the prebuilt static godot-cpp lib and generated headers into the
+    # isolated checkout. A dry run and the library hash guard prevent an
+    # accidental cold dependency build.
+    $sw=[Diagnostics.Stopwatch]::StartNew()
+    $api=Join-Path $OwnerRoot 'extension_api.json'
+    $cpp=Join-Path $OwnerRoot 'third_party/godot-cpp'
+    $json=Join-Path $OwnerRoot 'third_party/nlohmann-json'
+    $libRelative='bin/libgodot-cpp.windows.template_debug.x86_64.lib'
+    $ownerLib=Join-Path $cpp $libRelative
+    $localCpp=Join-Path $root 'third_party/godot-cpp'
+    $localLib=Join-Path $localCpp $libRelative
+    if (-not (Test-Path -LiteralPath $api) -or -not (Test-Path -LiteralPath $ownerLib) -or -not (Test-Path -LiteralPath "$cpp/gen/include/godot_cpp/classes") -or -not (Test-Path -LiteralPath "$json/single_include/nlohmann/json.hpp")) { throw 'Existing native build inputs unavailable; do not build engine or download replacements' }
+    $apiHash=(Get-FileHash -LiteralPath $api).Hash
+    $libHash=(Get-FileHash -LiteralPath $ownerLib).Hash
+    if ($apiHash -ne '4AC922F62ABB7B323BFCEB72FE020073EDBA9FEB4C760EB6F0D476A787B838B6' -or $libHash -ne '1308FD0FFCD3D23659F067036B4C78FF0A34B035A5EBA4B98029E1616FEA6865') { throw 'R15 prebuilt inputs changed' }
+    if ($apiHash -ne '4AC922F62ABB7B323BFCEB72FE020073EDBA9FEB4C760EB6F0D476A787B838B6' -or $libHash -ne '1308FD0FFCD3D23659F067036B4C78FF0A34B035A5EBA4B98029E1616FEA6865') { throw 'R15 qualified dependency hash mismatch' }
+    Copy-Item -LiteralPath $api -Destination "$root/extension_api.json" -Force
+    & robocopy $cpp $localCpp /E /XD .git __pycache__ /XF *.obj *.o *.os *.dblite /R:1 /W:1 /NFL /NDL /NP *> "$out/copy_cpp.log"
+    if ($LASTEXITCODE -ge 8) { throw 'godot-cpp dependency copy failed' }
+    & robocopy $json (Join-Path $root 'third_party/nlohmann-json') /E /XD .git /R:1 /W:1 /NFL /NDL /NP *> "$out/copy_json.log"
+    if ($LASTEXITCODE -ge 8) { throw 'json dependency copy failed' }
+    if ((Get-FileHash -LiteralPath "$root/extension_api.json").Hash -ne $apiHash -or (Get-FileHash -LiteralPath $localLib).Hash -ne $libHash) { throw 'Native dependency copy mismatch' }
+    "api_sha256=$apiHash godot_cpp_lib_sha256=$libHash engine_sha256=$engineHash runner=$env:RUNNER_NAME" | Tee-Object -FilePath "$out/native_dependencies.txt"
+    Timing 'native_dependencies' $sw.ElapsedMilliseconds
+    $sw.Restart()
+    $sconsCmd=$null
+    $sconsPrefix=@()
+    if ($env:HYD_R15_SCONS_EXE -and (Test-Path -LiteralPath $env:HYD_R15_SCONS_EXE)) {
+        $candidate=$env:HYD_R15_SCONS_EXE
+        & $candidate --version *> "$out/scons_probe.log"
+        if ($LASTEXITCODE -eq 0) { $sconsCmd=$candidate }
+    }
+    if (-not $sconsCmd) {
+        $python=$env:HYD_R15_PYTHON_EXE
+        if (-not $python) { $python=(Get-Command python.exe -CommandType Application -ErrorAction Stop).Source }
+        & $python -c 'import sys,struct; sys.exit(0 if sys.platform=="win32" and struct.calcsize("P")==8 else 1)'
+        if ($LASTEXITCODE -ne 0) { throw 'Native x64 Windows Python unavailable' }
+        & $python -c 'from SCons.Script import main; main()' --version *> "$out/scons_probe.log"
+        if ($LASTEXITCODE -eq 0) {
+            $sconsCmd=$python
+            $sconsPrefix=@('-c','from SCons.Script import main; main()')
+        } else {
+            # Provision only within this runner job, never the owner/user/global environment.
+            $venv=Join-Path $env:RUNNER_TEMP "hydraulic-r15-scons-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+            & $python -m venv $venv *> "$out/python_venv.log"
+            if ($LASTEXITCODE -ne 0) { Get-Content "$out/python_venv.log"; throw 'Isolated Python venv creation failed' }
+            $venvPython=Join-Path $venv 'Scripts/python.exe'
+            & $venvPython -m pip --isolated install --disable-pip-version-check --no-input 'SCons==4.8.1' *> "$out/scons_install.log"
+            if ($LASTEXITCODE -ne 0) { Get-Content "$out/scons_install.log"; throw 'Isolated SCons provisioning failed' }
+            $sconsCmd=Join-Path $venv 'Scripts/scons.exe'
+            $sconsPrefix=@()
+        }
+    }
+    & $sconsCmd @sconsPrefix --version *> "$out/scons_version.log"
+    if ($LASTEXITCODE -ne 0) { Get-Content "$out/scons_version.log"; throw 'Resolved SCons failed version probe' }
+    Get-Content "$out/scons_version.log"
+    "HYD R15 TOOLCHAIN PASS executable=$sconsCmd prefix=$sconsPrefix isolated_runner=true" | Tee-Object -FilePath "$out/toolchain_verdict.txt"
+    Timing 'native_toolchain' $sw.ElapsedMilliseconds
+    $sconsArgs=@('-C','native','platform=windows','target=template_debug',"custom_api_file=$root\extension_api.json",'build_library=no','-j8')
+    $sw.Restart()
+    & $sconsCmd @sconsPrefix @sconsArgs '-n' *> "$out/native_plan.log"
+    $rc=$LASTEXITCODE; Timing 'native_plan' $sw.ElapsedMilliseconds
+    if ($rc -ne 0 -or (Select-String -LiteralPath "$out/native_plan.log" -Pattern '(?i)^Compiling.*godot-cpp|^Linking Static Library.*godot-cpp' -Quiet)) {
+        Get-Content "$out/native_plan.log" -Tail 60
+        throw 'Native plan would fail or rebuild godot-cpp; no cold dependency build authorized'
+    }
+    $dest=Join-Path $root 'godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+    New-Item -ItemType Directory -Force (Split-Path $dest) | Out-Null
+    if (Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest -Force }
+    $sw.Restart()
+    & $sconsCmd @sconsPrefix @sconsArgs *> "$out/native_build.log"
+    $rc=$LASTEXITCODE; Timing 'native_build' $sw.ElapsedMilliseconds
+    if ($rc -ne 0 -or -not (Test-Path -LiteralPath $dest) -or (Get-FileHash -LiteralPath $localLib).Hash -ne $libHash) { Get-Content "$out/native_build.log" -Tail 80; throw 'Candidate native build failed or dependency changed' }
+    Get-FileHash -LiteralPath $dest -Algorithm SHA256 | Out-File "$out/dll.txt"
+    'HYD AUTO EDIT NATIVE BUILD PASS candidate=true engine_unchanged=true prebuilt_godot_cpp=true' | Tee-Object -FilePath "$out/native_verdict.txt"
+    Run-Godot 'import' @('--headless','--editor','--path','godot','--import') 90000
+    Run-Godot 'auto_session' @('--headless','--path','godot','--script','res://tests/test_hydraulic_auto_session.gd') 60000
+    foreach ($m in @('BACKGROUND GROWTH','RECIPROCAL PREFETCH','MERGED PREFETCH','CAPACITY PREFETCH','RETAINED DOM','REBOUND CUT','NATIVE GEOMETRIC REUSE','DOM CONTROL SEED','CREST CACHE POLICY','ADAPTER')) { Check-Marker "$out/auto_session.log" "^HYD AUTO $m FOCAL PASS" }
+
+    Run-Godot 'edit_router' @('--headless','--path','godot','--script','res://tests/test_hydraulic_auto_edit.gd') 60000
+    Check-Marker "$out/edit_router.log" '^HYD AUTO EDIT ROUTER FOCAL PASS'
+    Run-Godot 'edit_native_session' @('--headless','--path','godot','--script','res://tests/test_hydraulic_auto_edit_native.gd') 60000
+    Check-Marker "$out/edit_native_session.log" '^HYD AUTO EDIT NATIVE SESSION PASS .*rebind_complete=true'
+    Run-Godot 'edit_mouth_native' @('--headless','--path','godot','--script','res://tests/test_hydraulic_auto_edit_mouth.gd') 60000
+    Check-Marker "$out/edit_mouth_native.log" '^HYD AUTO EDIT MOUTH NATIVE PASS .*conserved=true'
+    Get-Content "$out/edit_mouth_native.log" | Where-Object { $_ -match '^HYD AUTO EDIT MOUTH NATIVE PASS|^HYD_LAB AUTO_EDIT_MOUTH PASS' }
+    Run-Godot 'edit_route' @('--headless','--path','godot','--script','res://tests/test_hydraulic_auto_edit_route.gd') 60000
+    foreach ($m in @('GEOMETRY','LEDGER','SESSION')) { Check-Marker "$out/edit_route.log" "^HYD AUTO EDIT ROUTE $m FOCAL PASS" }
+    Get-Content "$out/edit_route.log" | Where-Object { $_ -match '^HYD AUTO EDIT ROUTE .*PASS|^HYD_LAB AUTO_EDIT_ROUTE ' }
+    Run-Godot 'edit_route_native' @('--headless','--path','godot','--script','res://tests/test_hydraulic_auto_edit_route_native.gd') 60000
+    Check-Marker "$out/edit_route_native.log" '^HYD AUTO EDIT ROUTE NATIVE PASS .*conserved=true'
+    Get-Content "$out/edit_route_native.log" | Where-Object { $_ -match '^HYD AUTO EDIT ROUTE NATIVE PASS|^HYD_LAB AUTO_EDIT_ROUTE ' }
+    Run-Godot 'auto_network' @('--headless','--path','godot','--script','res://tests/test_hydraulic_auto_network.gd') 60000
+    Check-Marker "$out/auto_network.log" '^HYD AUTO REVERSIBLE MERGE FOCAL PASS'
+    Run-Godot 'edit_recovery' @('--headless','--path','godot','--script','res://tests/test_hydraulic_auto_edit_recovery.gd') 60000
+    foreach ($m in @('ALTERNATE','ALTERNATE ADAPTER','RETIRED','STRANDED OWNER','RETIRED REEDIT')) { Check-Marker "$out/edit_recovery.log" "^HYD AUTO EDIT $m FOCAL PASS" }
+    Get-Content "$out/edit_recovery.log" | Where-Object { $_ -match '^HYD AUTO EDIT .*FOCAL PASS|^HYD_LAB AUTO_RETIRED_ROUTE ' }
+    Check-Marker "$out/edit_mouth_native.log" '^HYD AUTO EDIT BANK NATIVE PASS .*conserved=true'
+    Run-Godot 'edit_stranded_dom' @('--headless','--path','godot','--script','res://tests/test_hydraulic_auto_stranded_dom.gd') 60000
+    Check-Marker "$out/edit_stranded_dom.log" '^HYD AUTO EDIT STRANDED DOM NATIVE PASS .*conserved=true'
+    Get-Content "$out/edit_stranded_dom.log" | Where-Object { $_ -match '^HYD AUTO EDIT STRANDED DOM|^HYD_LAB AUTO_STRANDED' }
+    Check-Marker "$out/edit_mouth_native.log" '^HYD AUTO EDIT NEW OUTLET NATIVE PASS .*conserved=true'
+    'HYD AUTO EDIT R5B NEW OUTLET FOCALS PASS local_native_face=true stable_planes=true targeted_discovery=true downstream_only_pending=true arbitrary_oblique_new_cut_pending=true merged_ownership_pending=true natural_edited_cascade_pending=true' | Tee-Object -FilePath "$out/verdict.txt"
+} finally { Timing 'total' $clock.ElapsedMilliseconds }

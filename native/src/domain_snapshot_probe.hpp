@@ -50,7 +50,7 @@ public:
     Dictionary network_cut_receipts(int64_t revision,int64_t generation)const;
     bool network_rebase_disjoint(Vector3i lo,Vector3i hi,int64_t revision,int64_t generation);
     Dictionary storage_profile(int64_t revision,int64_t generation)const;
-    Dictionary storage_patch(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3i dirty_lo,Vector3i dirty_hi,int64_t stock_ml=-1,bool resolve_partition=false,bool reconcile_cuts=false,bool reconcile_banks=false);
+    Dictionary storage_patch(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3i dirty_lo,Vector3i dirty_hi,int64_t stock_ml=-1,bool resolve_partition=false,bool reconcile_cuts=false,bool reconcile_banks=false,bool reconcile_outlets=false);
     Dictionary storage_patch_extended(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3i dirty_lo,Vector3i dirty_hi,const PackedByteArray& slab_bytes,Vector3i slab_origin,Vector3i slab_size,int64_t stock_ml=-1,bool resolve_partition=false);
     Dictionary storage_disjoint(Vector3i dirty_lo,Vector3i dirty_hi,int64_t revision,int64_t generation);
     Dictionary storage_section(int64_t revision,int64_t generation,double height)const;

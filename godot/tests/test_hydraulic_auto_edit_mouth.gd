@@ -4,6 +4,7 @@ const RATING=preload("res://scripts/hydraulics/hydraulic_variable_native_rating.
 class Geo extends RefCounted:
     var revision:=0
     var bank_mode:=false
+    var new_outlet_mode:=false
     var samples:=0
     var full_reads:=0
     var reads:=0
@@ -29,7 +30,11 @@ class Geo extends RefCounted:
                         h=minf(h,float(x-3) if x<=5 else maxf(0.0,2.0-float(x-5)*0.5))
                     if absi(x-40)<=4 and absi(z)<=4:
                         h=0.0
-                    if not bank_mode and x==5 and z==0 and y==2:
+                    if new_outlet_mode and z<=-4 and z>=-8 and absi(x)<=1:
+                        h=0.0
+                    if new_outlet_mode and revision==1 and z==-3 and absi(x)<=1 and y>=0 and y<=4:
+                        h=1.5
+                    if not new_outlet_mode and not bank_mode and x==5 and z==0 and y==2:
                         h+=-0.25 if revision==1 else 0.25 if revision==3 else 0.0
                     if bank_mode and revision==1 and x>=4 and x<=6 and z>=2 and z<=3 and y>=0 and y<=4:
                         h=minf(h,2.0)
@@ -179,10 +184,64 @@ func _bank_case(terrain: Node3D) -> bool:
     s.close()
     return true
 
+func _new_outlet_case(terrain: Node3D) -> bool:
+    var g:=Geo.new()
+    g.new_outlet_mode=true
+    var s:=SESSION.new(g,terrain,0,1)
+    var a:=_model(g,true)
+    var mouths: Array[Dictionary]=[{"status":"OBSERVED_LOCAL_RIM","authorized":false,"certified":false,"position":Vector3(5,2,0),"approach":Vector3(4,1,0),"downstream":Vector3(6,1.5,0),"revision":0,"generation":1}]
+    if not is_instance_valid(a) or s.admit(a,mouths,Vector3(.125,.125,.125))!=0:
+        return false
+    var native: Dictionary=a.network_cut_receipts(0,1)
+    var cut: Dictionary=native.sections[0]
+    var section: Dictionary={"status":"OBSERVED_ADAPTIVE_SECTION","anchor":Vector3(5,2,0),"forward":Vector2.RIGHT,"normal":Vector2(0,1),"sill_m":2.0,"control_m":2.0,"level_m":2.25,"revision":0,"generation":1,"native_faces":cut.faces,"native_rating":RATING.prepare(cut.faces,cut.area_m2)}
+    var n: Dictionary=s.nodes[0]
+    n.base=false
+    n.sections=[section]
+    n.routes=[PackedVector3Array([Vector3(5,2,0),Vector3(6,1.5,0)])]
+    n.control.model=a
+    n.control.profile=s.ledger.profiles[0].duplicate(true)
+    n.control.sections.assign([section.duplicate(true)])
+    n.control.routes.assign(n.routes)
+    n.control.status="READY"
+    s._index_basin(0)
+    var stock:=s.ledger.stocks.duplicate()
+    var reads:=g.full_reads
+    g.revision=1
+    if not s.terrain_edit(AABB(Vector3(-2,-1,-4),Vector3(4,6,2)),1,1):
+        return false
+    for i in 100:
+        if s.edit_work():
+            break
+    if not s.edit_event.is_empty() or not s.ledger.held_basins.is_empty() or s.ledger.stocks!=stock or not s.ledger.conserved() or n.sections.size()!=2 or n.control.jobs.size()!=2 or n.routes.size()!=2:
+        print("NEW OUTLET edit failed ",s.edit_receipts)
+        return false
+    var key:=Vector2i(0,1)
+    var fresh: Dictionary=n.sections[1]
+    var measured: Dictionary=n.model.network_cut_receipts(1,1)
+    if not fresh.get("new_local_outlet",false) or fresh.forward!=Vector2(0,-1) or fresh.native_rating.area_m2<=0 or measured.sections[0].faces!=cut.faces or s.ports[key].state!="EDIT_ROUTE_PENDING" or not s.ledger.links.is_empty() or g.full_reads!=reads or s.prelaunches!=0:
+        print("NEW OUTLET native receipt failed ",fresh)
+        return false
+    # The actual downward SDF path must be proved by the production route
+    # job before any targeted Scout may run. No synthetic pipe or discharge.
+    for i in 6000:
+        s._route_repair_work()
+        if not s.route_repairs.has(key) or s.route_repairs[key].state=="BLOCKED":
+            break
+    if s.route_repairs.has(key) or s.ports[key].state!="UNSEEN" or s.plans(key).is_empty() or s.ledger.stocks!=stock or not s.ledger.links.is_empty() or not s.ledger.conserved() or g.full_reads!=reads:
+        print("NEW OUTLET route failed ",s.route_edit_receipts)
+        return false
+    var q: Dictionary=RATING.rate(n.sections[1].native_rating,2.25,n.sections[1].control_m,2.25)
+    if q.free_lps<=0:
+        return false
+    print("HYD AUTO EDIT NEW OUTLET NATIVE PASS port=2 stock_ml=",stock[0]," q_lps=",q.free_lps," prior_cut_unchanged=true local_route=true targeted_scout=true no_early_transfer=true no_full_recapture=true conserved=true")
+    s.close()
+    return true
+
 func _run() -> void:
     var terrain:=Node3D.new()
     root.add_child(terrain)
-    if not _case(terrain) or not _bank_case(terrain):
+    if not _case(terrain) or not _bank_case(terrain) or not _new_outlet_case(terrain):
         push_error("HYD AUTO EDIT MOUTH NATIVE FAIL")
         quit(1)
         return

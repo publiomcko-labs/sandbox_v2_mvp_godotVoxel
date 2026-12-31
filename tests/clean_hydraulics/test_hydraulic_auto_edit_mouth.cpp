@@ -12,6 +12,8 @@ static std::vector<std::uint8_t> field(Root o,Root s,int edit){
         if(x>=3&&x<=9&&z>=6&&z<=9)h=0;
         if(x<=-4&&x>=-9&&std::abs(z-6)<=1)h=std::min(h,x>=-5?double(-x-3):std::max(0.0,2.0-(-x-5)*.5));
         if(x>=4&&x<=12&&std::abs(z)<=1)h=std::min(h,x<=5?double(x-3):std::max(0.0,2.0-(x-5)*.5));
+        if(z<=-4&&z>=-8&&std::abs(x)<=1)h=0;
+        if(edit==4&&z==-3&&std::abs(x)<=1&&y>=0&&y<=4)h=1.5;
         if(x==5&&z==0&&y==2&&edit<2)h+=double(edit)*.25;
         if(edit==3&&x>=4&&x<=6&&z>=2&&z<=3&&y>=0&&y<=4)h=std::min(h,2.0);
         if(edit==2&&x>=4&&x<=6&&z>=2&&z<=3&&y==2)h=1.0;
@@ -114,4 +116,41 @@ static int bank_case(){
     return 0;
 }
 
-int main(){return run_case(std::numeric_limits<double>::quiet_NaN())||run_case(2.22)||run_case(2.22,5.125)||bank_case();}
+static int new_outlet_case(){
+    const Root origin{-10,-2,-10},size{30,10,30},patch_o{-3,-2,-6},patch_s{7,8,7};
+    const B::Point seed{.125,.125,.125};
+    const B::SectionCut cut{5,0,1,0,2.5,2.5,2};
+    const B::SectionCut other_cut{-5,6,-1,0,2.5,2.5,2};
+    const auto bytes=field(origin,size,0);
+    B start({origin,size,1,true,bytes},3,seed,36,B::Limits{},std::nullopt,{cut,other_cut});
+    REQUIRE(run(start,1));
+    ImplicitStorageRevision retained(start,true);
+    const auto stock=retained.profile().ml.back()*85/100;
+    const auto old=retained.cut_receipts();
+    const auto edited=field(patch_o,patch_s,4);
+    const Root lo{-1,0,-3},hi{1,4,-3};
+    auto denied=retained.patch({patch_o,patch_s,2,true,edited},3,lo,hi,nullptr,stock,false,true,true);
+    REQUIRE(std::string_view(denied.status)!="PATCHED"&&retained.revision()==1);
+    auto receipt=retained.patch({patch_o,patch_s,2,true,edited},3,lo,hi,nullptr,stock,false,true,true,true);
+    std::cout<<"NEW OUTLET "<<receipt.reason<<" new="<<receipt.new_outlets<<" roots="<<receipt.roots<<" reused="<<receipt.reused<<" terminals="<<receipt.terminals<<"\n";
+    REQUIRE(std::string_view(receipt.status)=="PATCHED"&&receipt.new_outlets==1);
+    REQUIRE(retained.cuts().size()==3&&retained.cuts()[2].local_face&&retained.cuts()[2].nz==-1);
+    const auto next=retained.cut_receipts();
+    REQUIRE(next.faces[0]==old.faces[0]&&next.faces[1]==old.faces[1]&&next.areas[2]>0);
+    REQUIRE(receipt.reused>0&&receipt.exterior_checked==0);
+    B oracle({origin,size,2,true,field(origin,size,4)},3,seed,36,B::Limits{},std::nullopt,retained.cuts());
+    REQUIRE(run(oracle,2)&&retained.profile().ml==oracle.profile()->ml);
+    REQUIRE(triangles(next.faces[2])==triangles(oracle.section_cut_faces()[2]));
+    auto global_cuts=retained.cuts();global_cuts[2].local_face=false;
+    B global_oracle({origin,size,2,true,field(origin,size,4)},3,seed,36,B::Limits{},std::nullopt,global_cuts);
+    REQUIRE(run(global_oracle,2)&&retained.profile().ml==global_oracle.profile()->ml);
+    REQUIRE(std::abs(next.areas[2]-global_oracle.section_cut_areas()[2])<1e-9);
+    auto closed=retained.patch({patch_o,patch_s,3,true,field(patch_o,patch_s,0)},3,lo,hi,nullptr,stock,false,true,true,true);
+    REQUIRE(std::string_view(closed.status)=="PATCHED"&&retained.cuts().size()==3&&retained.cut_receipts().areas[2]==0);
+    auto reopened=retained.patch({patch_o,patch_s,4,true,edited},3,lo,hi,nullptr,stock,false,true,true,true);
+    REQUIRE(std::string_view(reopened.status)=="PATCHED"&&retained.cuts().size()==3&&reopened.new_outlets==0&&triangles(retained.cut_receipts().faces[2])==triangles(next.faces[2]));
+    std::cout<<"HYD AUTO EDIT NEW OUTLET CORE PASS old_cuts_unchanged=true exact_curve=true exact_faces=true closure_keeps_id=true local_reuse=true\n";
+    return 0;
+}
+
+int main(){return run_case(std::numeric_limits<double>::quiet_NaN())||run_case(2.22)||run_case(2.22,5.125)||bank_case()||new_outlet_case();}

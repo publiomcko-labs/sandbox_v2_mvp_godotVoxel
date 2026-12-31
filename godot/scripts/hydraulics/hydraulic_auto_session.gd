@@ -238,12 +238,12 @@ func _edited_sections(id: int,candidate: RefCounted,old_revision: int,r: int) ->
         return {"ok":false,"reason":"NATIVE_CUT_RECEIPT_UNAVAILABLE"}
     var before: Dictionary=n.model.network_cut_receipts(old_revision,generation)
     var after: Dictionary=candidate.network_cut_receipts(r,generation)
-    if before.get("status")!="OBSERVED_NATIVE_CUTS" or after.get("status")!="OBSERVED_NATIVE_CUTS" or before.sections.size()!=after.sections.size():
+    if before.get("status")!="OBSERVED_NATIVE_CUTS" or after.get("status")!="OBSERVED_NATIVE_CUTS" or after.sections.size()<before.sections.size() or after.sections.size()>before.sections.size()+1:
         return {"ok":false,"reason":"NATIVE_CUT_RECEIPT_EPOCH_OR_COUNT"}
     var next: Array=n.sections.duplicate(true)
     var changed: Array[int]=[]
     var matched: Dictionary={}
-    for k in after.sections.size():
+    for k in before.sections.size():
         var a: Dictionary=before.sections[k]
         var b: Dictionary=after.sections[k]
         if a.anchor_xz!=b.anchor_xz or a.forward!=b.forward or b.left_m<a.left_m or b.right_m<a.right_m:
@@ -290,7 +290,34 @@ func _edited_sections(id: int,candidate: RefCounted,old_revision: int,r: int) ->
         section.erase("points")
         section.revision=r
         changed.append(owner)
-    return {"ok":true,"sections":next,"changed":changed}
+    var added: Dictionary={}
+    if after.sections.size()>before.sections.size():
+        var b: Dictionary=after.sections[-1]
+        var c: RefCounted=n.control
+        if not b.get("local_face",false) or next.size()>=VARIABLE.MAX_PORTS or c.jobs.size()!=next.size() or c._mouths.size()!=next.size() or n.routes.size()!=next.size() or n.mouths.size()!=next.size():
+            return {"ok":false,"reason":"NEW_OUTLET_INVENTORY_UNALIGNED"}
+        var rating:=RATING.prepare(b.faces,b.area_m2)
+        if rating.is_empty() or rating.area_m2<=0.0 or not is_finite(float(rating.floor_m)):
+            return {"ok":false,"reason":"NEW_OUTLET_NATIVE_RATING_INVALID"}
+        var cap:=STORAGE.cap_m(ledger.profiles[id])
+        var sill:=float(rating.floor_m)
+        var faces: PackedFloat64Array=b.faces
+        for i in range(0,faces.size(),7):
+            for j in [1,3,5]:
+                sill=minf(sill,faces[i+j])
+        var forward: Vector2=b.forward
+        var anchor:=Vector3(b.anchor_xz.x,sill,b.anchor_xz.y)
+        var dir:=Vector3(forward.x,0,forward.y)
+        var mouth: Dictionary={"status":"OBSERVED_LOCAL_RIM","authorized":false,"certified":false,"position":anchor,"approach":anchor-dir,"downstream":anchor+dir,"revision":r,"generation":generation}
+        var job: RefCounted=VARIABLE.MOUTH.new()
+        if not job.open_anchor(geo,mouth,r,generation,false):
+            return {"ok":false,"reason":"NEW_OUTLET_ANCHOR_INVALID"}
+        job._native_affine=true
+        var section: Dictionary={"status":"OBSERVED_ADAPTIVE_SECTION","anchor":anchor,"nomination":anchor,"anchor_locked":true,"forward":forward,"normal":Vector2(-forward.y,forward.x),"native_faces":faces.duplicate(),"native_rating":rating,"native_left_m":b.left_m,"native_right_m":b.right_m,"left_span_m":b.left_m,"right_span_m":b.right_m,"sill_m":sill,"control_m":maxf(sill,float(rating.floor_m)),"level_m":cap,"revision":r,"generation":generation,"authorized":false,"certified":false,"edit_route_pending":true,"new_local_outlet":true}
+        added={"index":next.size(),"mouth":mouth,"job":job}
+        changed.append(next.size())
+        next.append(section)
+    return {"ok":true,"sections":next,"changed":changed,"added":added}
 
 # Record exactly the dirty event boxes, never an enclosing world-size
 # union. One job per canonical port; a second edit restarts only the
@@ -309,9 +336,12 @@ func _queue_route_repair(key: Vector2i,bounds: AABB) -> void:
     var repair: Dictionary=route_repairs[key]
     if not repair.bounds.has(bounds):
         repair.bounds.append(bounds)
-    repair.state="LOCAL"
+    var fresh: bool=nodes[key.x].sections[key.y].get("new_local_outlet",false) and nodes[key.x].routes[key.y].is_empty()
+    repair.state="ALTERNATE" if fresh else "LOCAL"
     repair.erase("job")
     repair.erase("alternate_tried")
+    if fresh:
+        repair.alternate_tried=true
 
 func _route_record(key: Vector2i,r: Dictionary,state: String,reason: String) -> void:
     var receipt: Dictionary={"port":key,"edge":r.edge,"revision":revision,"state":state,"reason":reason,"local_cells":r.get("local_cells",0),"route_cells":r.get("route_cells",0),"reused_segments":r.get("reused_segments",0),"conserved":ledger.conserved(),"quarantined_ml":ledger.quarantined_route_ml()}
@@ -637,6 +667,10 @@ func _route_repair_work() -> int:
                 return _alternate_or_block(key,r,"NATIVE_CUT_OR_CONTROL")
             next.control_m=control
             next.route_outlet_index=cut_index
+            if next.get("new_local_outlet",false) and proof.has("left"):
+                next.left=proof.left
+                next.right=proof.right
+                next.step_m=proof.step_m
             if _plans_for(key,next,path).is_empty():
                 return _alternate_or_block(key,r,"LOCAL_DESCENT_UNPROVEN")
             _sync_route_section(key,next,path)
@@ -725,7 +759,8 @@ func _rebind_control(id: int,event: Dictionary) -> bool:
         c.model=n.model
         c.profile=ledger.profiles[id].duplicate(true)
     for j in c.jobs.size():
-        c.jobs[j].apply_epoch(r,generation,[event])
+        if c.jobs[j]._revision!=r:
+            c.jobs[j].apply_epoch(r,generation,[event])
     for s in n.sections:
         _retag_section(s,r)
     for s in n.mouths:
@@ -820,7 +855,7 @@ func edit_work() -> bool:
         var hi:=Vector3i(bounds.end.ceil())
         if not e.has("candidate"):
             e.candidate=n.model.network_edit_copy(old_revision,generation)
-            e.patch_event={"bounds":bounds,"revision":r,"command":e.command,"reconcile_cuts":not n.base,"reconcile_banks":not n.base}
+            e.patch_event={"bounds":bounds,"revision":r,"command":e.command,"reconcile_cuts":not n.base,"reconcile_banks":not n.base,"reconcile_outlets":not n.base}
         var candidate: RefCounted=e.candidate
         var receipt: Dictionary={"status":"INCONCLUSIVE","reason":"EDITABLE_CONTROL_UNAVAILABLE"}
         if is_instance_valid(candidate):
@@ -832,13 +867,25 @@ func edit_work() -> bool:
         if receipt.status=="PATCHED":
             var next: Dictionary=candidate.storage_profile(r,generation)
             var section_update: Dictionary={"ok":true,"sections":n.sections,"changed":[]}
-            if not n.base and (e.mouth_hits.has(id) or receipt.get("reason")=="LOCAL_CUT_EQUIVALENT_BOUNDARY"):
+            if not n.base and (e.mouth_hits.has(id) or receipt.get("reason") in ["LOCAL_CUT_EQUIVALENT_BOUNDARY","LOCAL_NEW_OUTLET_EQUIVALENT_BOUNDARY"]):
                 section_update=_edited_sections(id,candidate,old_revision,r)
             if not section_update.ok:
                 receipt.reason=section_update.reason
             if section_update.ok and STORAGE.valid(next) and not next.get("partitioned_water",false) and candidate.network_sync_water(r,generation) and _patch_disjoint(id,candidate,next) and ledger.replace_profile(id,next):
                 n.model=candidate
                 n.sections=section_update.sections
+                var added: Dictionary=section_update.get("added",{})
+                if not added.is_empty():
+                    var ctl: RefCounted=n.control
+                    n.mouths.append(added.mouth.duplicate(true))
+                    n.routes.append(PackedVector3Array())
+                    ctl._mouths.append(added.mouth.duplicate(true))
+                    ctl.jobs.append(added.job)
+                    ctl.routes.append(PackedVector3Array())
+                    ctl.port_ml.resize(ctl.jobs.size())
+                    ctl.actual_lps.resize(ctl.jobs.size())
+                    ctl._remainder.resize(ctl.jobs.size())
+                    print("HYD_LAB AUTO_EDIT_NEW_OUTLET PASS basin=",id+1," port=",int(added.index)+1," revision=",r," preserved_stock_ml=",stock," local_native_face=true")
                 for j in e.mouth_hits.get(id,[]):
                     _pending_port(id,int(j))
                     if int(j)<n.sections.size():
@@ -1758,6 +1805,7 @@ func connect_receiver(key: Vector2i,b: int,trace: PackedVector3Array,reused: boo
         receipt.section.erase("edit_route_pending")
         edge=ledger.repair_forward_link(old_edge,b,float(s.control_m),delay,receipt,true)
     else:
+        receipt.section.erase("edit_route_pending")
         edge=ledger.add_link(key.x,b,key.y,float(s.control_m),delay,false,receipt)
     if edge<0:
         return false

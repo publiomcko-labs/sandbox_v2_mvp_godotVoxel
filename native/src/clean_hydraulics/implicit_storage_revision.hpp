@@ -129,8 +129,8 @@ class ImplicitStorageRevision {
                 if(!cell.available)return false;
                 const Point offset{double(x),double(y),double(z)};
                 for(const auto& part:worker.section_pieces(root,cell)){
-                    for(const auto& face:part.solid_cut){
-                        auto wet=worker.aperture(face,trial,part.sdf,offset);
+                    for(const auto& face:B::cut_facets(part)){
+                        auto wet=worker.aperture(face,trial,B::face_sdf(part),offset);
                         if(wet.empty())continue;
                         double low=inf,high=-inf;
                         for(const auto& v:wet){const auto u=side*cut.across(add(v,offset));low=std::min(low,u);high=std::max(high,u);}
@@ -292,6 +292,80 @@ class ImplicitStorageRevision {
             for(std::size_t j=i+1;j<an.size();++j)if(!same_level(aa[an[j]],bb[bn[j]]))return false;
         }
         return true;
+    }
+    // Discover only a newly opened native-face aperture inside the edit.
+    // Existing cut masks/IDs and every exterior part remain unchanged.
+    // The old slice must be solid over the proposed wet interval; both
+    // banks must be dry and the entire opening must be inside the patch.
+    std::vector<B::SectionCut> new_outlet_candidates(const Sdf16Capture& f,const Root& lo,const Root& hi)const{
+        using namespace implicit_geometry;
+        struct Span{double lo,hi;};
+        const auto old=field();
+        std::vector<B::SectionCut> result;
+        if(retained_cuts_.size()>=16)return result;
+        std::size_t visits=0;
+        for(int axis:{0,2}){
+            const int transverse=2-axis;
+            for(int plane=std::max(lo[axis],f.origin[axis]+1);plane<=std::min(hi[axis],f.origin[axis]+f.size[axis]-2);++plane){
+                const double middle=(double(f.origin[transverse])+double(f.origin[transverse]+f.size[transverse]-1))/2;
+                const double span=double(f.size[transverse]-1)/2;
+                B::SectionCut c{axis==0?double(plane):middle,axis==2?double(plane):middle,
+                    axis==0?1.0:0.0,axis==2?1.0:0.0,span,span,double(origin_[1]),true};
+                B worker({c},ceiling_,terminal_m_);
+                std::vector<Span> prior,current;
+                bool valid=true;
+                for(int u=f.origin[transverse];u<f.origin[transverse]+f.size[transverse]-1&&valid;++u)
+                    for(int y=origin_[1];y<std::min(origin_[1]+size_[1]-1,int(std::ceil(cap())));++y){
+                        if(++visits>max_patch_roots*4)return {};
+                        Root root{};root[axis]=plane-1;root[transverse]=u;root[1]=y;
+                        const bool local=inside(root,f.origin,f.size);
+                        const auto a=old.read(root,old.revision);
+                        const auto b=local?f.read(root,f.revision):a;
+                        if(!a.available||!b.available){valid=false;break;}
+                        const Point offset{double(root[0]),double(y),double(root[2])};
+                        auto collect=[&](const FieldCell& cell,std::vector<Span>& spans){
+                            for(const auto& part:B::pieces_for_field(root,cell))
+                                for(const auto& face:B::cut_facets(part)){
+                                    const auto wet=worker.aperture(face,c,B::face_sdf(part),offset);
+                                    if(wet.empty())continue;
+                                    double low=inf,high=-inf;
+                                    for(const auto& v:wet){const double d=c.across(add(v,offset));low=std::min(low,d);high=std::max(high,d);}
+                                    if(high>low+epsilon)spans.push_back({low,high});
+                                }
+                        };
+                        collect(a,prior);collect(b,current);
+                    }
+                if(!valid||current.empty())continue;
+                std::sort(current.begin(),current.end(),[](const Span& a,const Span& b){return a.lo<b.lo;});
+                std::vector<Span> merged;
+                for(const auto& v:current){
+                    if(merged.empty()||v.lo>merged.back().hi+epsilon)merged.push_back(v);
+                    else merged.back().hi=std::max(merged.back().hi,v.hi);
+                }
+                for(const auto& v:merged){
+                    constexpr double bank=1.0/16;
+                    const double l=v.lo-bank,h=v.hi+bank;
+                    if(l<=-span+epsilon||h>=span-epsilon)continue;
+                    if(std::any_of(prior.begin(),prior.end(),[&](const Span& a){return a.lo<=h+epsilon&&a.hi>=l-epsilon;}))continue;
+                    if(std::any_of(merged.begin(),merged.end(),[&](const Span& a){return &a!=&v&&a.lo<=h+epsilon&&a.hi>=l-epsilon;}))continue;
+                    auto next=c;
+                    const double center=(l+h)/2;
+                    next.x-=center*c.nz;next.z+=center*c.nx;
+                    next.left=next.right=(h-l)/2;
+                    // A different existing cut cannot intersect or share
+                    // the proposed finite section. Keep ambiguous junctions pending.
+                    const Point a{next.x+next.left*next.nz,0,next.z-next.left*next.nx};
+                    const Point b{next.x-next.right*next.nz,0,next.z+next.right*next.nx};
+                    if(std::any_of(retained_cuts_.begin(),retained_cuts_.end(),[&](const auto& cut){
+                        return cut.eval(a)*cut.eval(b)<=0&&
+                        std::max(cut.across(a),cut.across(b))>=-cut.left-epsilon&&
+                        std::min(cut.across(a),cut.across(b))<=cut.right+epsilon;
+                    }))continue;
+                    result.push_back(next);
+                }
+            }
+        }
+        return result;
     }
     std::vector<double> local_activation(const Graph& g)const{
         std::vector<std::pair<std::size_t,double>> sources;
@@ -482,7 +556,7 @@ public:
         std::int64_t old_floor_ticks=0,new_floor_ticks=0;
         double old_head=0,new_head=0,split_sill=0;
         std::size_t partition_visits=0,pool_count=0;
-        std::size_t cut_roots_rebuilt=0,cut_roots_reused=0,banks_widened=0;
+        std::size_t cut_roots_rebuilt=0,cut_roots_reused=0,banks_widened=0,new_outlets=0;
     };
     explicit ImplicitStorageRevision(const B& b,bool network=false):seed_(b.seed_position()),generation_(b.generation()),ceiling_(b.ceiling_ticks()){
         const auto f=b.retained_capture();const auto p=b.profile();
@@ -507,7 +581,7 @@ public:
         CutRecord all{std::vector<double>(retained_cuts_.size(),0.0),std::vector<std::vector<double>>(retained_cuts_.size())};
         for(const auto& [root,rec]:cut_records_){
             (void)root;
-            for(std::size_t i=0;i<all.areas.size();++i){
+            for(std::size_t i=0;i<rec.areas.size();++i){
                 all.areas[i]+=rec.areas[i];
                 all.faces[i].insert(all.faces[i].end(),rec.faces[i].begin(),rec.faces[i].end());
             }
@@ -537,7 +611,7 @@ public:
         if(!apart){r.reason="EDIT_INTERSECTS_CAPTURE";return r;}
         revision_=rev;r.status="PATCHED";r.reason="DISJOINT_REUSED";r.reused=parts_;return r;
     }
-    Receipt patch(const Sdf16Capture& f,std::uint64_t gen,const Root& dirty_lo,const Root& dirty_hi,const Sdf16Capture* slab=nullptr,std::int64_t stock_ml=-1,bool resolve_partition=false,bool reconcile_cuts=false,bool reconcile_banks=false){
+    Receipt patch(const Sdf16Capture& f,std::uint64_t gen,const Root& dirty_lo,const Root& dirty_hi,const Sdf16Capture* slab=nullptr,std::int64_t stock_ml=-1,bool resolve_partition=false,bool reconcile_cuts=false,bool reconcile_banks=false,bool reconcile_outlets=false){
         Receipt r;r.old_ml=r.new_ml=profile_.ml.back();
         r.old_floor_ticks=r.new_floor_ticks=profile_.floor_ticks;
         r.anchor_before=r.anchor_after=seed_;
@@ -645,7 +719,35 @@ public:
         // With a live stock we also need the retained connectivity at
         // the proposed head. Reuse the existing exterior pieces, but
         // traverse their portals; no new whole-basin SDF observation.
-        const bool same=(stock_ml<0||!retained_cuts_.empty())&&!growing&&!possible_external&&before.terminals.size()<=256&&equivalent(before,after);
+        bool same=(stock_ml<0||!retained_cuts_.empty())&&!growing&&!possible_external&&before.terminals.size()<=256&&equivalent(before,after);
+        if(!retained_cuts_.empty()&&!same&&reconcile_cuts&&reconcile_outlets&&!growing&&!possible_external&&before.terminals.size()<=256){
+            // Only exact equivalent-boundary recovery may introduce the
+            // cut. The before graph is regenerated with all old masks;
+            // an added native-face cut never assigns a new global mask.
+            if(!geometry){
+                cut_geometry=B(retained_cuts_,ceiling_,terminal_m_);
+                geometry=&*cut_geometry;before=graph(field(),old_o,old_s,false,geometry);
+            }
+            for(auto c:new_outlet_candidates(f,dirty_lo,dirty_hi)){
+                auto trial=revised_cuts;trial.push_back(c);
+                B worker(trial,ceiling_,terminal_m_);
+                auto candidate=graph(f,f.origin,f.size,stock_ml>=0,&worker);
+                if(!equivalent(before,candidate))continue;
+                const auto labels=local_activation(candidate);
+                bool accepted=false;
+                for(int dir:{1,-1}){
+                    trial.back()=c;trial.back().nx*=dir;trial.back().nz*=dir;
+                    B proof(trial,ceiling_,terminal_m_);
+                    bool valid=true;
+                    for(std::size_t i=0;i<candidate.pieces.size()&&valid;++i)
+                        if(std::isfinite(labels[i]))valid=proof.observe_section_cuts(candidate.pieces[i],labels[i]);
+                    if(valid&&proof.cut_areas_.back()>implicit_geometry::epsilon){accepted=true;break;}
+                }
+                if(!accepted)continue;
+                revised_cuts=std::move(trial);after_geometry=B(revised_cuts,ceiling_,terminal_m_);
+                after=std::move(candidate);cut_patch=true;same=true;r.new_outlets=1;break;
+            }
+        }
         if(!retained_cuts_.empty()&&!same){r.reason="CUT_CONTROL_LOCAL_TOPOLOGY_CHANGED";return r;}
         Point next_anchor=seed_;
         double anchor_level=inf;
@@ -732,14 +834,14 @@ public:
             for(const auto& [root,parts]:replacement)if(!record_root(worker,root,parts,next_cut_records)){
                 r.reason=worker.failure_.reason;return r;
             }
-            std::vector<std::size_t> sizes(retained_cuts_.size(),0);
+            std::vector<std::size_t> sizes(revised_cuts.size(),0);
             for(const auto& [root,rec]:cut_records_)if(!inside(root,f.origin,f.size)){
                 ++r.cut_roots_reused;
-                for(std::size_t i=0;i<sizes.size();++i)sizes[i]+=rec.faces[i].size();
+                for(std::size_t i=0;i<rec.faces.size();++i)sizes[i]+=rec.faces[i].size();
             }
             for(const auto& [root,rec]:next_cut_records){
                 (void)root;++r.cut_roots_rebuilt;
-                for(std::size_t i=0;i<sizes.size();++i)sizes[i]+=rec.faces[i].size();
+                for(std::size_t i=0;i<rec.faces.size();++i)sizes[i]+=rec.faces[i].size();
             }
             if(std::any_of(sizes.begin(),sizes.end(),[](std::size_t n){return n>7*65536;})){
                 r.reason="CUT_FACE_LIMIT";return r;
@@ -874,6 +976,7 @@ public:
                 double bed=inf;
                 for(const auto& [root,rec]:cut_records_){
                     (void)root;
+                    if(i>=rec.faces.size())continue;
                     for(std::size_t k=0;k<rec.faces[i].size();k+=7)
                         for(std::size_t j:{1u,3u,5u})bed=std::min(bed,rec.faces[i][k+j]);
                 }
@@ -892,7 +995,7 @@ public:
             const Root k{x,f.origin[1],z};const auto i=offset(k,f.origin,f.size),j=offset(k,origin_,size_);
             std::copy_n(f.bytes.begin()+std::ptrdiff_t(i),2*std::size_t(f.size[1]),bytes_.begin()+std::ptrdiff_t(j));
         }
-        revision_=f.revision;r.status="PATCHED";r.reason=growing?"LOCAL_LOWER_ENVELOPE_EXTENDED":cut_patch?"LOCAL_CUT_EQUIVALENT_BOUNDARY":same?"LOCAL_EQUIVALENT_BOUNDARY":"LOCAL_ROOTED_RECONCILE";return r;
+        revision_=f.revision;r.status="PATCHED";r.reason=growing?"LOCAL_LOWER_ENVELOPE_EXTENDED":r.new_outlets?"LOCAL_NEW_OUTLET_EQUIVALENT_BOUNDARY":cut_patch?"LOCAL_CUT_EQUIVALENT_BOUNDARY":same?"LOCAL_EQUIVALENT_BOUNDARY":"LOCAL_ROOTED_RECONCILE";return r;
     }
     std::optional<std::vector<Point>> section(double h)const{
         if(!std::isfinite(h)||h<double(profile_.floor_ticks)/16||h>cap()||(partition_&&std::abs(h-partition_->primary_level)>1e-9))return {};

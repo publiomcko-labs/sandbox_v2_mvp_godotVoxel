@@ -120,7 +120,7 @@ func work(budget: int=12,time_us: int=2000) -> bool:
                     _option+=1
                     _span=1
                     continue
-                result={"status":"OBSERVED","path":path,"outlet_index":candidate.outlet_index,"control_m":candidate.control_m,"cells":sampler._tiles.size(),"reason":"LOCAL_ALTERNATE_RAY"}
+                result={"status":"OBSERVED","path":path,"outlet_index":candidate.outlet_index,"control_m":candidate.control_m,"cells":sampler._tiles.size(),"reason":"LOCAL_ALTERNATE_RAY","left":_left.duplicate(),"right":_right.duplicate(),"step_m":STEP}
                 # Avoid an owner/reference cycle through RAYS._job.
                 rays._job=null
                 return true

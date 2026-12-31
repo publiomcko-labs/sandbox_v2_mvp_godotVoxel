@@ -26,7 +26,7 @@ void DomainSnapshotProbe::_bind_methods(){
     ClassDB::bind_method(D_METHOD("network_rebase_disjoint","lo","hi","revision","generation"),&DomainSnapshotProbe::network_rebase_disjoint);
     ClassDB::bind_method(D_METHOD("implicit_editable_model","revision","generation"),&DomainSnapshotProbe::implicit_editable_model);
     ClassDB::bind_method(D_METHOD("storage_profile","revision","generation"),&DomainSnapshotProbe::storage_profile);
-    ClassDB::bind_method(D_METHOD("storage_patch","bytes","origin","size","revision","generation","dirty_lo","dirty_hi","stock_ml","resolve_partition","reconcile_cuts","reconcile_banks"),&DomainSnapshotProbe::storage_patch,DEFVAL(int64_t(-1)),DEFVAL(false),DEFVAL(false),DEFVAL(false));
+    ClassDB::bind_method(D_METHOD("storage_patch","bytes","origin","size","revision","generation","dirty_lo","dirty_hi","stock_ml","resolve_partition","reconcile_cuts","reconcile_banks","reconcile_outlets"),&DomainSnapshotProbe::storage_patch,DEFVAL(int64_t(-1)),DEFVAL(false),DEFVAL(false),DEFVAL(false),DEFVAL(false));
     ClassDB::bind_method(D_METHOD("storage_patch_extended","bytes","origin","size","revision","generation","dirty_lo","dirty_hi","slab_bytes","slab_origin","slab_size","stock_ml","resolve_partition"),&DomainSnapshotProbe::storage_patch_extended,DEFVAL(int64_t(-1)),DEFVAL(false));
     ClassDB::bind_method(D_METHOD("storage_disjoint","dirty_lo","dirty_hi","revision","generation"),&DomainSnapshotProbe::storage_disjoint);
     ClassDB::bind_method(D_METHOD("storage_section","revision","generation","height"),&DomainSnapshotProbe::storage_section);
@@ -281,7 +281,7 @@ Dictionary DomainSnapshotProbe::network_cut_receipts(int64_t revision,int64_t ge
         for(std::size_t i=0;i<definitions.size();++i){
             const auto& c=definitions[i];
             Dictionary receipt;receipt["anchor_xz"]=Vector2(real_t(c.x),real_t(c.z));receipt["forward"]=Vector2(real_t(c.nx),real_t(c.nz));
-            receipt["left_m"]=c.left;receipt["right_m"]=c.right;receipt["bottom_m"]=c.bottom;
+            receipt["left_m"]=c.left;receipt["right_m"]=c.right;receipt["bottom_m"]=c.bottom;receipt["local_face"]=c.local_face;
             PackedFloat64Array faces;for(const auto v:cuts.faces[i])faces.push_back(v);
             receipt["area_m2"]=cuts.areas[i];receipt["faces"]=faces;sections.push_back(receipt);
         }
@@ -314,7 +314,7 @@ Dictionary storage_receipt(Dictionary out,const sandbox::clean_hydraulics::Impli
     out["removed"]=int64_t(r.removed);out["inserted"]=int64_t(r.inserted);out["reused"]=int64_t(r.reused);
     out["old_ml"]=r.old_ml;out["new_ml"]=r.new_ml;
     out["changed_samples"]=int64_t(r.changed_samples);out["retained_boundary_samples"]=int64_t(r.retained_boundary_samples);
-    out["cut_roots_rebuilt"]=int64_t(r.cut_roots_rebuilt);out["cut_roots_reused"]=int64_t(r.cut_roots_reused);out["banks_widened"]=int64_t(r.banks_widened);
+    out["cut_roots_rebuilt"]=int64_t(r.cut_roots_rebuilt);out["cut_roots_reused"]=int64_t(r.cut_roots_reused);out["banks_widened"]=int64_t(r.banks_widened);out["new_outlets"]=int64_t(r.new_outlets);
     out["exterior_checked"]=int64_t(r.exterior_checked);out["exterior_relabelled"]=int64_t(r.exterior_relabelled);
     out["newly_connected"]=int64_t(r.newly_connected);out["frontier_known"]=r.frontier_known;
     out["frontier"]=Vector3i(r.frontier[0],r.frontier[1],r.frontier[2]);
@@ -332,10 +332,10 @@ Dictionary storage_receipt(Dictionary out,const sandbox::clean_hydraulics::Impli
     out["old_head"]=r.old_head;out["new_head"]=r.new_head;out["split_sill"]=r.split_sill;out["pool_count"]=int64_t(r.pool_count);out["partition_visits"]=int64_t(r.partition_visits);return out;
 }
 }
-Dictionary DomainSnapshotProbe::storage_patch(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3i dirty_lo,Vector3i dirty_hi,int64_t stock_ml,bool resolve_partition,bool reconcile_cuts,bool reconcile_banks){
+Dictionary DomainSnapshotProbe::storage_patch(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3i dirty_lo,Vector3i dirty_hi,int64_t stock_ml,bool resolve_partition,bool reconcile_cuts,bool reconcile_banks,bool reconcile_outlets){
     auto out=implicit_observation(revision,generation);
     if(!editable_storage_||revision<0||generation<=0)return out;
-    try{return storage_receipt(out,editable_storage_->patch(implicit_capture(bytes,origin,size,revision),uint64_t(generation),{dirty_lo.x,dirty_lo.y,dirty_lo.z},{dirty_hi.x,dirty_hi.y,dirty_hi.z},nullptr,stock_ml,resolve_partition,reconcile_cuts,reconcile_banks));}
+    try{return storage_receipt(out,editable_storage_->patch(implicit_capture(bytes,origin,size,revision),uint64_t(generation),{dirty_lo.x,dirty_lo.y,dirty_lo.z},{dirty_hi.x,dirty_hi.y,dirty_hi.z},nullptr,stock_ml,resolve_partition,reconcile_cuts,reconcile_banks,reconcile_outlets));}
     catch(const std::exception&){out["status"]="RESOURCE_LIMIT";return out;}
 }
 Dictionary DomainSnapshotProbe::storage_patch_extended(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3i dirty_lo,Vector3i dirty_hi,const PackedByteArray& slab_bytes,Vector3i slab_origin,Vector3i slab_size,int64_t stock_ml,bool resolve_partition){
