@@ -897,6 +897,72 @@ func _rebind_control(id: int,event: Dictionary) -> bool:
         _queue_retired_owners(id)
     return true
 
+# The initial native child transaction is deliberately scoped to a
+# base basin with no published/provisional mouth, link or cache account.
+# Existing ports require an explicit geometric child attribution contract.
+func _partition_enabled(id: int,e: Dictionary) -> bool:
+    var n:=nodes[id]
+    if not n.base or not n.mouths.is_empty() or not n.sections.is_empty() or not n.routes.is_empty() or e.patches.size()!=1 or not ledger.leaf_partition_allowed(id):
+        return false
+    for key: Vector2i in ports:
+        if key.x==id:
+            return false
+    return n.model.has_method("network_partition_models")
+
+func _publish_cap_partition(id: int,candidate: RefCounted,e: Dictionary,receipt: Dictionary) -> bool:
+    if not _partition_enabled(id,e):
+        return false
+    var r:=int(e.revision)
+    var split: Dictionary=candidate.network_partition_models(r,generation)
+    if split.get("status")!="OBSERVED_CAP_CHILDREN":
+        return false
+    var models: Array=split.get("models",[])
+    var amounts: PackedInt64Array=split.get("stock_ml",PackedInt64Array())
+    if models.size()<2 or models.size()!=amounts.size() or models.size()!=int(receipt.get("pool_count",-1)):
+        return false
+    var profiles: Array[Dictionary]=[]
+    var seeds:=PackedVector3Array()
+    for i in models.size():
+        var model: RefCounted=models[i]
+        if not is_instance_valid(model):
+            return false
+        var p: Dictionary=model.storage_profile(r,generation)
+        var anchor: Vector3=p.get("hydraulic_anchor",Vector3.INF)
+        if not STORAGE.valid(p) or p.get("partitioned_water",false) or not anchor.is_finite() or not model.water_contains(r,generation,anchor) or not _patch_disjoint(id,model,p):
+            return false
+        for j in i:
+            if model.water_overlaps(models[j]):
+                return false
+        profiles.append(p)
+        seeds.append(anchor)
+    var ids:=ledger.partition_leaf(id,profiles,amounts,r)
+    if ids.is_empty():
+        return false
+    # Native profiles + fresh native models have already passed disjoint
+    # validation. Do not run admission again (it would debit/seed stock).
+    var n:=nodes[id]
+    n.model=models[0]
+    n.history_models.append(models[0])
+    n.control_seed=seeds[0]
+    n.rest=seeds[0]
+    n.label.position=seeds[0]+Vector3.UP
+    n.render_head=NAN
+    n.fault=""
+    n.control=VARIABLE.new()
+    var empty: Array[Dictionary]=[]
+    n.control.open(geo,profiles[0],empty,seeds[0],amounts[0],models[0],3,true)
+    _rebind_control(id,e)
+    n.partition_family=Vector2i(id,r)
+    for i in range(1,ids.size()):
+        _attach_basin(ids[i],models[i],empty,seeds[i],seeds[i],profiles[i],amounts[i])
+        nodes[ids[i]].partition_family=n.partition_family
+        _rebind_control(ids[i],e)
+    receipt["child_ids"]=ids
+    receipt["child_stock_ml"]=amounts
+    receipt["stock_total_ml"]=ledger.history[-1].stock_ml
+    print("HYD_LAB AUTO_EDIT_CAP_PARTITION PASS parent=",id+1," children=",ids," stock_ml=",amounts," revision=",r," conserved=",ledger.conserved())
+    return ledger.conserved()
+
 # Publication is separated from native work so two intersecting dirty
 # envelopes can authenticate one another at the SAME revision.
 func _publish_edit_candidate(id: int,candidate: RefCounted,next: Dictionary,section_update: Dictionary,e: Dictionary) -> bool:
@@ -1031,7 +1097,7 @@ func edit_work() -> bool:
         var hi:=Vector3i(bounds.end.ceil())
         if not e.has("candidate"):
             e.candidate=n.model.network_edit_copy(old_revision,generation)
-            e.patch_event={"bounds":bounds,"revision":r,"command":e.command,"reconcile_cuts":not n.base,"reconcile_banks":not n.base,"reconcile_outlets":not n.base}
+            e.patch_event={"bounds":bounds,"revision":r,"command":e.command,"reconcile_cuts":not n.base,"reconcile_banks":not n.base,"reconcile_outlets":not n.base,"partition_children":_partition_enabled(id,e)}
         var candidate: RefCounted=e.candidate
         var receipt: Dictionary={"status":"INCONCLUSIVE","reason":"EDITABLE_CONTROL_UNAVAILABLE"}
         if is_instance_valid(candidate):
@@ -1040,7 +1106,9 @@ func edit_work() -> bool:
                 return false
         var stock: int=ledger.stocks[id]
         var accepted:=false
-        if receipt.status=="PATCHED":
+        if receipt.status=="PARTITIONED":
+            accepted=_publish_cap_partition(id,candidate,e,receipt)
+        elif receipt.status=="PATCHED":
             var next: Dictionary=candidate.storage_profile(r,generation)
             var section_update: Dictionary={"ok":true,"sections":n.sections,"changed":[]}
             if not n.base and (e.mouth_hits.has(id) or receipt.get("reason") in ["LOCAL_CUT_EQUIVALENT_BOUNDARY","LOCAL_NEW_OUTLET_EQUIVALENT_BOUNDARY"]):
@@ -1048,7 +1116,7 @@ func edit_work() -> bool:
             if not section_update.ok:
                 receipt.reason=section_update.reason
             if section_update.ok and STORAGE.valid(next) and not next.get("partitioned_water",false) and candidate.network_sync_water(r,generation):
-                if not e.interfaces.is_empty():
+                if not e.interfaces.is_empty() or e.patches.size()>1:
                     # Dirty owners are held and isolated. Their current mL
                     # cannot change while these per-owner patches are staged.
                     var ids:=ledger.members(id)
@@ -1062,7 +1130,7 @@ func edit_work() -> bool:
                     accepted=_publish_edit_candidate(id,candidate,next,section_update,e)
         if not accepted:
             _hold_group(id,"EDIT_PENDING_"+str(receipt.get("reason","COMMIT")))
-        var record: Dictionary={"revision":r,"basin":id,"accepted":accepted,"stock_before_ml":stock,"stock_after_ml":ledger.stocks[id],"receipt":receipt,"conserved":ledger.conserved()}
+        var record: Dictionary={"revision":r,"basin":id,"accepted":accepted,"stock_before_ml":stock,"stock_after_ml":receipt.get("stock_total_ml",ledger.stocks[id]),"receipt":receipt,"conserved":ledger.conserved()}
         edit_receipts.append(record)
         print("HYD_LAB AUTO_EDIT_STORAGE ", "PASS" if accepted else "PENDING"," basin=",id+1," receipt=",record," scout_relaunches=0")
         e.erase("candidate")
@@ -1339,6 +1407,17 @@ func _control_seed(model: RefCounted,rest: Vector3,dom_seed: Variant) -> Vector3
         return Vector3.INF
     return dom_seed
 
+# Attach an already allocated ledger account; the normal admission path
+# and atomic cap-partition path share the exact same adapter construction.
+func _attach_basin(id: int,model: RefCounted,mouths: Array[Dictionary],rest: Vector3,control_seed: Vector3,base: Dictionary,initial: int) -> void:
+    var ctl:=VARIABLE.new()
+    ctl.open(geo,base,mouths,control_seed,initial,model,3,true)
+    nodes.append({"model":model,"base":true,"control":ctl,"sections":[],"routes":[],"mouths":mouths.duplicate(true),"surface":_mesh(STORAGE.CURRENT_COLOR),"render_head":NAN,"render_stock":-1,"render_state":"","ready_count":0,"wide_retry":false,"extension_failed":false,"fault":"","history_models":[model],"preview":null,"marks":[],"survey":{},"rest":rest,"control_seed":control_seed,"label":_label(rest+Vector3.UP*1.0,"Bacia %d | %s"%[id+1,"vazia" if initial==0 else "origem"],Color(0.4,0.85,1.0))})
+    nodes[id].surface.visible=false
+    _index_basin(id)
+    _mouth_visuals(id)
+    _queue_retired_owners(id)
+
 func admit(model: RefCounted,mouths: Array[Dictionary],rest: Vector3,dom_seed: Variant=null) -> int:
     var why:="STALE" if not current() else "MODEL_OVERLAP_OR_MISSING" if not _disjoint(model) else "REST_OUTSIDE_RETAINED_POOL" if not model.water_contains(revision,generation,rest) else ""
     if not why.is_empty():
@@ -1354,16 +1433,11 @@ func admit(model: RefCounted,mouths: Array[Dictionary],rest: Vector3,dom_seed: V
     var id:=ledger.add_basin(base,initial)
     if id<0:
         return -1
-    var ctl:=VARIABLE.new()
-    ctl.open(geo,base,mouths,control_seed,initial,model,3,true)
-    nodes.append({"model":model,"base":true,"control":ctl,"sections":[],"routes":[],"mouths":mouths.duplicate(true),"surface":_mesh(STORAGE.CURRENT_COLOR),"render_head":NAN,"render_stock":-1,"render_state":"","ready_count":0,"wide_retry":false,"extension_failed":false,"fault":"","history_models":[model],"preview":null,"marks":[],"survey":{},"rest":rest,"control_seed":control_seed,"label":_label(rest+Vector3.UP*1.0,"Bacia %d | %s"%[id+1,"vazia" if initial==0 else "origem"],Color(0.4,0.85,1.0))})
-    nodes[id].surface.visible=false
-    _index_basin(id)
-    _mouth_visuals(id)
+    _attach_basin(id,model,mouths,rest,control_seed,base,initial)
+    var ctl: RefCounted=nodes[id].control
     if dom_seed!=null:
         print("HYD_LAB AUTO_DOM_CONTROL_SEED PASS basin=",id+1," route_rest=",rest," native_seed=",control_seed," floor_ticks=",base.floor_ticks," ceiling_ticks=",base.ceiling_ticks," capacity_ml=",base.capacity_ml)
     print("HYD_LAB AUTO_INITIAL_CONTROL basin=",id+1," requested_ticks=",ctl._requested," wide_limit_ticks=",ctl.initial_wide_limit," status=",ctl.status)
-    _queue_retired_owners(id)
     print("HYD_LAB AUTO_BASIN PASS id=",id+1," base_ml=",base.capacity_ml," initial_ml=",initial," mouths=",mouths.size()," conserved=",ledger.conserved())
     return id
 

@@ -312,6 +312,50 @@ func add_basin(p: Dictionary,initial: int=0) -> int:
     input_ml+=initial
     return profiles.size()-1
 
+# A cap-disconnected unlinked leaf can be replaced by real child
+# accounts in one ledger transaction. No route/packet/cache identity may
+# be silently reassigned. Later topology work must explicitly attribute it.
+func leaf_partition_allowed(id: int) -> bool:
+    if id<0 or id>=profiles.size() or not basin_held(id) or members(id).size()!=1 or flow_cache[id]!=0 or cache_edges.has(id) or not conserved():
+        return false
+    for edge in links:
+        if edge.a==id or edge.b==id:
+            return false
+    for p in packets:
+        if p.b==id:
+            return false
+    return true
+
+func partition_leaf(id: int,children: Array[Dictionary],amounts: PackedInt64Array,r: int) -> PackedInt32Array:
+    if not leaf_partition_allowed(id) or children.size()<2 or children.size()>8 or children.size()!=amounts.size():
+        return PackedInt32Array()
+    var prior: Dictionary=profiles[id]
+    if int(prior.revision)+1!=r:
+        return PackedInt32Array()
+    var total:=0
+    for i in children.size():
+        var p: Dictionary=children[i]
+        if not valid_curve(p) or p.get("revision")!=r or p.get("generation")!=prior.generation or p.get("partitioned_water",false) or amounts[i]<0 or amounts[i]>int(p.capacity_ml) or total>LIMIT-amounts[i]:
+            return PackedInt32Array()
+        total+=amounts[i]
+    if total!=stocks[id]:
+        return PackedInt32Array()
+    # All validation happened before editing the arrays. Other IDs and
+    # historical lineage stay stable; new IDs are append-only.
+    var head:=level(id)
+    var prior_leaf: Dictionary={"id":id,"profile":prior.duplicate(true),"stock_ml":stocks[id]}
+    var ids:=PackedInt32Array([id])
+    profiles[id]=children[0].duplicate(true)
+    stocks[id]=amounts[0]
+    for i in range(1,children.size()):
+        ids.append(profiles.size())
+        profiles.append(children[i].duplicate(true))
+        stocks.append(amounts[i])
+        flow_cache.append(0)
+    held_basins.erase(id)
+    history.append({"id":history.size()+1,"kind":"EDIT_CAP_PARTITION","tick":tick,"edge":-1,"members":Array(ids),"leaves":[prior_leaf],"interface":{},"head_m":head,"stock_ml":total,"transit_ml":transit_ml(),"child_stocks_ml":amounts.duplicate(),"revision":r})
+    return ids
+
 func add_link(a: int,b: int,port: int,sill: float,delay: int,reciprocal: bool=false,receipt: Dictionary={}) -> int:
     if a<0 or a>=profiles.size() or b<0 or b>=profiles.size() or a==b or port<0 or not is_finite(sill) or delay<0 or (reciprocal and delay!=0):
         return -1

@@ -214,7 +214,9 @@ static func patch_model(model: RefCounted,geo: RefCounted,previous: Dictionary,e
         var f: Dictionary=geo.capture_field(a,size)
         if not f.get("available",false) or f.get("revision")!=event.revision or f.get("generation")!=generation or f.get("origin")!=a or f.get("size")!=size:
             return {"status":"PENDING","reason":"PATCH_CAPTURE_UNAVAILABLE","expansions":expansions}
-        if event.get("reconcile_cuts",false):
+        if event.get("partition_children",false) and model.has_method("network_storage_patch"):
+            receipt=model.network_storage_patch(f.bytes,a,size,event.revision,generation,lo,hi,stock_ml)
+        elif event.get("reconcile_cuts",false):
             receipt=model.storage_patch(f.bytes,a,size,event.revision,generation,lo,hi,stock_ml,stock_ml>=0,true,event.get("reconcile_banks",false),event.get("reconcile_outlets",false))
         else:
             receipt=model.storage_patch(f.bytes,a,size,event.revision,generation,lo,hi,stock_ml,stock_ml>=0)

@@ -170,6 +170,11 @@ class ImplicitStorageRevision {
         return true;
     }
     std::optional<implicit_wet_partition::State> partition_;
+    // Transaction-only candidates. The pre-edit parent is never published
+    // as a valid profile at the new epoch when its cap component separates.
+    std::vector<ImplicitStorageRevision> network_children_;
+    std::vector<std::int64_t> network_child_stocks_;
+    ImplicitStorageRevision()=default;
     std::size_t parts_=0;
     static bool inside(const Root& p,const Root& o,const Root& s,bool samples=false){
         for(int a=0;a<3;++a)if(p[a]<o[a]||std::int64_t(p[a])>=std::int64_t(o[a])+s[a]-(samples?0:1))return false;
@@ -558,6 +563,152 @@ public:
         std::size_t partition_visits=0,pool_count=0;
         std::size_t cut_roots_rebuilt=0,cut_roots_reused=0,banks_widened=0,new_outlets=0;
     };
+private:
+    // Build all newly disconnected CAP components on the exact patched
+    // graph. The old capture is retained, not observed again. A child
+    // includes DRY reachable pieces as well as its wet overlap witness.
+    // No cross-solid transfer, unobserved frontier or ambiguous stock is
+    // authorized. This opt-in transaction is intentionally cut-free.
+    Receipt cap_split(Receipt r,const Graph& before,const std::vector<double>& od,
+                      const Graph& after,const std::vector<double>& nd,
+                      const std::vector<std::pair<const Piece*,std::size_t>>& exterior,
+                      const Sdf16Capture& f,std::int64_t stock) {
+        r.reason="CAP_SPLIT_OWNERSHIP_UNPROVEN";
+        if(stock<0||stock>profile_.ml.back()||!retained_cuts_.empty()||partition_||!network_children_.empty())return r;
+        using W=implicit_wet_partition::Id;
+        std::set<W> verified;
+        for(std::size_t i=0;i<before.pieces.size();++i){
+            const auto& p=before.pieces[i];
+            const auto at=pieces_.find(p.root);
+            const Piece* old=nullptr;
+            if(at!=pieces_.end())for(const auto& q:at->second)if(q.part==p.part){old=&q;break;}
+            if(bool(old)!=std::isfinite(od[i])||(old&&!same_level(old->activation,od[i])))return r;
+            if(old)verified.insert({old->root,old->part});
+        }
+        for(const auto& [root,parts]:pieces_)if(inside(root,f.origin,f.size))
+            for(const auto& p:parts)if(!verified.contains({p.root,p.part}))return r;
+        const double old_head=level_for(profile_,stock);
+        r.old_head=old_head;
+        std::vector<const Piece*> by_node(after.edges.size(),nullptr);
+        std::vector<bool> supported(after.edges.size(),false);
+        std::vector<long double> weights(after.edges.size(),0);
+        for(std::size_t i=0;i<after.pieces.size();++i){
+            const auto& p=after.pieces[i];by_node[i]=&p;
+            const auto at=pieces_.find(p.root);
+            if(at==pieces_.end())continue;
+            for(const auto& old:at->second){
+                if(overlap(old,p))supported[i]=true;
+                if(old.activation<old_head)weights[i]+=overlap_volume(old,p,old_head);
+            }
+        }
+        for(const auto& [p,n]:exterior){
+            by_node[n]=p;supported[n]=true;
+            if(p->activation<old_head)weights[n]=p->below(old_head);
+        }
+        const auto low=[](const Piece& p){return double(p.root[1])+p.min_y;};
+        const auto earlier=[&](std::size_t a,std::size_t b){
+            const auto& x=*by_node[a];const auto& y=*by_node[b];
+            return std::tuple{low(x),x.root,x.part}<std::tuple{low(y),y.root,y.part};
+        };
+        const auto none=std::numeric_limits<std::size_t>::max();
+        std::size_t first=none;
+        // Preserve the component of the old (or witnessed relocated)
+        // anchor as child zero, irrespective of enumeration order.
+        for(std::size_t i=0;i<by_node.size();++i)if(by_node[i]&&std::isfinite(nd[i])&&(first==none||earlier(i,first)))first=i;
+        if(first==none)return r;
+        std::vector<std::size_t> seeds{first};
+        for(std::size_t i=0;i<supported.size();++i)if(supported[i])seeds.push_back(i);
+        std::vector<ImplicitStorageRevision> children;
+        std::vector<std::vector<std::pair<std::size_t,double>>> child_nodes;
+        std::vector<long double> child_weights;
+        std::vector<bool> assigned(after.edges.size(),false);
+        // Bound the aggregate copied sample envelope. Subdivision must
+        // never force an unbounded materialization of a pathological edit.
+        constexpr std::size_t max_children=8;
+        const auto bytes_limit=std::size_t(2)*implicit_root_limit;
+        std::vector<std::uint8_t> updated=bytes_;
+        for(int z=f.origin[2];z<f.origin[2]+f.size[2];++z)
+            for(int x=f.origin[0];x<f.origin[0]+f.size[0];++x){
+                const Root k{x,f.origin[1],z};const auto src=offset(k,f.origin,f.size),dst=offset(k,origin_,size_);
+                std::copy_n(f.bytes.begin()+std::ptrdiff_t(src),2*std::size_t(f.size[1]),updated.begin()+std::ptrdiff_t(dst));
+            }
+        for(const auto seed:seeds){
+            if(assigned[seed])continue;
+            if(!by_node[seed]||low(*by_node[seed])>=cap())return r;
+            if(children.size()>=max_children||updated.size()>bytes_limit/(children.size()+1)){
+                r.reason="CAP_SPLIT_CHILD_BUDGET";return r;
+            }
+            auto labels=after.distances({{seed,low(*by_node[seed])}},cap());
+            auto lowest=seed;
+            for(std::size_t i=0;i<labels.size();++i)if(by_node[i]&&std::isfinite(labels[i])&&earlier(i,lowest))lowest=i;
+            if(lowest!=seed)labels=after.distances({{lowest,low(*by_node[lowest])}},cap());
+            for(const auto& t:after.terminals)if(std::isfinite(labels[t.node])&&after.edges[t.node].size()!=2){
+                r.reason=inside(t.outside,origin_,size_)?"RECONCILE_EXPAND":"NEW_OUTLET_OR_UNOBSERVED_ENVELOPE";
+                r.frontier=t.outside;r.frontier_known=true;return r;
+            }
+            ImplicitStorageRevision child;
+            child.origin_=origin_;child.size_=size_;child.revision_=f.revision;child.generation_=generation_;
+            child.ceiling_=ceiling_;child.terminal_m_=terminal_m_;child.bytes_=updated;
+            child.seed_=piece_witness(*by_node[lowest]);
+            long double weight=0;
+            std::vector<std::pair<std::size_t,double>> owned;
+            for(std::size_t i=0;i<labels.size();++i){
+                if(!std::isfinite(labels[i]))continue;
+                if(assigned[i])return r;
+                assigned[i]=true;
+                if(!by_node[i])continue;
+                auto p=*by_node[i];p.activation=labels[i];p.prepare_curve();
+                child.contribution(child.delta_,p,ceiling_,1);
+                child.pieces_[p.root].push_back(std::move(p));++child.parts_;
+                weight+=weights[i];owned.emplace_back(i,labels[i]);
+            }
+            const auto floor=std::int64_t(std::floor(low(*by_node[lowest])*16));
+            const auto curve=child.curve(child.delta_,floor,ceiling_,origin_,size_);
+            if(!curve||child.parts_==0)return r;
+            child.profile_=*curve;
+            children.push_back(std::move(child));child_weights.push_back(weight);child_nodes.push_back(std::move(owned));
+        }
+        if(children.size()<2)return r;
+        for(std::size_t i=0;i<supported.size();++i)if(supported[i]&&!assigned[i])return r;
+        const auto total=std::accumulate(child_weights.begin(),child_weights.end(),0.0L);
+        if(stock>0&&total<=0){r.reason="CAP_SPLIT_NO_SURVIVING_WET_WITNESS";return r;}
+        std::vector<std::int64_t> amounts;
+        long double cumulative=0;
+        std::int64_t allocated=0;
+        r.new_ml=0;r.reused=0;r.inserted=0;r.new_head=inf;
+        auto last_wet=children.size();
+        for(std::size_t i=0;i<children.size();++i)if(child_weights[i]>0)last_wet=i;
+        for(std::size_t i=0;i<children.size();++i){
+            cumulative+=child_weights[i];
+            const auto cumulative_ml=stock==0||child_weights[i]==0?allocated:
+                i==last_wet?stock:std::clamp<std::int64_t>(std::llround(static_cast<long double>(stock)*cumulative/total),allocated,stock);
+            const auto portion=cumulative_ml-allocated;allocated=cumulative_ml;
+            auto& child=children[i];
+            if(portion>child.profile_.ml.back()){r.reason="CAP_SPLIT_CHILD_CAPACITY_EXCEEDED";return r;}
+            const auto head=level_for(child.profile_,portion);
+            if(portion>0)for(const auto& [node,activation]:child_nodes[i])
+                if(weights[node]>implicit_geometry::epsilon&&activation>=head-1e-9){
+                    r.reason="CAP_SPLIT_CHILD_WET_PARTITION_REQUIRED";return r;
+                }
+            amounts.push_back(portion);r.new_ml+=child.profile_.ml.back();r.new_head=std::min(r.new_head,head);
+            for(const auto& [node,activation]:child_nodes[i]){
+                (void)activation;
+                if(node<after.pieces.size())++r.inserted;else ++r.reused;
+            }
+        }
+        if(allocated!=stock)return r;
+        // Store only the completed candidate children. The old profile
+        // is not an observation of this new disconnected geometry.
+        network_children_=std::move(children);network_child_stocks_=std::move(amounts);
+        revision_=f.revision;r.pool_count=network_children_.size();r.removed=verified.size();
+        r.new_floor_ticks=network_children_.front().profile_.floor_ticks;
+        r.anchor_after=network_children_.front().anchor();
+        r.anchor_changed=r.anchor_before!=r.anchor_after;
+        r.status="PARTITIONED";r.reason="CAP_DISCONNECTED_CHILDREN";return r;
+    }
+public:
+    const auto& network_children()const{return network_children_;}
+    const auto& network_child_stocks()const{return network_child_stocks_;}
     explicit ImplicitStorageRevision(const B& b,bool network=false):seed_(b.seed_position()),generation_(b.generation()),ceiling_(b.ceiling_ticks()){
         const auto f=b.retained_capture();const auto p=b.profile();
         if(!f.available||!p||(b.partitioned()&&(!network||b.legacy_cuts())))throw std::invalid_argument("storage requires ready unpartitioned observation");
@@ -601,6 +752,7 @@ public:
     // cannot change any retained interpolation cell. Bounds are inclusive.
     Receipt disjoint(const Root& lo,const Root& hi,std::uint64_t rev,std::uint64_t gen){
         Receipt r;r.old_ml=r.new_ml=profile_.ml.back();
+        if(!network_children_.empty()){r.reason="PARTITION_TRANSACTION_ALREADY_MATERIALIZED";return r;}
         r.old_floor_ticks=r.new_floor_ticks=profile_.floor_ticks;r.anchor_before=r.anchor_after=seed_;
         if(gen!=generation_||rev!=revision_+1){r.reason="EPOCH_GAP";return r;}
         bool apart=false;
@@ -611,10 +763,11 @@ public:
         if(!apart){r.reason="EDIT_INTERSECTS_CAPTURE";return r;}
         revision_=rev;r.status="PATCHED";r.reason="DISJOINT_REUSED";r.reused=parts_;return r;
     }
-    Receipt patch(const Sdf16Capture& f,std::uint64_t gen,const Root& dirty_lo,const Root& dirty_hi,const Sdf16Capture* slab=nullptr,std::int64_t stock_ml=-1,bool resolve_partition=false,bool reconcile_cuts=false,bool reconcile_banks=false,bool reconcile_outlets=false){
+    Receipt patch(const Sdf16Capture& f,std::uint64_t gen,const Root& dirty_lo,const Root& dirty_hi,const Sdf16Capture* slab=nullptr,std::int64_t stock_ml=-1,bool resolve_partition=false,bool reconcile_cuts=false,bool reconcile_banks=false,bool reconcile_outlets=false,bool network_partition=false){
         Receipt r;r.old_ml=r.new_ml=profile_.ml.back();
         r.old_floor_ticks=r.new_floor_ticks=profile_.floor_ticks;
         r.anchor_before=r.anchor_after=seed_;
+        if(!network_children_.empty()){r.reason="PARTITION_TRANSACTION_ALREADY_MATERIALIZED";return r;}
         if(partition_&&(!resolve_partition||stock_ml!=partition_->stock_ml)){r.reason="PARTITION_STOCK_MISMATCH";return r;}
         if(stock_ml< -1){r.reason="INVALID_STOCK";return r;}
         if(gen!=generation_||f.revision!=revision_+1){r.reason="EPOCH_GAP";return r;}
@@ -777,6 +930,22 @@ public:
             next_anchor=current.anchor;anchor_level=current.anchor_level;
             r.anchor_changed=current.anchor_changed;r.anchor_after=next_anchor;
             next_exterior=std::move(current.exterior);
+            // Opt in only on an uncut, non-growing physical domain.
+            // Prove disconnected ownership for *all* old surviving parts,
+            // not just the component attached to the original seed.
+            bool cap_disconnected=false;
+            if(network_partition&&stock_ml>=0&&!growing&&retained_cuts_.empty()&&!partition_){
+                for(const auto& [p,node]:next_exterior){
+                    (void)p;if(!std::isfinite(nd[node]))cap_disconnected=true;
+                }
+                for(std::size_t i=0;i<after.pieces.size()&&!cap_disconnected;++i){
+                    if(std::isfinite(nd[i]))continue;
+                    const auto& p=after.pieces[i];const auto found=pieces_.find(p.root);
+                    if(found==pieces_.end())continue;
+                    for(const auto& old:found->second)if(overlap(old,p)){cap_disconnected=true;break;}
+                }
+                if(cap_disconnected)return cap_split(r,before,od,after,nd,next_exterior,f,stock_ml);
+            }
             for(const auto& [p,node]:next_exterior){
                 if(!std::isfinite(nd[node])){r.reason="SPLIT_REQUIRES_STOCK_PARTITION";return r;}
                 if(!same_level(p->activation,nd[node]))relabel.emplace_back(p,nd[node]);
@@ -998,7 +1167,7 @@ public:
         revision_=f.revision;r.status="PATCHED";r.reason=growing?"LOCAL_LOWER_ENVELOPE_EXTENDED":r.new_outlets?"LOCAL_NEW_OUTLET_EQUIVALENT_BOUNDARY":cut_patch?"LOCAL_CUT_EQUIVALENT_BOUNDARY":same?"LOCAL_EQUIVALENT_BOUNDARY":"LOCAL_ROOTED_RECONCILE";return r;
     }
     std::optional<std::vector<Point>> section(double h)const{
-        if(!std::isfinite(h)||h<double(profile_.floor_ticks)/16||h>cap()||(partition_&&std::abs(h-partition_->primary_level)>1e-9))return {};
+        if(!network_children_.empty()||!std::isfinite(h)||h<double(profile_.floor_ticks)/16||h>cap()||(partition_&&std::abs(h-partition_->primary_level)>1e-9))return {};
         std::vector<Point> out;
         for(const auto& [root,parts]:pieces_)for(const auto& p:parts){
             if(partition_){
