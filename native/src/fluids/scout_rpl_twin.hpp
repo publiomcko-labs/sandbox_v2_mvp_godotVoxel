@@ -148,7 +148,7 @@ struct Twin {
         double ref_y = 0;
     };
     std::vector<Body> bodies;
-    std::size_t cache_hits = 0, local_recerts = 0, edit_absorbs = 0;
+    std::size_t cache_hits = 0, local_recerts = 0, edit_absorbs = 0, fast_absorbs = 0;
 };
 
 inline void twin_note_edit(Twin& tw, Vec3 lo, Vec3 hi, std::uint64_t rev) {
@@ -949,6 +949,89 @@ inline void detect_merges(Twin& tw) {
     }
 }
 
+
+// Fast path for edits fully inside the water of a scout reservoir (stage 2): the edit hands its dug space to that body
+// (capacity curve rebuilt, litres kept, level recomputed) and nothing else moves: no graph rebuild, no re-scout, no
+// delayed or in-flight water. Anything uncertain (edit not fully submerged, touching a mouth, a breach, several bodies,
+// an RPL basin) returns false and the normal rebuild runs.
+inline bool absorb_submerged_edits(Twin& tw, sandbox::fluids::SdfAuthority& authority, std::uint64_t revision) {
+    if (!tw.graph || tw.revision == ~0ull || tw.edits_rev < revision || !tw.terrain) return false;
+    std::vector<const Twin::EditBox*> fresh;
+    for (const auto& e : tw.edits) if (e.rev > tw.revision && e.rev <= revision) fresh.push_back(&e);
+    if (fresh.empty() || fresh.size() > 8) return false;
+    tw.terrain->bind(&authority, revision);
+    struct Job { std::string id; std::size_t body; std::vector<EditBoxIn> boxes; };
+    std::vector<Job> jobs;
+    for (const auto* e : fresh) {
+        int owner = -1;
+        std::string oid;
+        for (const auto& [id, pt] : tw.scout_points) {
+            if (!tw.graph->has_basin(id) || !tw.pits.count(id)) continue;
+            for (std::size_t bi = 0; bi < tw.bodies.size(); ++bi) {
+                const auto& bd = tw.bodies[bi];
+                bool mine = false;
+                for (const Vec3& q : bd.landings) mine = mine || (std::abs(q.x - pt.x) < 1.0 && std::abs(q.z - pt.z) < 1.0 && std::abs(q.y - pt.y) < 1.0);
+                if (!mine || !box_hit(e->lo, e->hi, bd.lo, bd.hi, 0.0)) continue;
+                if (owner >= 0 && static_cast<std::size_t>(owner) != bi) return false;  // two bodies: let the full rebuild decide
+                owner = static_cast<int>(bi);
+                oid = id;
+            }
+        }
+        if (owner < 0) return false;
+        const Basin& b = tw.graph->basin(oid);
+        const double surf = b.surface_y();
+        if (b.fixed || e->hi.y >= surf - 0.15 || b.total() < 50) return false;  // not fully under water
+        const Vec3 m{0.75, 0.75, 0.75};
+        const Vec3 lo{e->lo.x - m.x, e->lo.y - m.y, e->lo.z - m.z}, hi{e->hi.x + m.x, e->hi.y + m.y, e->hi.z + m.z};
+        for (const auto& [mid, mo] : tw.graph->mouths())
+            if (mo.position.x >= lo.x && mo.position.x <= hi.x && mo.position.y >= lo.y && mo.position.y <= hi.y &&
+                mo.position.z >= lo.z && mo.position.z <= hi.z)
+                return false;
+        for (const auto& [lid, l] : tw.graph->links())  // a ribbon is cosmetic where it runs under water; elsewhere re-scout
+            for (const Vec3& q : l.path.polyline)
+                if (q.x >= lo.x && q.x <= hi.x && q.y >= lo.y && q.y <= hi.y && q.z >= lo.z && q.z <= hi.z && q.y > surf - 0.1)
+                    return false;
+        std::size_t ji = 0;
+        for (; ji < jobs.size(); ++ji) if (jobs[ji].id == oid) break;
+        if (ji == jobs.size()) jobs.push_back({oid, static_cast<std::size_t>(owner), {}});
+        jobs[ji].boxes.push_back({e->lo, e->hi});
+    }
+    PitParams pp;
+    pp.cell_m = 0.5;
+    pp.max_cells = 40000;
+    pp.max_rise_m = 60.0;
+    pp.blocked = tw.blocked_rims;
+    std::vector<std::optional<PitExtension>> out;
+    for (const Job& j : jobs) {
+        const Twin::Body& bd = tw.bodies[j.body];
+        if (bd.ext.knots.size() < 2 || bd.ext.layer_cells.empty()) return false;
+        auto ex = absorb_edit_boxes(tw.terrain->view(), bd.ext, bd.ref_y, j.boxes, pp);
+        if (!ex || ex->knots.size() < 2 || ex->state != bd.ext.state || std::abs(ex->spill_y - bd.ext.spill_y) > 1e-9) return false;
+        out.push_back(std::move(ex));
+    }
+    for (std::size_t i = 0; i < jobs.size(); ++i) {
+        const std::string& id = jobs[i].id;
+        Twin::Body& bd = tw.bodies[jobs[i].body];
+        bd.ext = *out[i];
+        ext_bounds(bd.ext, bd.lo, bd.hi);
+        bd.rev = revision;
+        bd.edit_seq = tw.edits.size();
+        std::vector<sandbox::rpl::CapacityPoint> pts;
+        for (const PitKnot& k : bd.ext.knots) pts.push_back({k.level_y, static_cast<Litres>(std::llround(k.extra_litres))});
+        tw.graph->set_capacity(id, Capacity(pts), robust_top_area(pts));
+        PitState& st = tw.pits[id];
+        st.knots = bd.ext.knots;
+        st.layer_cells = bd.ext.layer_cells;
+        st.layer_min = bd.ext.layer_min;
+        st.floor_y = bd.ext.floor_y;
+        st.cells = bd.ext.cells;
+        ++tw.edit_absorbs;
+        ++tw.fast_absorbs;
+    }
+    tw.revision = revision;
+    return true;
+}
+
 inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
                             sandbox::fluids::SdfAuthority& authority, std::uint64_t revision) {
     TwinReport rep;
@@ -968,6 +1051,11 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
         else if (sim_s - tw.last_sim_s > 30.0) why = "time_gap";
         else if (tw.signature != sig) why = "topology";
         else if (tw.force_rebuild && sim_s - tw.last_rebuild_s >= 3.0) why = "merge";  // coalesce chained merges
+        if (why == "revision" && sim_s >= tw.last_sim_s && sim_s - tw.last_sim_s <= 30.0 && tw.signature == sig && absorb_submerged_edits(tw, authority, revision)) {
+            why.clear();
+            tw.rebuild_log.push_back("FAST|t=" + std::to_string(sim_s) + "|rev=" + std::to_string(revision) + "|submerged edit absorbed|fast=" + std::to_string(tw.fast_absorbs));
+            if (tw.rebuild_log.size() > 120) tw.rebuild_log.erase(tw.rebuild_log.begin());
+        }
         if (why == "first" || why == "time_back") tw.absorbed.clear();
         const bool stale = !why.empty();
         if (stale) tw.last_rebuild_s = sim_s;
