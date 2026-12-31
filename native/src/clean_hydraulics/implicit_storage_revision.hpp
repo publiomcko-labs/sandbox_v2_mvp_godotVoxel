@@ -85,6 +85,90 @@ class ImplicitStorageRevision {
             out.emplace(root,CutRecord{worker.cut_areas_,worker.cut_faces_});
         return true;
     }
+    // Reobserve only the narrow lateral strip swept by a bank near the
+    // dirty patch. Unchanged vertical cells use the retained SDF; no
+    // exterior terrain capture. Reject any new blocked facet outside the
+    // patch, so the existing exterior graph is still authoritative.
+    bool widen_banks(const Sdf16Capture& f,std::vector<B::SectionCut>& cuts,std::size_t& widened)const{
+        using namespace implicit_geometry;
+        const auto old=field();
+        struct Interval {double lo,hi;bool local;};
+        for(auto& cut:cuts)for(int side:{-1,1}){
+            const double bank=side<0?cut.left:cut.right;
+            const auto point=[&](double u){return Point{cut.x-side*u*cut.nz,0,cut.z+side*u*cut.nx};};
+            const auto in_patch_xz=[&](const Point& p){
+                return p[0]>=f.origin[0]&&p[0]<=f.origin[0]+f.size[0]-1&&
+                       p[2]>=f.origin[2]&&p[2]<=f.origin[2]+f.size[2]-1;
+            };
+            if(!in_patch_xz(point(bank)))continue;
+            // Limit the observation to this edit's local envelope; there
+            // is no arbitrary extension of a cut into unobserved terrain.
+            double end=bank;
+            for(int step=1;step<=128;++step){
+                const double u=bank+double(step)/16;
+                if(!in_patch_xz(point(u)))break;
+                end=u;
+            }
+            if(end<=bank+epsilon)continue;
+            auto trial=cut;
+            (side<0?trial.left:trial.right)=end;
+            B worker({trial},ceiling_,terminal_m_);
+            const auto a=point(std::max(0.0,bank-0.125)),b=point(end);
+            Root lo{int(std::floor(std::min(a[0],b[0])))-1,origin_[1],int(std::floor(std::min(a[2],b[2])))-1};
+            Root hi{int(std::ceil(std::max(a[0],b[0])))+1,int(std::ceil(cap())),int(std::ceil(std::max(a[2],b[2])))+1};
+            for(int i=0;i<3;++i){lo[i]=std::max(lo[i],origin_[i]);hi[i]=std::min(hi[i],origin_[i]+size_[i]-1);}
+            std::vector<Interval> intervals;
+            std::size_t visits=0;
+            for(int z=lo[2];z<hi[2];++z)for(int x=lo[0];x<hi[0];++x)for(int y=lo[1];y<hi[1];++y){
+                const Root root{x,y,z};
+                if(!plane_hits(cut,root,{2,2,2}))continue;
+                if(++visits>max_patch_roots)return false;
+                const bool local=inside(root,f.origin,f.size);
+                const auto& capture=local?f:old;
+                const auto cell=capture.read(root,capture.revision);
+                if(!cell.available)return false;
+                const Point offset{double(x),double(y),double(z)};
+                for(const auto& part:worker.section_pieces(root,cell)){
+                    for(const auto& face:part.solid_cut){
+                        auto wet=worker.aperture(face,trial,part.sdf,offset);
+                        if(wet.empty())continue;
+                        double low=inf,high=-inf;
+                        for(const auto& v:wet){const auto u=side*cut.across(add(v,offset));low=std::min(low,u);high=std::max(high,u);}
+                        if(high<=bank+epsilon||low>=end-epsilon)continue;
+                        intervals.push_back({low,high,local});
+                    }
+                }
+            }
+            double wet_end=bank;
+            // Include only the connected continuation of the existing
+            // aperture, never a separate lower saddle across a dry gap.
+            std::sort(intervals.begin(),intervals.end(),[](const auto& lhs,const auto& rhs){return lhs.lo<rhs.lo;});
+            for(const auto& interval:intervals){
+                if(interval.lo>wet_end+epsilon)break;
+                wet_end=std::max(wet_end,interval.hi);
+            }
+            if(wet_end<=bank+epsilon)continue;
+            // Require a positive dry strip after the exact affine wet end.
+            // If no dry bank fits, keep the old geometry pending.
+            const double next=wet_end+1.0/16;
+            if(next>end-epsilon)return false;
+            for(const auto& interval:intervals){
+                if(interval.lo>wet_end+epsilon&&interval.lo<=next+epsilon)return false;
+                if(!interval.local&&interval.lo<next-epsilon&&interval.hi>bank+epsilon)return false;
+            }
+            (side<0?cut.left:cut.right)=next;
+            ++widened;
+        }
+        // A new extent cannot overlap another coplanar interface.
+        for(std::size_t i=0;i<cuts.size();++i)for(std::size_t j=0;j<i;++j){
+            const auto& a=cuts[i];const auto& b=cuts[j];
+            if(std::abs(a.nx*b.nz-a.nz*b.nx)>epsilon||std::abs(a.eval({b.x,0,b.z}))>epsilon)continue;
+            const auto l=a.across({b.x+b.left*b.nz,0,b.z-b.left*b.nx});
+            const auto r=a.across({b.x-b.right*b.nz,0,b.z+b.right*b.nx});
+            if(std::max(-a.left,std::min(l,r))<=std::min(a.right,std::max(l,r))+epsilon)return false;
+        }
+        return true;
+    }
     std::optional<implicit_wet_partition::State> partition_;
     std::size_t parts_=0;
     static bool inside(const Root& p,const Root& o,const Root& s,bool samples=false){
@@ -398,7 +482,7 @@ public:
         std::int64_t old_floor_ticks=0,new_floor_ticks=0;
         double old_head=0,new_head=0,split_sill=0;
         std::size_t partition_visits=0,pool_count=0;
-        std::size_t cut_roots_rebuilt=0,cut_roots_reused=0;
+        std::size_t cut_roots_rebuilt=0,cut_roots_reused=0,banks_widened=0;
     };
     explicit ImplicitStorageRevision(const B& b,bool network=false):seed_(b.seed_position()),generation_(b.generation()),ceiling_(b.ceiling_ticks()){
         const auto f=b.retained_capture();const auto p=b.profile();
@@ -453,7 +537,7 @@ public:
         if(!apart){r.reason="EDIT_INTERSECTS_CAPTURE";return r;}
         revision_=rev;r.status="PATCHED";r.reason="DISJOINT_REUSED";r.reused=parts_;return r;
     }
-    Receipt patch(const Sdf16Capture& f,std::uint64_t gen,const Root& dirty_lo,const Root& dirty_hi,const Sdf16Capture* slab=nullptr,std::int64_t stock_ml=-1,bool resolve_partition=false,bool reconcile_cuts=false){
+    Receipt patch(const Sdf16Capture& f,std::uint64_t gen,const Root& dirty_lo,const Root& dirty_hi,const Sdf16Capture* slab=nullptr,std::int64_t stock_ml=-1,bool resolve_partition=false,bool reconcile_cuts=false,bool reconcile_banks=false){
         Receipt r;r.old_ml=r.new_ml=profile_.ml.back();
         r.old_floor_ticks=r.new_floor_ticks=profile_.floor_ticks;
         r.anchor_before=r.anchor_after=seed_;
@@ -539,13 +623,16 @@ public:
         // Keep the published plane and finite dry-bank bounds. Only the
         // terrain within it changes the wet aperture. A new route/plane or
         // an opening beyond the banks requires a different topology gate.
-        std::optional<B> cut_geometry;
+        std::optional<B> cut_geometry,after_geometry;
+        auto revised_cuts=retained_cuts_;
         if(cut_patch){
             B worker(retained_cuts_,ceiling_,terminal_m_);
             cut_geometry=std::move(worker);
+            if(reconcile_banks&&!widen_banks(f,revised_cuts,r.banks_widened)){r.reason="CUT_LOCAL_BANK_UNPROVEN";return r;}
+            if(r.banks_widened)after_geometry=B(revised_cuts,ceiling_,terminal_m_);
         }
         const B* geometry=cut_geometry?&*cut_geometry:nullptr;
-        auto before=graph(field(),old_o,old_s,false,geometry),after=graph(f,f.origin,f.size,stock_ml>=0,geometry);
+        auto before=graph(field(),old_o,old_s,false,geometry),after=graph(f,f.origin,f.size,stock_ml>=0,after_geometry?&*after_geometry:geometry);
         r.roots=roots;r.terminals=before.terminals.size();
         if(!before.valid||!after.valid){r.reason=after.seed_blocked?"SEED_BLOCKED_REQUIRES_RELOCATION":"LOCAL_GRAPH_UNAVAILABLE";return r;}
         // A touched face with any portal is not necessarily a reachable
@@ -639,7 +726,7 @@ public:
         if(cut_patch){
             // Bottom is a witness guard, not a wall. An edited local SDF
             // may lower the wet bed inside the same dry-bank aperture.
-            auto cuts=retained_cuts_;
+            auto cuts=revised_cuts;
             for(auto& cut:cuts)if(plane_hits(cut,f.origin,f.size))cut.bottom=std::min(cut.bottom,double(f.origin[1]));
             B worker(cuts,ceiling_,terminal_m_);
             for(const auto& [root,parts]:replacement)if(!record_root(worker,root,parts,next_cut_records)){
@@ -781,6 +868,7 @@ public:
                 if(inside(it->first,f.origin,f.size))it=cut_records_.erase(it);else ++it;
             }
             cut_records_.merge(next_cut_records);
+            retained_cuts_.swap(revised_cuts);
             // Retain an observed new minimum, not the patch's lower bound.
             for(std::size_t i=0;i<retained_cuts_.size();++i){
                 double bed=inf;

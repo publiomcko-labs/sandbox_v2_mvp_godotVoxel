@@ -3,6 +3,7 @@ const SESSION=preload("res://scripts/hydraulics/hydraulic_auto_session.gd")
 const RATING=preload("res://scripts/hydraulics/hydraulic_variable_native_rating.gd")
 class Geo extends RefCounted:
     var revision:=0
+    var bank_mode:=false
     var samples:=0
     var full_reads:=0
     var reads:=0
@@ -28,8 +29,10 @@ class Geo extends RefCounted:
                         h=minf(h,float(x-3) if x<=5 else maxf(0.0,2.0-float(x-5)*0.5))
                     if absi(x-40)<=4 and absi(z)<=4:
                         h=0.0
-                    if x==5 and z==0 and y==2:
+                    if not bank_mode and x==5 and z==0 and y==2:
                         h+=-0.25 if revision==1 else 0.25 if revision==3 else 0.0
+                    if bank_mode and revision==1 and x>=4 and x<=6 and z>=2 and z<=3 and y>=0 and y<=4:
+                        h=minf(h,2.0)
                     bytes.encode_s16(i,roundi((float(y)-h)*64.0))
                     i+=2
         return {"available":true,"revision":revision,"generation":1,"origin":o,"size":s,"bytes":bytes}
@@ -135,10 +138,51 @@ func _case(terrain: Node3D) -> bool:
     s.close()
     return true
 
+func _bank_case(terrain: Node3D) -> bool:
+    var g:=Geo.new()
+    g.bank_mode=true
+    var s:=SESSION.new(g,terrain,0,1)
+    var a:=_model(g,true)
+    var empty: Array[Dictionary]=[]
+    if not is_instance_valid(a) or s.admit(a,empty,Vector3(.125,.125,.125))!=0:
+        return false
+    var native: Dictionary=a.network_cut_receipts(0,1)
+    var cut: Dictionary=native.sections[0]
+    var section: Dictionary={"anchor":Vector3(5,2,0),"forward":Vector2.RIGHT,"normal":Vector2(0,1),"sill_m":2.0,"control_m":2.0,"level_m":2.25,"revision":0,"generation":1,"native_faces":cut.faces,"native_rating":RATING.prepare(cut.faces,cut.area_m2)}
+    var n: Dictionary=s.nodes[0]
+    n.base=false
+    n.sections=[section]
+    n.routes=[PackedVector3Array([Vector3(5,2,0),Vector3(6,1.5,0)])]
+    n.control.model=a
+    n.control.profile=s.ledger.profiles[0].duplicate(true)
+    n.control.sections.assign([section.duplicate(true)])
+    n.control.status="READY"
+    s._index_basin(0)
+    var stock:=s.ledger.stocks.duplicate()
+    var reads:=g.full_reads
+    g.revision=1
+    # A real committed local event, with an extra unchanged halo on each
+    # side. The previous bank is crossed; the new dry boundary is observed.
+    if not s.terrain_edit(AABB(Vector3(3.0,0.0,1.0),Vector3(4.0,4.0,3.0)),1,1):
+        return false
+    for i in 100:
+        if s.edit_work():
+            break
+    if not s.edit_event.is_empty() or not s.ledger.held_basins.is_empty() or s.ledger.stocks!=stock or not s.ledger.conserved():
+        print("BANK edit failed ",s.edit_receipts)
+        return false
+    var updated: Dictionary=s.nodes[0].sections[0]
+    if not updated.get("bank_widened",false) or updated.native_right_m<=cut.right_m or updated.anchor!=section.anchor or updated.native_rating.area_m2<=cut.area_m2 or g.full_reads!=reads or s.prelaunches!=0:
+        print("BANK receipt failed ",updated)
+        return false
+    print("HYD AUTO EDIT BANK NATIVE PASS right_before=",cut.right_m," right_after=",updated.native_right_m," stock_ml=",stock[0]," conserved=true stable_anchor=true no_full_recapture=true")
+    s.close()
+    return true
+
 func _run() -> void:
     var terrain:=Node3D.new()
     root.add_child(terrain)
-    if not _case(terrain):
+    if not _case(terrain) or not _bank_case(terrain):
         push_error("HYD AUTO EDIT MOUTH NATIVE FAIL")
         quit(1)
         return

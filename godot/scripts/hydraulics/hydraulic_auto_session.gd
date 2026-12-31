@@ -12,6 +12,13 @@ const EDIT_INDEX=preload("res://scripts/hydraulics/hydraulic_auto_edit_index.gd"
 const ROUTE_EDIT=preload("res://scripts/hydraulics/hydraulic_auto_route_revision.gd")
 const ALT_ROUTE=preload("res://scripts/hydraulics/hydraulic_auto_route_recovery.gd")
 const RETIRED=preload("res://scripts/hydraulics/hydraulic_auto_retired_route.gd")
+const STRANDED=preload("res://scripts/hydraulics/hydraulic_auto_stranded_dom.gd")
+const STRANDED_VIEW=preload("res://scripts/hydraulics/hydraulic_implicit_view.gd")
+var stranded_queue: Array[Dictionary]=[]
+var stranded_attempted: Dictionary={}
+var stranded_active: Dictionary={}
+var stranded_receipts: Array[Dictionary]=[]
+var stranded_next_us:=0
 var retired_jobs: Dictionary={}
 var retired_owner_waits: Dictionary={}
 var retired_receipts: Array[Dictionary]=[]
@@ -109,6 +116,16 @@ func terrain_edit(bounds: AABB,next_revision: int,command: int) -> bool:
     var hits:=edit_index.hits(dirty)
     edit_event={"bounds":bounds,"revision":next_revision,"command":command,"started":Time.get_ticks_msec(),"hits":hits,"patches":{},"mouth_hits":{},"blocked":{},"before_ml":ledger.input_ml}
     edit_tasks.clear()
+    # Unpublished observations are epoch-bound. Re-arm only the active
+    # candidate and failed anchors intersecting this actual edit.
+    if not stranded_active.is_empty():
+        stranded_queue.push_front({"edge":stranded_active.edge,"anchor":stranded_active.anchor})
+        stranded_attempted.get(stranded_active.edge,{}).erase(stranded_active.anchor)
+        stranded_active.clear()
+    for edge in stranded_attempted:
+        for anchor in stranded_attempted[edge].keys():
+            if dirty.has_point(anchor) or Vector3i(EDIT_INDEX.LINK,edge,0) in hits:
+                stranded_attempted[edge].erase(anchor)
     # An intervening global revision invalidates unpublished repair work,
     # not its accumulated dirty spans. Reuse the last committed route.
     for key in route_repairs:
@@ -229,7 +246,7 @@ func _edited_sections(id: int,candidate: RefCounted,old_revision: int,r: int) ->
     for k in after.sections.size():
         var a: Dictionary=before.sections[k]
         var b: Dictionary=after.sections[k]
-        if a.anchor_xz!=b.anchor_xz or a.forward!=b.forward or a.left_m!=b.left_m or a.right_m!=b.right_m:
+        if a.anchor_xz!=b.anchor_xz or a.forward!=b.forward or b.left_m<a.left_m or b.right_m<a.right_m:
             return {"ok":false,"reason":"CUT_PLANE_OR_BANK_IDENTITY_CHANGED"}
         var owner:=-1
         for j in next.size():
@@ -245,7 +262,7 @@ func _edited_sections(id: int,candidate: RefCounted,old_revision: int,r: int) ->
         if owner<0 or matched.has(owner):
             return {"ok":false,"reason":"NATIVE_CUT_OWNER_UNMATCHED"}
         matched[owner]=true
-        if a.faces==b.faces and a.area_m2==b.area_m2:
+        if a.faces==b.faces and a.area_m2==b.area_m2 and a.left_m==b.left_m and a.right_m==b.right_m:
             continue
         var rating:=RATING.prepare(b.faces,b.area_m2)
         if rating.is_empty():
@@ -260,6 +277,11 @@ func _edited_sections(id: int,candidate: RefCounted,old_revision: int,r: int) ->
             for j in [1,3,5]:
                 sill=minf(sill,faces[i+j])
         section.native_faces=faces.duplicate()
+        section.native_left_m=b.left_m
+        section.native_right_m=b.right_m
+        section.left_span_m=b.left_m
+        section.right_span_m=b.right_m
+        section.bank_widened=b.left_m>a.left_m or b.right_m>a.right_m
         section.native_rating=rating
         section.sill_m=sill
         # The longitudinal control is not replaced by a transverse minimum.
@@ -364,6 +386,84 @@ func _wake_retired_owners() -> void:
         if waits.is_empty():
             retired_owner_waits.erase(owner)
 
+# One automatic independent observation at a time, keyed by the exact
+# frozen anchor. No retry loop for an inconclusive geometry; an edit, a
+# new owner or explicit retry can re-arm it. No source account is created.
+func _queue_stranded(edge: int,anchor: Vector3) -> void:
+    if not anchor.is_finite():
+        return
+    if not stranded_attempted.has(edge):
+        stranded_attempted[edge]={}
+    if stranded_attempted[edge].has(anchor):
+        return
+    if stranded_queue.any(func(req: Dictionary)->bool:return req.edge==edge and req.anchor==anchor):
+        return
+    if stranded_queue.size()>=128:
+        return # stock stays with retired accounts and can be retried
+    stranded_attempted[edge][anchor]=true
+    stranded_queue.append({"edge":edge,"anchor":anchor})
+
+func _stranded_work() -> int:
+    if stranded_active.is_empty():
+        if stranded_queue.is_empty():
+            return -1
+        var req: Dictionary=stranded_queue.pop_front()
+        var edge:=int(req.edge)
+        if not stranded_attempted.has(edge):
+            stranded_attempted[edge]={}
+        stranded_attempted[edge][req.anchor]=true
+        if not ledger.links[edge].get("route_retired",false):
+            return ledger.links[edge].a
+        var owner:=_retired_owner_at(req.anchor)
+        if owner>=0:
+            retired_jobs[edge]={}
+            return ledger.links[edge].a
+        if owner!=-1:
+            return ledger.links[edge].a
+        # A queued observation can become unnecessary after another pocket
+        # accounts for the same anchor. Never allocate empty orphan DOMs.
+        var needed: bool=ledger.packets.any(func(p: Dictionary)->bool:return p.edge==edge and not p.get("retired_suffix",false) and p.get("recovery_anchor",Vector3.INF)==req.anchor)
+        if not needed:
+            var e: Dictionary=ledger.links[edge]
+            var path: PackedVector3Array=e.receipt.get("route",PackedVector3Array())
+            needed=e.waiting_ml>0 and not path.is_empty() and path[-1]==req.anchor
+        if not needed:
+            return ledger.links[edge].a
+        var observer:=STRANDED.new()
+        if not observer.begin(geo,req.anchor,revision,generation):
+            return ledger.links[edge].a
+        stranded_active=req
+        stranded_active.job=observer
+        print("HYD_LAB AUTO_STRANDED_SCOUT edge=",edge," anchor=",req.anchor," revision=",revision)
+        return ledger.links[edge].a
+    var edge:=int(stranded_active.edge)
+    var job: RefCounted=stranded_active.job
+    if not job.work():
+        return ledger.links[edge].a
+    var proof: Dictionary=job.result
+    var id:=-1
+    var reason:=str(proof.reason)
+    if proof.status=="OBSERVED_ANCHOR_DOM" and proof.revision==revision and proof.generation==generation and _retired_owner_at(proof.anchor)==-1:
+        var view:=STRANDED_VIEW.new()
+        terrain.add_child(view)
+        var visual_ok:=view.append_shell(proof.shell) and view.replace_top(proof.top,proof.ceiling_ticks)
+        var mouths: Array[Dictionary]=[]
+        mouths.assign(proof.mouths)
+        if visual_ok:
+            id=admit(proof.model,mouths,proof.rest)
+        if id>=0:
+            if not retain_preview(id,view):
+                fault="STRANDED_PREVIEW"
+            retired_jobs[edge]={}
+        else:
+            view.queue_free()
+            reason="DOM_ADMISSION_OR_OVERLAP"
+    var receipt: Dictionary={"edge":edge,"anchor":stranded_active.anchor,"revision":revision,"receiver":id,"reason":reason,"conserved":ledger.conserved()}
+    stranded_receipts.append(receipt)
+    print("HYD_LAB AUTO_STRANDED_DOM ","PASS" if id>=0 else "PENDING"," receipt=",receipt)
+    stranded_active.clear()
+    return ledger.links[edge].a
+
 func _retired_work() -> int:
     for edge: int in retired_jobs:
         var e: Dictionary=ledger.links[edge]
@@ -388,6 +488,8 @@ func _retired_work() -> int:
                 ledger.settle_retired_waiting(edge,endpoint_owner,path[-1])
                 if e.waiting_ml>0:
                     _retired_wait(endpoint_owner,edge,1)
+            if endpoint_owner==-1 and e.waiting_ml>0:
+                _queue_stranded(edge,path[-1])
             var cohorts: Array[Dictionary]=[]
             for p in ledger.packets:
                 if p.edge==edge and not p.get("retired_suffix",false):
@@ -445,6 +547,8 @@ func _retired_work() -> int:
                     else:
                         if owner>=0:
                             _retired_wait(owner,edge,ml)
+                        elif owner==-1:
+                            _queue_stranded(edge,anchor)
                         job.pending_ml+=ml
             if Time.get_ticks_usec()-start>=2000:
                 break
@@ -716,7 +820,7 @@ func edit_work() -> bool:
         var hi:=Vector3i(bounds.end.ceil())
         if not e.has("candidate"):
             e.candidate=n.model.network_edit_copy(old_revision,generation)
-            e.patch_event={"bounds":bounds,"revision":r,"command":e.command,"reconcile_cuts":not n.base}
+            e.patch_event={"bounds":bounds,"revision":r,"command":e.command,"reconcile_cuts":not n.base,"reconcile_banks":not n.base}
         var candidate: RefCounted=e.candidate
         var receipt: Dictionary={"status":"INCONCLUSIVE","reason":"EDITABLE_CONTROL_UNAVAILABLE"}
         if is_instance_valid(candidate):
@@ -1234,6 +1338,12 @@ func work(active_source: int=-1) -> int:
         var resolving:=_retired_work()
         if resolving>=0:
             return resolving
+        if active_source<0 and Time.get_ticks_usec()>=stranded_next_us:
+            var started:=Time.get_ticks_usec()
+            var stranded:=_stranded_work()
+            if stranded>=0:
+                stranded_next_us=Time.get_ticks_usec()+maxi(16000,(Time.get_ticks_usec()-started)*2)
+                return stranded
     # One bounded geometry dispatch per frame. Source and receiver ticks do
     # not wait for unrelated mouth measurement.
     for k in nodes.size():
@@ -1597,6 +1707,7 @@ func reuse_retained_dom(key: Vector2i,plan: Dictionary,trace: PackedVector3Array
     return true
 
 func retry_pending() -> void:
+    stranded_attempted.clear()
     for i in ledger.links.size():
         if ledger.links[i].get("route_retired",false):
             retired_jobs[i]={}
