@@ -41,6 +41,107 @@ func edge_held(i: int) -> bool:
     return e.get("route_retired",false) or held_edges.has(i) or basin_held(e.a) or basin_held(e.b)
 
 
+# Capture the edit tick BEFORE more hydraulic ticks run. A held route
+# does not advance its old cohorts while discovery is pending.
+func note_route_dirty(edge: int,bounds: AABB) -> void:
+    var e:=links[edge]
+    if not e.has("route_dirty"):
+        e.route_dirty=[]
+        e.route_hold_tick=tick
+    if not e.route_dirty.has(bounds):
+        e.route_dirty.append(bounds)
+    if e.get("route_retired",false):
+        e.retired_arrival_open=false
+        for p in packets:
+            if p.edge==edge and p.get("retired_suffix",false):
+                p.anchor_fraction=packet_fraction(p,tick)
+                p.retired_suffix=false
+    held_edges[edge]=true
+
+func packet_fraction(p: Dictionary,at_tick: int) -> float:
+    var duration:=maxi(1,int(p.get("travel_ticks",1)))
+    var start:=float(p.get("start_fraction",0.0))
+    var elapsed:=clampf(float(at_tick-int(p.get("travel_start",at_tick)))/float(duration),0.0,1.0)
+    return lerpf(start,1.0,elapsed)
+
+func packet_receivable(p: Dictionary) -> bool:
+    var e:=links[p.edge]
+    if e.get("route_retired",false):
+        return p.get("retired_suffix",false) and e.get("retired_arrival_open",false) and not basin_held(p.b)
+    return not edge_held(p.edge) and not basin_held(p.b)
+
+func waiting_receivable(edge: int) -> bool:
+    var e:=links[edge]
+    if e.get("route_retired",false):
+        return e.get("retired_arrival_open",false) and not basin_held(e.b)
+    return not edge_held(edge)
+
+# A released suffix retains its old receiver; rerouted volume is moved
+# between existing accounts once, not debited from the emitter again.
+func recover_retired_packet(p: Dictionary,replacement: int,fraction: float,anchor: Vector3,mode: String) -> bool:
+    var old:=int(p.edge)
+    if old<0 or old>=links.size() or not links[old].get("route_retired",false) or not packets.has(p) or p.get("retired_suffix",false) or not anchor.is_finite() or not is_finite(fraction) or fraction<0.0 or fraction>1.0:
+        return false
+    var e:=links[old]
+    var target:=old
+    if mode=="NEW_ROUTE":
+        if replacement<0 or replacement>=links.size() or e.get("superseded_by",-1)!=replacement or edge_held(replacement) or links[replacement].reciprocal:
+            return false
+        target=replacement
+    elif mode!="OLD_SUFFIX" or not e.get("retired_arrival_open",false):
+        return false
+    var t:=links[target]
+    var duration:=maxi(1,ceili(float(t.delay)*(1.0-fraction)))
+    var lineage: Array=p.get("route_lineage",[])
+    lineage.append({"edge":old,"anchor":anchor,"tick":tick,"mode":mode,"old_due":p.due})
+    p.route_lineage=lineage
+    p.merge({"edge":target,"b":t.b,"due":tick+duration,"travel_start":tick,"travel_ticks":duration,"start_fraction":fraction,"retired_suffix":target==old,"recovered_from_edge":old,"recovery_anchor":anchor},true)
+    p.erase("anchor_fraction")
+    if target!=old:
+        e.rerouted_out_ml=int(e.get("rerouted_out_ml",0))+int(p.ml)
+        t.rerouted_in_ml=int(t.get("rerouted_in_ml",0))+int(p.ml)
+    return conserved()
+
+# A newly observed DOM may own the actual stranded anchor. Do not accept
+# proximity or the new route's destination as a substitute for ownership.
+func settle_retired_packet(p: Dictionary,b: int,anchor: Vector3) -> bool:
+    var edge:=int(p.edge)
+    if edge<0 or edge>=links.size() or not links[edge].get("route_retired",false) or not packets.has(p) or b<0 or b>=profiles.size() or basin_held(b) or not anchor.is_finite() or room(b)<int(p.ml):
+        return false
+    var ids:=members(b)
+    var before:=stocks.duplicate()
+    if not _distribute(ids,_sum(ids)+int(p.ml)):
+        stocks=before
+        return false
+    var e:=links[edge]
+    e.settled_ml=int(e.get("settled_ml",0))+int(p.ml)
+    e.settlements=e.get("settlements",[])
+    e.settlements.append({"receiver":b,"anchor":anchor,"ml":p.ml,"tick":tick,"revision":profiles[b].revision})
+    delivered_ml+=int(p.ml)
+    packets.erase(p)
+    return conserved()
+
+func settle_retired_waiting(edge: int,b: int,anchor: Vector3) -> bool:
+    if edge<0 or edge>=links.size() or b<0 or b>=profiles.size() or basin_held(b) or not anchor.is_finite():
+        return false
+    var e:=links[edge]
+    if not e.get("route_retired",false) or b==e.b or e.waiting_ml<=0:
+        return false
+    var take:=mini(int(e.waiting_ml),room(b))
+    if take<=0:
+        return false
+    var ids:=members(b)
+    var before:=stocks.duplicate()
+    if not _distribute(ids,_sum(ids)+take):
+        stocks=before
+        return false
+    e.waiting_ml-=take
+    e.settled_ml=int(e.get("settled_ml",0))+take
+    e.settlements=e.get("settlements",[])
+    e.settlements.append({"receiver":b,"anchor":anchor,"ml":take,"tick":tick,"revision":profiles[b].revision,"arrived_waiting":true})
+    delivered_ml+=take
+    return conserved()
+
 func waiting_total_ml() -> int:
     var total:=0
     for e in links:
@@ -57,10 +158,11 @@ func incoming_ml(i: int) -> int:
     var ids:=members(i)
     var total:=0
     for p in packets:
-        if ids.has(int(p.b)) and not links[p.edge].get("route_retired",false):
+        if ids.has(int(p.b)) and (not links[p.edge].get("route_retired",false) or packet_receivable(p)):
             total+=int(p.ml)
-    for e in links:
-        if ids.has(int(e.b)) and not e.get("route_retired",false):
+    for j in links.size():
+        var e:=links[j]
+        if ids.has(int(e.b)) and (not e.get("route_retired",false) or waiting_receivable(j)):
             total+=int(e.get("waiting_ml",0))
     return total
 
@@ -91,7 +193,7 @@ func _receive_forward(rates: PackedFloat64Array) -> PackedInt64Array:
     fresh.resize(profiles.size())
     for i in range(packets.size()-1,-1,-1):
         var p:=packets[i]
-        if p.due>tick or edge_held(p.edge) or basin_held(p.b):
+        if p.due>tick or not packet_receivable(p):
             continue
         if links[p.edge].reciprocal and not p.get("legacy_forward",false):
             var ids:=members(p.b)
@@ -117,7 +219,7 @@ func _receive_forward(rates: PackedFloat64Array) -> PackedInt64Array:
     for j in links.size():
         var e:=links[j]
         var amount:=int(e.waiting_ml)
-        if amount<=0 or edge_held(j):
+        if amount<=0 or not waiting_receivable(j):
             continue
         var b:=int(e.b)
         var take:=mini(amount,room(b))
@@ -164,14 +266,14 @@ func add_link(a: int,b: int,port: int,sill: float,delay: int,reciprocal: bool=fa
 # A repaired route keeps the same edge/packet IDs if the receiver is
 # unchanged. A different receiver gets a new edge; legacy packets and
 # waiting volume stay quarantined on the old account, never redirected.
-func repair_forward_link(edge: int,b: int,sill: float,delay: int,receipt: Dictionary) -> int:
+func repair_forward_link(edge: int,b: int,sill: float,delay: int,receipt: Dictionary,replace_route: bool=false) -> int:
     if edge<0 or edge>=links.size() or b<0 or b>=profiles.size() or not held_edges.has(edge) or not is_finite(sill) or delay<1 or not conserved():
         return -1
     var e:=links[edge]
     if e.a==b or e.internal or e.reciprocal or e.has("superseded_by") or basin_held(e.a) or basin_held(b) or receipt.get("revision",-1)!=profiles[e.a].revision or receipt.get("revision",-1)!=profiles[b].revision or receipt.get("generation",-1)!=profiles[e.a].generation or receipt.get("generation",-1)!=profiles[b].generation or receipt.get("route",PackedVector3Array()).size()<2:
         return -1
     var old: Dictionary={"receipt":e.receipt.duplicate(true),"sill":e.sill,"delay":e.delay,"receiver":e.b,"tick":tick}
-    if b==e.b:
+    if b==e.b and not replace_route and not e.get("route_retired",false):
         if not e.has("route_history"):
             e.route_history=[]
         e.route_history.append(old)
@@ -181,16 +283,20 @@ func repair_forward_link(edge: int,b: int,sill: float,delay: int,receipt: Dictio
         e.q_lps=0.0
         e.erase("reciprocal_pending")
         held_edges.erase(edge)
+        e.erase("route_dirty")
+        e.erase("route_hold_tick")
         cache_edges.erase(int(e.a))
         return edge
     # Preflight every duplicate before mutating the old edge.
     for i in links.size():
         if i!=edge and links[i].a==e.a and links[i].port==e.port and not links[i].get("route_retired",false):
             return -1
+    var was_retired: bool=e.get("route_retired",false)
     e.route_retired=true
     var replacement:=add_link(e.a,b,e.port,sill,delay,false,receipt)
     if replacement<0:
-        e.erase("route_retired")
+        if not was_retired:
+            e.erase("route_retired")
         return -1
     e.superseded_by=replacement
     e.q_lps=0.0
@@ -202,10 +308,10 @@ func repair_forward_link(edge: int,b: int,sill: float,delay: int,receipt: Dictio
 func quarantined_route_ml() -> int:
     var total:=0
     for e in links:
-        if e.get("route_retired",false):
+        if e.get("route_retired",false) and not e.get("retired_arrival_open",false):
             total+=int(e.waiting_ml)
     for p in packets:
-        if links[p.edge].get("route_retired",false):
+        if links[p.edge].get("route_retired",false) and not packet_receivable(p):
             total+=int(p.ml)
     return total
 
@@ -483,13 +589,13 @@ func _guard_dynamic_pairs(source: int,dose_lps: float) -> void:
         var incoming:=PackedInt64Array([0,0])
         if not proof.is_empty():
             for p in packets:
-                if p.due<=tick and not edge_held(p.edge):
+                if p.due<=tick and packet_receivable(p):
                     if p.b==e.a:
                         incoming[0]+=int(p.ml)
                     elif p.b==e.b:
                         incoming[1]+=int(p.ml)
             for k in links.size():
-                if k!=j and not edge_held(k):
+                if k!=j and waiting_receivable(k):
                     if links[k].b==e.a:
                         incoming[0]+=int(links[k].waiting_ml)
                     elif links[k].b==e.b:
@@ -642,7 +748,7 @@ func step(source: int,dose_lps: float,rates: PackedFloat64Array) -> bool:
     else:
         for i in range(packets.size()-1,-1,-1):
             var p:=packets[i]
-            if p.due>tick or edge_held(p.edge) or basin_held(p.b):
+            if p.due>tick or not packet_receivable(p):
                 continue
             var ids:=members(p.b)
             if _sum(ids)+int(p.ml)>_vol(ids,_cap(ids)):
@@ -724,7 +830,8 @@ func step(source: int,dose_lps: float,rates: PackedFloat64Array) -> bool:
     for m in moves:
         var e:=links[m.edge]
         if (streaming_forward and not e.reciprocal) or e.delay>0 or room(m.b)<int(m.ml):
-            packets.append({"edge":m.edge,"b":m.b,"ml":m.ml,"due":tick+maxi(1,int(e.delay))})
+            var travel:=maxi(1,int(e.delay))
+            packets.append({"edge":m.edge,"b":m.b,"ml":m.ml,"due":tick+travel,"travel_start":tick,"travel_ticks":travel,"start_fraction":0.0})
         else:
             var ids:=members(m.b)
             _distribute(ids,_sum(ids)+int(m.ml))

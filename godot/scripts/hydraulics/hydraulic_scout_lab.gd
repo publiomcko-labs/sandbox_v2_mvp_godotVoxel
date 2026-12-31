@@ -5558,7 +5558,7 @@ func _auto_archive() -> void:
     var leaves: Array[Dictionary]=[]
     for node: Dictionary in _auto.nodes:
         leaves.append({"mouths":node.mouths,"sections":node.sections,"routes":node.routes,"base":node.base,"flow_cache_receipt":node.control.cache_receipt})
-    var archive: Dictionary={"leaves":leaves,"revision":_auto.revision,"generation":_auto.generation,"profiles":l.profiles,"stocks":l.stocks,"links":l.links,"packets":l.packets,"flow_cache":l.flow_cache,"streaming_forward":l.streaming_forward,"edit_receipts":_auto.edit_receipts,"route_edit_receipts":_auto.route_edit_receipts,"quarantined_route_ml":l.quarantined_route_ml(),"held_basins":l.held_basins,"held_edges":l.held_edges,"history":l.history,"input_ml":l.input_ml,"tick":l.tick,"conserved":l.conserved()}
+    var archive: Dictionary={"leaves":leaves,"revision":_auto.revision,"generation":_auto.generation,"profiles":l.profiles,"stocks":l.stocks,"links":l.links,"packets":l.packets,"flow_cache":l.flow_cache,"streaming_forward":l.streaming_forward,"edit_receipts":_auto.edit_receipts,"route_edit_receipts":_auto.route_edit_receipts,"retired_route_receipts":_auto.retired_receipts,"quarantined_route_ml":l.quarantined_route_ml(),"held_basins":l.held_basins,"held_edges":l.held_edges,"history":l.history,"input_ml":l.input_ml,"tick":l.tick,"conserved":l.conserved()}
     file.store_var(archive)
     file.close()
     var readback:=FileAccess.open(path,FileAccess.READ)
