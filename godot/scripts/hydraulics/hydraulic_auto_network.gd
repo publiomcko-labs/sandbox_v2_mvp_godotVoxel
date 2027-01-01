@@ -354,19 +354,43 @@ func partition_leaf(id: int,children: Array[Dictionary],amounts: PackedInt64Arra
         total+=amounts[i]
     if total!=stocks[id]:
         return PackedInt32Array()
-    # A wet split adds one newly witnessed bidirectional local aperture
-    # atomically with the two accounts. This is not a new Scout route.
-    var saddle: Dictionary={}
+    # Every internal aperture is independently witnessed; install the
+    # entire connected graph together with the exact leaf accounts.
+    var saddles:Array[Dictionary]=[]
     if not wet.is_empty():
-        if children.size()!=2 or not outgoing.is_empty() or not children[0].get("partitioned_control",false) or not children[1].get("partitioned_control",false):
-            return PackedInt32Array()
-        var sill:=float(wet.get("sill_m",NAN))
-        saddle=INTERFACE.shared(wet.get("a",{}),wet.get("b",{}))
-        if saddle.is_empty() or not is_finite(sill) or absf(sill-float(saddle.control_m))>0.0001 or saddle.revision!=r or saddle.generation!=prior.generation:
-            return PackedInt32Array()
-        if float(saddle.level_m)!=STORAGE.cap_m(children[0]) or float(saddle.level_m)!=STORAGE.cap_m(children[1]) or absf(float(saddle.native_rating.floor_m)-sill)>0.0001:
-            return PackedInt32Array()
-        if minf(CURVE.level_at(children[0],amounts[0]),CURVE.level_at(children[1],amounts[1]))>=sill:
+        var specifications:Array=wet.get("links",[{"a_index":0,"b_index":1,"a":wet.get("a"),"b":wet.get("b"),"sill_m":wet.get("sill_m"),"cut_a":0,"cut_b":0}])
+        var adjacency:Dictionary={}
+        var seen_cuts:Dictionary={}
+        for spec in specifications:
+            var a:=int(spec.get("a_index",-1))
+            var b:=int(spec.get("b_index",-1))
+            var ca:=int(spec.get("cut_a",-1))
+            var cb:=int(spec.get("cut_b",-1))
+            if a<0 or b<0 or a>=children.size() or b>=children.size() or a==b or ca<0 or cb<0 or seen_cuts.has(Vector2i(a,ca)) or seen_cuts.has(Vector2i(b,cb)) or not children[a].get("partitioned_control",false) or not children[b].get("partitioned_control",false):
+                return PackedInt32Array()
+            seen_cuts[Vector2i(a,ca)]=true
+            seen_cuts[Vector2i(b,cb)]=true
+            var sill:=float(spec.get("sill_m",NAN))
+            var joint:=INTERFACE.shared(spec.get("a",{}),spec.get("b",{}))
+            if joint.is_empty() or not is_finite(sill) or absf(sill-float(joint.control_m))>0.0001 or joint.revision!=r or joint.generation!=prior.generation:
+                return PackedInt32Array()
+            if float(joint.level_m)!=STORAGE.cap_m(children[a]) or float(joint.level_m)!=STORAGE.cap_m(children[b]) or absf(float(joint.native_rating.floor_m)-sill)>0.0001 or minf(CURVE.level_at(children[a],amounts[a]),CURVE.level_at(children[b],amounts[b]))>=sill:
+                return PackedInt32Array()
+            if not adjacency.has(a):
+                adjacency[a]=[]
+            if not adjacency.has(b):
+                adjacency[b]=[]
+            adjacency[a].append(b)
+            adjacency[b].append(a)
+            saddles.append({"spec":spec,"shared":joint})
+        var reached:Dictionary={0:true}
+        var queue:Array=[0]
+        while not queue.is_empty():
+            for j in adjacency.get(queue.pop_front(),[]):
+                if not reached.has(j):
+                    reached[j]=true
+                    queue.append(j)
+        if reached.size()!=children.size():
             return PackedInt32Array()
     # Verify a complete map before modifying a single stock, edge or
     # packet. Recheck receipt identity, exact endpoint and revision.
@@ -490,13 +514,15 @@ func partition_leaf(id: int,children: Array[Dictionary],amounts: PackedInt64Arra
         sources.append(record)
     held_basins.erase(id)
     var saddle_edge:=-1
-    if not saddle.is_empty():
-        saddle_edge=links.size()
-        var proof: Dictionary={"revision":r,"generation":prior.generation,"section":wet.a.duplicate(true),"reciprocal_section":wet.b.duplicate(true),"shared_section":saddle}
-        # No separate mouth or external trajectory: the actual two-sided
-        # native aperture is the rate authority for both directions.
-        links.append({"a":ids[0],"b":ids[1],"port":0,"sill":wet.sill_m,"delay":0,"reciprocal":true,"internal":false,"wet_saddle":true,"q_lps":0.0,"sent_ml":0,"delivered_ml":0,"remainder":0.0,"waiting_ml":0,"cache_sent_ml":0,"receipt":proof})
-    history.append({"id":history.size()+1,"kind":"EDIT_CAP_PARTITION" if saddle_edge<0 else "EDIT_WET_PARTITION","tick":tick,"edge":saddle_edge,"members":Array(ids),"leaves":[prior_leaf],"interface":{} if saddle_edge<0 else links[saddle_edge].duplicate(true),"head_m":head,"stock_ml":total,"transit_ml":transit_ml(),"child_stocks_ml":amounts.duplicate(),"incoming_attribution":attributed,"outgoing_attribution":sources,"revision":r})
+    var saddle_edges:Array[int]=[]
+    for entry in saddles:
+        var spec:Dictionary=entry.spec
+        if saddle_edge<0:
+            saddle_edge=links.size()
+        saddle_edges.append(links.size())
+        var proof:Dictionary={"revision":r,"generation":prior.generation,"section":spec.a.duplicate(true),"reciprocal_section":spec.b.duplicate(true),"shared_section":entry.shared}
+        links.append({"a":ids[int(spec.a_index)],"b":ids[int(spec.b_index)],"port":-1,"sill":spec.sill_m,"delay":0,"reciprocal":true,"internal":false,"wet_saddle":true,"wet_family_size":ids.size(),"wet_cut_a":int(spec.cut_a),"wet_cut_b":int(spec.cut_b),"q_lps":0.0,"sent_ml":0,"delivered_ml":0,"remainder":0.0,"waiting_ml":0,"cache_sent_ml":0,"receipt":proof})
+    history.append({"id":history.size()+1,"kind":"EDIT_CAP_PARTITION" if saddle_edge<0 else "EDIT_WET_PARTITION","tick":tick,"edge":saddle_edge,"saddle_edges":saddle_edges,"members":Array(ids),"leaves":[prior_leaf],"interface":{} if saddle_edge<0 else links[saddle_edge].duplicate(true),"head_m":head,"stock_ml":total,"transit_ml":transit_ml(),"child_stocks_ml":amounts.duplicate(),"incoming_attribution":attributed,"outgoing_attribution":sources,"revision":r})
     return ids
 
 # Atomic inverse of cap partition, only with current native union proof.
@@ -822,6 +848,99 @@ func commit_wet_saddle_edit(edge:int,r:int,next:Array[Dictionary],amounts:Packed
         held_edges.erase(edge)
     return conserved()
 
+# Atomic multi-owner graph revision, including the existing external
+# forward cohorts. Validate all accounts, all seams and every ordinary
+# edge before publishing any model profile or rating.
+func commit_wet_family_edit(ids:Array,next:Array[Dictionary],amounts:PackedInt64Array,seams:Dictionary,ordinary:Dictionary,r:int)->bool:
+    if ids.size()<2 or ids.size()>8 or ids.size()!=next.size() or ids.size()!=amounts.size() or not conserved():
+        return false
+    for id in ids:
+        if int(id)<0 or int(id)>=profiles.size():
+            return false
+    var members_seen:Dictionary={}
+    var g:=int(profiles[int(ids[0])].generation)
+    for k in ids.size():
+        var id:=int(ids[k])
+        var p:=next[k]
+        var group:Array[int]=[id]
+        if members_seen.has(id) or not basin_held(id) or members(id).size()!=1 or stocks[id]!=amounts[k] or profiles[id].revision!=r-1 or profiles[id].generation!=g or flow_cache[id]!=0 or cache_edges.has(id):
+            return false
+        members_seen[id]=true
+        if not valid_curve(p) or p.get("revision")!=r or p.get("generation")!=g or not p.get("partitioned_control",false) or p.get("partitioned_water",false) or stocks[id]+_reserved(group)>int(p.capacity_ml):
+            return false
+    var verified:Dictionary={}
+    var ordinary_count:=0
+    for j in links.size():
+        var link:=links[j]
+        var a:=ids.find(int(link.a))
+        var b:=ids.find(int(link.b))
+        if a<0 and b<0:
+            continue
+        if link.get("wet_saddle",false):
+            var entry:Dictionary=seams.get(j,{})
+            if a<0 or b<0 or int(link.get("wet_family_size",0))!=ids.size() or entry.is_empty() or not held_edges.has(j) or link.internal or link.get("interface_edit_pending",-1)!=r or link.waiting_ml!=0 or link.has("reverse_edge") or link.has("superseded_by"):
+                return false
+            var sa:Dictionary=entry.a
+            var sb:Dictionary=entry.b
+            var sill:=float(entry.get("sill_m",NAN))
+            if not is_finite(sill) or float(sa.level_m)!=STORAGE.cap_m(next[a]) or float(sb.level_m)!=STORAGE.cap_m(next[b]):
+                return false
+            var proof:=INTERFACE.edited(sa,sb,link.receipt.section,link.receipt.reciprocal_section,sill,r,g)
+            if proof.get("status")!=("CLOSED" if entry.closed else "OPEN"):
+                return false
+            if not entry.closed and (absf(float(proof.shared.control_m)-sill)>0.0001 or absf(float(proof.shared.native_rating.floor_m)-sill)>0.0001):
+                return false
+            verified[j]=proof
+        else:
+            ordinary_count+=1
+            var proof:Dictionary=ordinary.get(j,{})
+            var path:PackedVector3Array=link.receipt.get("route",PackedVector3Array())
+            if (a>=0 and b>=0) or proof.is_empty() or link.reciprocal or link.internal or link.get("route_retired",false) or link.has("superseded_by") or link.has("reverse_edge") or link.get("reciprocal_pending",false) or path.size()<2 or proof.get("revision")!=r or proof.get("generation")!=g or proof.get("held")!=held_edges.has(j):
+                return false
+            var peer:=int(link.b if a>=0 else link.a)
+            if basin_held(peer) or profiles[peer].revision!=r or profiles[peer].generation!=g:
+                return false
+            if b>=0 and proof.get("endpoint",Vector3.INF)!=path[-1]:
+                return false
+            if a>=0:
+                var section:Dictionary=proof.get("section",{})
+                if proof.get("launch",Vector3.INF)!=path[0] or section.get("revision")!=r or section.get("generation")!=g or section.get("port_identity",Vector2i(link.a,link.port))!=link.get("source_port_identity",Vector2i(link.a,link.port)):
+                    return false
+    if verified.size()!=seams.size() or ordinary_count!=ordinary.size():
+        return false
+    for packet in packets:
+        if seams.has(int(packet.edge)):
+            return false
+        if ordinary.has(int(packet.edge)) and (packet.b!=links[int(packet.edge)].b or packet.get("legacy_forward",false) or packet.get("retired_suffix",false) or packet.has("anchor_fraction")):
+            return false
+    for k in ids.size():
+        profiles[int(ids[k])]=next[k].duplicate(true)
+        held_basins.erase(int(ids[k]))
+    for j in seams:
+        var entry:Dictionary=seams[j]
+        var proof:Dictionary=verified[j]
+        var link:=links[int(j)]
+        var audit:Array=link.get("interface_edit_history",[])
+        audit.append({"revision":r,"tick":tick,"previous":link.receipt.duplicate(true),"result":proof.status,"stocks_ml":amounts.duplicate()})
+        link.interface_edit_history=audit
+        link.receipt={"revision":r,"generation":g,"section":entry.a.duplicate(true),"reciprocal_section":entry.b.duplicate(true),"interface_edit_status":proof.status}
+        link.sill=entry.sill_m
+        link.erase("interface_edit_pending")
+        if entry.closed:
+            held_edges[j]=true
+        else:
+            link.receipt.shared_section=proof.shared
+            held_edges.erase(j)
+    for j in ordinary:
+        var link:=links[int(j)]
+        if held_edges.has(j):
+            continue
+        if ordinary[j].has("section"):
+            link.receipt.section=ordinary[j].section.duplicate(true)
+            link.sill=float(ordinary[j].section.control_m)
+        link.receipt.revision=r
+    return conserved()
+
 # Qualification, not a simulation rule: require two actual forward
 # deliveries A -> B -> C across three distinct leaf IDs. A return to A,
 # empty preview, packets in flight or reciprocal aggregate counters alone
@@ -1128,6 +1247,8 @@ func _guard_wet_pairs(source:int,dose_lps:float,rates:PackedFloat64Array)->void:
 
 func try_merge(edge: int,before_step: PackedInt64Array=PackedInt64Array()) -> bool:
     var e:=links[edge]
+    if e.get("wet_family_size",0)>2:
+        return false # finite multi-link exchange, no unproved instantaneous group
     if edge_held(edge) or e.internal or not e.reciprocal or e.delay!=0 or e.get("dynamic_reject_tick",-1)==tick:
         return false
     var reverse:=int(e.get("reverse_edge",-1))

@@ -114,7 +114,7 @@ func terrain_edit(bounds: AABB,next_revision: int,command: int) -> bool:
         return false
     var dirty:=AABB(bounds.position.floor(),bounds.end.ceil()-bounds.position.floor()).grow(0.001)
     var hits:=edit_index.hits(dirty)
-    edit_event={"bounds":bounds,"revision":next_revision,"command":command,"started":Time.get_ticks_msec(),"hits":hits,"patches":{},"mouth_hits":{},"blocked":{},"interfaces":{},"wet_interfaces":{},"staged":{},"before_ml":ledger.input_ml,"prior_held_edges":ledger.held_edges.duplicate()}
+    edit_event={"bounds":bounds,"revision":next_revision,"command":command,"started":Time.get_ticks_msec(),"hits":hits,"patches":{},"mouth_hits":{},"blocked":{},"interfaces":{},"wet_interfaces":{},"wet_families":{},"staged":{},"before_ml":ledger.input_ml,"prior_held_edges":ledger.held_edges.duplicate()}
     edit_tasks.clear()
     # Unpublished observations are epoch-bound. Re-arm only the active
     # candidate and failed anchors intersecting this actual edit.
@@ -185,6 +185,7 @@ func terrain_edit(bounds: AABB,next_revision: int,command: int) -> bool:
         var edge: Dictionary=ledger.links[j]
         if edge.reciprocal and not edge.get("route_retired",false) and (affected.has(edge.a) or affected.has(edge.b)):
             interface_hits[j]=true
+    _begin_wet_family_edits(affected,interface_hits,next_revision)
     for j in interface_hits:
         _begin_interface_edit(j,next_revision)
     for edge in edit_event.wet_interfaces:
@@ -262,7 +263,7 @@ func _hold_mouth_edge(id: int,port: int) -> void:
         port=int(n.sections[port].get("alias_of",port))
     for i in ledger.links.size():
         var e: Dictionary=ledger.links[i]
-        if e.get("route_retired",false):
+        if e.get("route_retired",false) or e.get("wet_saddle",false):
             continue
         if (e.a==id and e.port==port) or (e.b==id and int(e.receipt.get("receiver_port",-1))==port):
             ledger.held_edges[i]=true
@@ -979,7 +980,7 @@ func _partition_incoming(id: int,models: Array,e: Dictionary) -> Dictionary:
 # Complete cut-to-child proof. Native IDs are mask coordinates, stable
 # across a split; adapter port identity is separate from the new dense
 # child-local array slot. No new launch/cut is invented here.
-func _partition_outlets(id: int,models: Array,e: Dictionary)->Dictionary:
+func _partition_outlets(id: int,models: Array,e: Dictionary,internal_cuts:Dictionary={})->Dictionary:
     var n:=nodes[id]
     var r:=int(e.revision)
     var per_child: Array=[]
@@ -997,6 +998,8 @@ func _partition_outlets(id: int,models: Array,e: Dictionary)->Dictionary:
             return {"ok":false}
         for cut: Dictionary in receipt.sections:
             var cut_id:=int(cut.get("cut_id",-1))
+            if internal_cuts.has(Vector2i(i,cut_id)):
+                continue
             if cut_id<0 or by_cut.has(cut_id) or float(cut.area_m2)<=0.0:
                 return {"ok":false}
             by_cut[cut_id]={"child":i,"cut":cut}
@@ -1150,6 +1153,56 @@ func _wet_saddle_proof(models:Array,profiles:Array[Dictionary],sill:float,r:int)
         return {}
     return {"a":sides[0],"b":sides[1],"sill_m":sill}
 
+# A native face receipt is selected by stable child-local cut coordinate,
+# not the order of a dense mouth list. Closed receipts have zero area.
+func _wet_side(model:RefCounted,p:Dictionary,cut_id:int,sill:float,r:int,old:Dictionary={})->Dictionary:
+    if not model.has_method("network_cut_receipts"):
+        return {}
+    var receipt:Dictionary=model.network_cut_receipts(r,generation)
+    if receipt.get("status")!="OBSERVED_NATIVE_CUTS" or receipt.get("revision")!=r or receipt.get("generation")!=generation:
+        return {}
+    for c:Dictionary in receipt.sections:
+        if c.get("cut_id",-1)!=cut_id:
+            continue
+        if not c.get("local_face",false):
+            return {}
+        var at:Vector2=c.anchor_xz
+        var forward:Vector2=c.forward
+        if not at.is_finite() or not forward.is_finite() or absf(forward.length()-1.0)>0.0001:
+            return {}
+        var anchor:=Vector3(at.x,sill,at.y)
+        if not old.is_empty():
+            anchor=old.anchor
+            if at!=Vector2(anchor.x,anchor.z) or forward!=old.forward:
+                return {}
+        var rating:=RATING.prepare(c.faces,float(c.area_m2))
+        if rating.is_empty():
+            return {}
+        return {"anchor":anchor,"forward":forward,"normal":Vector2(-forward.y,forward.x),"control_m":sill,"sill_m":sill,"level_m":STORAGE.cap_m(p),"native_faces":c.faces,"native_rating":rating,"revision":r,"generation":generation}
+    return {}
+
+func _wet_family_proof(models:Array,profiles:Array[Dictionary],raw:Array,r:int)->Dictionary:
+    var links:Array[Dictionary]=[]
+    var internal:Dictionary={}
+    for item:Dictionary in raw:
+        var a:=int(item.get("a",-1))
+        var b:=int(item.get("b",-1))
+        var ca:=int(item.get("cut_a",-1))
+        var cb:=int(item.get("cut_b",-1))
+        var sill:=float(item.get("sill_m",NAN))
+        if a<0 or b<0 or a>=models.size() or b>=models.size() or a==b or ca<0 or cb<0 or not is_finite(sill) or item.get("closed",false) or internal.has(Vector2i(a,ca)) or internal.has(Vector2i(b,cb)):
+            return {}
+        var sa:=_wet_side(models[a],profiles[a],ca,sill,r)
+        var sb:=_wet_side(models[b],profiles[b],cb,sill,r)
+        if sa.is_empty() or sb.is_empty() or INTERFACE.shared(sa,sb).is_empty():
+            return {}
+        internal[Vector2i(a,ca)]=true
+        internal[Vector2i(b,cb)]=true
+        links.append({"a_index":a,"b_index":b,"cut_a":ca,"cut_b":cb,"a":sa,"b":sb,"sill_m":sill})
+    # Exhaustive receipt inventory: a new internal cut must be represented
+    # exactly once in the network, and external cuts handled separately.
+    return {"links":links,"internal":internal} if not links.is_empty() else {}
+
 func _publish_cap_partition(id: int,candidate: RefCounted,e: Dictionary,receipt: Dictionary) -> bool:
     if not _partition_enabled(id,e):
         return false
@@ -1158,7 +1211,7 @@ func _publish_cap_partition(id: int,candidate: RefCounted,e: Dictionary,receipt:
     var wet_split:bool=split.get("status")=="OBSERVED_WET_CHILDREN"
     if split.get("status")!="OBSERVED_CAP_CHILDREN" and not wet_split:
         return false
-    if wet_split and (not nodes[id].base or receipt.get("reason")!="WET_SADDLE_CHILDREN"):
+    if wet_split and receipt.get("reason")!="WET_SADDLE_CHILDREN":
         return false
     var models: Array=split.get("models",[])
     var amounts: PackedInt64Array=split.get("stock_ml",PackedInt64Array())
@@ -1183,17 +1236,29 @@ func _publish_cap_partition(id: int,candidate: RefCounted,e: Dictionary,receipt:
     if not incoming.ok:
         receipt.reason="CAP_SPLIT_INCOMING_ENDPOINT_UNPROVEN"
         return false
-    var outlets:=_partition_outlets(id,models,e)
+    var had_cuts:bool=not nodes[id].base
+    var wet:Dictionary={}
+    var internal:Dictionary={}
+    var generalized:bool=wet_split and split.has("wet_links") and (models.size()>2 or had_cuts)
+    if wet_split:
+        if generalized:
+            wet=_wet_family_proof(models,profiles,split.wet_links,r)
+            internal=wet.get("internal",{})
+        else:
+            wet=_wet_saddle_proof(models,profiles,float(split.get("sill_m",NAN)),r)
+        if wet.is_empty() or not is_finite(float(split.get("sill_m",NAN))) or not is_equal_approx(float(split.sill_m),float(receipt.get("split_sill",NAN))):
+            receipt.reason="WET_SADDLE_INTERFACE_UNPROVEN"
+            return false
+    if generalized and not had_cuts:
+        for k in models.size():
+            var native:Dictionary=models[k].network_cut_receipts(r,generation)
+            for cut:Dictionary in native.get("sections",[]):
+                if not internal.has(Vector2i(k,int(cut.cut_id))):
+                    return false
+    var outlets:=_partition_outlets(id,models,e,internal)
     if not outlets.ok:
         receipt.reason="CAP_SPLIT_OUTLET_PROOF_UNAVAILABLE"
         return false
-    var had_cuts: bool=not nodes[id].base
-    var wet:Dictionary={}
-    if wet_split:
-        wet=_wet_saddle_proof(models,profiles,float(split.get("sill_m",NAN)),r)
-        if wet.is_empty() or float(wet.sill_m)!=float(receipt.get("split_sill",NAN)):
-            receipt.reason="WET_SADDLE_INTERFACE_UNPROVEN"
-            return false
     var ids:=ledger.partition_leaf(id,profiles,amounts,r,incoming.edges,outlets.edges,wet)
     if ids.is_empty():
         return false
@@ -1232,12 +1297,17 @@ func _publish_cap_partition(id: int,candidate: RefCounted,e: Dictionary,receipt:
         else:
             _rebind_control(ids[i],e)
     if wet_split:
+        var saddle_edges:Array=ledger.history[-1].saddle_edges
         for child in ids:
             nodes[child].erase("partition_family")
             nodes[child].partition_cap_locked=true
-            nodes[child].wet_saddle_edge=ledger.links.size()-1
-        receipt["saddle_edge"]=ledger.links.size()-1
-        print("HYD_LAB AUTO_EDIT_WET_PARTITION PASS parent=",id+1," children=",ids," stock_ml=",amounts," sill_m=",wet.sill_m," revision=",r," conserved=",ledger.conserved())
+            if generalized:
+                nodes[child].wet_family={"ids":Array(ids),"edges":saddle_edges.duplicate()}
+            else:
+                nodes[child].wet_saddle_edge=int(saddle_edges[0])
+        receipt["saddle_edge"]=int(saddle_edges[0])
+        receipt["saddle_edges"]=saddle_edges
+        print("HYD_LAB AUTO_EDIT_WET_PARTITION PASS parent=",id+1," children=",ids," stock_ml=",amounts," sill_m=",split.sill_m," saddles=",saddle_edges.size()," revision=",r," conserved=",ledger.conserved())
     if had_cuts:
         _interface_checked.clear()
     receipt["outgoing_attribution"]=ledger.history[-1].outgoing_attribution
@@ -1513,6 +1583,224 @@ func _wet_edit_sections(models:Array,profiles:Array[Dictionary],edge:int,r:int,s
         sides.append({"anchor":at,"forward":old[k].forward,"normal":old[k].normal,"control_m":sill,"sill_m":sill,"level_m":STORAGE.cap_m(profiles[k]),"native_faces":c.faces,"native_rating":rating,"revision":r,"generation":generation})
     return sides
 
+# General wet families are one transaction even when only one seam was
+# edited. No sibling is allowed to rebase or publish a partial model.
+func _begin_wet_family_edits(affected:Dictionary,interface_hits:Dictionary,r:int)->void:
+    for id in affected.keys():
+        var family:Dictionary=nodes[int(id)].get("wet_family",{})
+        if family.is_empty() or edit_event.wet_families.has(int(family.ids[0])):
+            continue
+        var pending:=false
+        for owner in family.ids:
+            if ledger.basin_held(int(owner)):
+                pending=true
+        for j in family.edges:
+            if ledger.links[int(j)].has("interface_edit_pending"):
+                pending=true
+        if not pending:
+            for j in family.edges:
+                if not ledger.begin_interface_edit(int(j),r):
+                    pending=true
+        for owner in family.ids:
+            affected[int(owner)]=true
+            edit_event.patches[int(owner)]=true
+            if pending:
+                edit_event.blocked[int(owner)]="WET_FAMILY_PRIOR_PENDING"
+            _hold_group(int(owner),"EDIT_WET_FAMILY")
+        for j in family.edges:
+            interface_hits.erase(int(j))
+        edit_event.wet_families[int(family.ids[0])]={"family":family,"attempts":0}
+
+# Preserve external mouth inventory and route identity; no new cut or
+# trajectory is authorized by reissuing the native activation/rating.
+func _wet_family_outlets(id:int,model:RefCounted,r:int)->Dictionary:
+    var n:=nodes[id]
+    var items:Array=[]
+    if n.base:
+        return {"ok":true,"items":items}
+    var native:Dictionary=model.network_cut_receipts(r,generation)
+    if native.get("status")!="OBSERVED_NATIVE_CUTS" or native.get("revision")!=r or native.get("generation")!=generation:
+        return {"ok":false}
+    for j in n.sections.size():
+        var old:Dictionary=n.sections[j]
+        var cut_id:=int(old.get("native_cut_id",-1))
+        var section:Dictionary={}
+        for cut:Dictionary in native.sections:
+            if int(cut.get("cut_id",-1))!=cut_id:
+                continue
+            var anchor:Vector3=old.anchor
+            if cut.anchor_xz!=Vector2(anchor.x,anchor.z) or cut.forward!=old.forward or absf(float(cut.area_m2)-float(old.native_rating.area_m2))>0.00005:
+                return {"ok":false}
+            var rating:=RATING.prepare(cut.faces,float(cut.area_m2))
+            if rating.is_empty() or rating.area_m2<=0.0:
+                return {"ok":false}
+            section=old.duplicate(true)
+            section.native_faces=cut.faces
+            section.native_rating=rating
+            section.revision=r
+            section.control_m=maxf(float(old.control_m),float(rating.floor_m))
+            if section.control_m>=float(section.level_m):
+                return {"ok":false}
+        var key:=Vector2i(id,j)
+        if section.is_empty() or not ports.has(key) or j>=n.control.jobs.size():
+            return {"ok":false}
+        items.append({"section":section,"mouth":n.mouths[j].duplicate(true),"path":n.routes[j],"job":n.control.jobs[j],"port_state":ports[key].duplicate(true),"repair":route_repairs.get(key,{})})
+    return {"ok":true,"items":items}
+
+func _try_wet_family_edit(e:Dictionary)->bool:
+    if e.wet_families.is_empty():
+        return false
+    var key:int=e.wet_families.keys()[0]
+    var item:Dictionary=e.wet_families[key]
+    var ids:Array=item.family.ids
+    var edges:Array=item.family.edges
+    var r:=int(e.revision)
+    var p:Dictionary=ledger.profiles[key]
+    var lo:=Vector3i(e.bounds.position.floor())
+    var hi:=Vector3i(e.bounds.end.ceil())
+    var origin:Vector3i=p.origin
+    var last:=origin+Vector3i(p.size)-Vector3i.ONE
+    var a:Vector3i=item.get("a",(lo-Vector3i.ONE).max(origin))
+    var b:Vector3i=item.get("b",(hi+Vector3i.ONE).min(last))
+    var size:=b-a+Vector3i.ONE
+    var receipt:Dictionary={"status":"INCONCLUSIVE","reason":"WET_FAMILY_CAPTURE_OR_OWNERSHIP"}
+    var amounts:=PackedInt64Array()
+    var old_models:Array=[]
+    var allowed:=true
+    for id in ids:
+        amounts.append(ledger.stocks[int(id)])
+        old_models.append(nodes[int(id)].model)
+        if e.blocked.has(int(id)):
+            allowed=false
+    var ok:=false
+    if allowed and old_models[0].has_method("network_wet_saddle_patch") and not (a==origin and b==last) and mini(size.x,mini(size.y,size.z))>=3 and maxi(size.x,maxi(size.y,size.z))<=64 and (size.x-1)*(size.y-1)*(size.z-1)<=3072:
+        var f:Dictionary=geo.capture_field(a,size)
+        if f.get("available",false) and f.get("revision")==r and f.get("generation")==generation and f.get("origin")==a and f.get("size")==size:
+            receipt=old_models[0].network_wet_saddle_patch(old_models,amounts,f.bytes,a,size,r,generation,lo,hi)
+            if receipt.get("frontier_known",false) and int(item.attempts)<4:
+                var frontier:Vector3i=receipt.frontier
+                var na:Vector3i=a.min(frontier-Vector3i.ONE).max(origin)
+                var nb:Vector3i=b.max(frontier+Vector3i(2,2,2)).min(last)
+                if na!=a or nb!=b:
+                    item.a=na
+                    item.b=nb
+                    item.attempts+=1
+                    return true
+            if receipt.get("status") in ["WET_FAMILY_PATCHED","WET_PAIR_PATCHED"] and receipt.get("stock_ml")==amounts:
+                var models:Array=receipt.get("models",[])
+                var profiles:Array[Dictionary]=[]
+                var inventory:Array=[]
+                var valid:bool=models.size()==ids.size()
+                for k in models.size():
+                    if not valid or not is_instance_valid(models[k]):
+                        valid=false
+                        break
+                    var np:Dictionary=models[k].storage_profile(r,generation)
+                    var seed:Vector3=np.get("hydraulic_anchor",Vector3.INF)
+                    if not STORAGE.valid(np) or not seed.is_finite() or not models[k].water_contains(r,generation,seed):
+                        valid=false
+                        break
+                    for j in k:
+                        if models[k].water_overlaps(models[j]):
+                            valid=false
+                    for j in nodes.size():
+                        if ids.has(j) or ledger.retired_basins.has(j) or not EDIT_INDEX.profile_box(np).intersects(EDIT_INDEX.profile_box(ledger.profiles[j])):
+                            continue
+                        if ledger.profiles[j].revision!=r or models[k].water_overlaps(nodes[j].model):
+                            valid=false
+                    var external:=_wet_family_outlets(int(ids[k]),models[k],r)
+                    if not external.ok:
+                        valid=false
+                        break
+                    inventory.append(external.items)
+                    profiles.append(np)
+                var seam_proofs:Dictionary={}
+                var ordinary:Dictionary={}
+                if valid:
+                    for native:Dictionary in receipt.get("wet_links",[]):
+                        var ai:=int(native.get("a",-1))
+                        var bi:=int(native.get("b",-1))
+                        var sill:=float(native.get("sill_m",NAN))
+                        if ai<0 or bi<0 or ai>=ids.size() or bi>=ids.size() or not is_finite(sill):
+                            valid=false
+                            break
+                        var matched:=-1
+                        for j in edges:
+                            var link:Dictionary=ledger.links[int(j)]
+                            if link.a==ids[ai] and link.b==ids[bi] and int(link.wet_cut_a)==int(native.cut_a) and int(link.wet_cut_b)==int(native.cut_b):
+                                matched=int(j)
+                        if matched<0 or seam_proofs.has(matched):
+                            valid=false
+                            break
+                        var old:Dictionary=ledger.links[matched].receipt
+                        var sa:=_wet_side(models[ai],profiles[ai],int(native.cut_a),sill,r,old.section)
+                        var sb:=_wet_side(models[bi],profiles[bi],int(native.cut_b),sill,r,old.reciprocal_section)
+                        if sa.is_empty() or sb.is_empty():
+                            valid=false
+                            break
+                        seam_proofs[matched]={"a":sa,"b":sb,"sill_m":sill,"closed":native.closed}
+                    valid=valid and seam_proofs.size()==edges.size()
+                if valid:
+                    for j in ledger.links.size():
+                        var link:Dictionary=ledger.links[j]
+                        var ai:=ids.find(int(link.a))
+                        var bi:=ids.find(int(link.b))
+                        if edges.has(j) or (ai<0 and bi<0):
+                            continue
+                        var path:PackedVector3Array=link.receipt.get("route",PackedVector3Array())
+                        if path.size()<2 or link.reciprocal or link.internal or (ai>=0 and bi>=0):
+                            valid=false
+                            break
+                        var proof:Dictionary={"revision":r,"generation":generation,"held":ledger.held_edges.has(j)}
+                        if bi>=0:
+                            for k in models.size():
+                                if models[k].water_contains(r,generation,path[-1])!=(k==bi):
+                                    valid=false
+                            proof.endpoint=path[-1]
+                        if ai>=0:
+                            var slot:=int(link.port)
+                            if slot<0 or slot>=inventory[ai].size():
+                                valid=false
+                                break
+                            var section:Dictionary=inventory[ai][slot].section
+                            var launch:Vector3=path[0]
+                            var offset:=Vector2(launch.x-section.anchor.x,launch.z-section.anchor.z)
+                            if not launch.is_finite() or absf(offset.dot(section.forward))>0.0001 or not RATING.supports(section.native_faces,offset.dot(section.normal),launch.y,float(section.level_m)):
+                                valid=false
+                            proof.launch=launch
+                            proof.section=section
+                        ordinary[j]=proof
+                if valid:
+                    ok=ledger.commit_wet_family_edit(ids,profiles,amounts,seam_proofs,ordinary,r)
+                if ok:
+                    for k in ids.size():
+                        var id:=int(ids[k])
+                        var n:=nodes[id]
+                        n.model=models[k]
+                        n.history_models.append(models[k])
+                        n.control_seed=profiles[k].hydraulic_anchor
+                        n.rest=n.control_seed
+                        n.render_head=NAN
+                        n.fault=""
+                        _install_partition_ports(id,inventory[k],profiles[k],models[k],n.control_seed,amounts[k],e)
+                    print("HYD_LAB AUTO_WET_FAMILY_EDIT PASS revision=",r," owners=",ids," saddles=",edges," external_edges=",ordinary.size()," stocks_ml=",amounts," conserved=",ledger.conserved())
+                else:
+                    receipt.reason="WET_FAMILY_NETWORK_PROOF_UNAVAILABLE"
+        elif Time.get_ticks_msec()-int(e.started)<10000:
+            return true
+    if not ok:
+        for id in ids:
+            _hold_group(int(id),"EDIT_PENDING_"+str(receipt.reason))
+    receipt.erase("models")
+    var total:=0
+    for amount in amounts:
+        total+=amount
+    edit_receipts.append({"revision":r,"basin":key,"accepted":ok,"stock_before_ml":total,"stock_after_ml":total,"receipt":receipt,"conserved":ledger.conserved()})
+    for id in ids:
+        edit_tasks.erase(int(id))
+    e.wet_families.erase(key)
+    return true
+
 func _try_wet_saddle_edit(e:Dictionary)->bool:
     if e.wet_interfaces.is_empty():
         return false
@@ -1730,6 +2018,8 @@ func edit_work() -> bool:
         for field in ["section","shared_section","reciprocal_section"]:
             if link.receipt.has(field):
                 _retag_section(link.receipt[field],r)
+    if _try_wet_family_edit(e):
+        return false
     if _try_wet_saddle_edit(e):
         return false
     if not e.get("rejoin_attempted",false):

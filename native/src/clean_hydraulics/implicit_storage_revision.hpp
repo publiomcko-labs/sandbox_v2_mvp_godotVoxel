@@ -188,7 +188,23 @@ class ImplicitStorageRevision {
     std::vector<std::int64_t> network_child_stocks_;
     std::optional<double> network_wet_sill_;
     bool wet_saddle_child_=false; // finite interface: edits require a new joint proof
-    std::shared_ptr<const int> wet_family_; // identity only, never a historical parent
+public:
+    struct WetLink {std::size_t a,b,ca,cb;double sill;bool closed;};
+private:
+    struct WetFamily {std::size_t count;std::vector<WetLink> links;std::size_t external_cuts;};
+    std::shared_ptr<const WetFamily> wet_family_; // immutable topology identity
+    std::vector<WetLink> network_wet_links_;
+    static double cut_floor(const CutRecord& rec,std::size_t j){
+        double floor=inf;
+        const auto& f=rec.faces[j];
+        for(std::size_t i=0;i<f.size();i+=7)floor=std::min(floor,std::max(std::min({f[i+1],f[i+3],f[i+5]}),f[i+6]));
+        return floor;
+    }
+    static bool same_cut_geometry(const CutRecord& a,const CutRecord& b,std::size_t j){
+        if(std::abs(a.areas[j]-b.areas[j])>1e-8||a.faces[j].size()!=b.faces[j].size())return false;
+        for(std::size_t i=0;i<a.faces[j].size();++i)if(i%7!=6&&std::abs(a.faces[j][i]-b.faces[j][i])>1e-8)return false;
+        return true;
+    }
     int wet_slot_=-1;
     ImplicitStorageRevision()=default;
     std::size_t parts_=0;
@@ -779,17 +795,14 @@ private:
         r.anchor_changed=r.anchor_before!=r.anchor_after;
         r.status="PARTITIONED";r.reason="CAP_DISCONNECTED_CHILDREN";return r;
     }
-    // Binary wet-saddle partition on a proven native lattice face. The
-    // cap-connected graph, including every dry fragment, is partitioned
-    // exactly once. Only retained and locally rebuilt pieces are used.
-    // No invented separator across a lower free portal is accepted.
+    // Partition the complete retained cap graph into proven native-face
+    // regions. Multiple independent cuts can meet at dry banks; no guessed
+    // wet separator, disconnected dry fragment or unowned outlet is allowed.
     Receipt wet_split(Receipt r,const Graph& after,const std::vector<double>& nd,
                       const std::vector<std::pair<const Piece*,std::size_t>>& exterior,
                       const Sdf16Capture& f,std::int64_t stock) {
         r.reason="WET_SADDLE_OWNERSHIP_UNPROVEN";
-        if(stock<=0||!retained_cuts_.empty()||partition_||split_family_||wet_saddle_child_)return r;
-        // Each old wet fragment must survive (e.g. excavation); do not
-        // resolve the fate of water displaced by a solid wall here.
+        if(stock<=0||partition_||split_family_||wet_saddle_child_)return r;
         std::vector<const Piece*> parts;
         std::vector<long double> weights;
         for(std::size_t i=0;i<after.pieces.size();++i)if(std::isfinite(nd[i])){
@@ -810,17 +823,27 @@ private:
         if(prior_wet<=0||std::abs(prior_wet-surviving)>1e-8L*std::max(1.0L,prior_wet)){
             r.reason="WET_SADDLE_DISPLACED_STOCK_UNPROVEN";return r;
         }
+        using Id=std::pair<Root,int>;
         using Port=std::pair<std::size_t,const B::Portal*>;
-        std::map<Face,std::vector<Port>> portals;
-        std::set<std::pair<Root,int>> ids;
+        std::map<std::pair<Face,std::uint32_t>,std::vector<Port>> portals;
+        std::map<Id,std::size_t> ids;
         const auto low=[](const Piece& p){return double(p.root[1])+p.min_y;};
-        for(std::size_t i=0;i<parts.size();++i){
-            if(!ids.emplace(parts[i]->root,parts[i]->part).second)return r;
-            for(const auto& portal:parts[i]->portals)if(portal.level<cap())portals[portal.key].emplace_back(i,&portal);
-        }
+        for(std::size_t i=0;i<parts.size();++i)
+            if(!ids.emplace(Id{parts[i]->root,parts[i]->part},i).second)return r;
         struct Cross {std::size_t a,b;double h;};
         std::vector<Cross> edges;
-        std::map<std::pair<int,int>,double> seams;
+        using Plane=std::pair<int,int>;
+        std::map<Plane,double> seams;
+        for(std::size_t i=0;i<parts.size();++i)for(const auto& p:parts[i]->portals)if(p.level<cap()){
+            if(p.direct_part==-2){portals[{p.key,p.side_mask}].emplace_back(i,&p);continue;}
+            const auto it=ids.find({p.target,p.direct_part});
+            if(it==ids.end()||it->second==i||p.target!=parts[i]->root)return r;
+            const auto& other=*parts[it->second];
+            if(std::none_of(other.portals.begin(),other.portals.end(),[&](const auto& q){
+                return q.direct_part==parts[i]->part&&q.target==parts[i]->root&&same_level(q.level,p.level);
+            }))return r;
+            if(i<it->second)edges.push_back({i,it->second,p.level});
+        }
         for(const auto& [face,pair]:portals){
             (void)face;
             if(pair.size()!=2)return r;
@@ -828,114 +851,209 @@ private:
             if(a==b||parts[a]->root!=pb->target||parts[b]->root!=pa->target||!same_level(pa->level,pb->level))return r;
             edges.push_back({a,b,pa->level});
             for(int axis:{0,2})if(parts[a]->root[axis]!=parts[b]->root[axis]){
-                const auto key=std::pair{axis,std::max(parts[a]->root[axis],parts[b]->root[axis])};
+                const Plane key{axis,std::max(parts[a]->root[axis],parts[b]->root[axis])};
                 const auto at=seams.find(key);
                 if(at==seams.end())seams.emplace(key,pa->level);else at->second=std::min(at->second,pa->level);
             }
         }
         std::vector<std::uint8_t> updated=bytes_;
-        if(updated.size()>implicit_root_limit)return r; // two child envelopes
+        if(updated.size()>implicit_root_limit)return r;
         for(int z=f.origin[2];z<f.origin[2]+f.size[2];++z)for(int x=f.origin[0];x<f.origin[0]+f.size[0];++x){
             const Root k{x,f.origin[1],z};const auto src=offset(k,f.origin,f.size),dst=offset(k,origin_,size_);
             std::copy_n(f.bytes.begin()+std::ptrdiff_t(src),2*std::size_t(f.size[1]),updated.begin()+std::ptrdiff_t(dst));
         }
-        // Small bounded number of candidate faces, stable order. The
-        // minimum portal is a necessary physical sill, not a heuristic.
-        int attempts=0;
-        for(const auto& [key,base]:seams){
-            if(base<=r.new_head+1e-9||base>=cap())continue;
-            if(++attempts>16){r.reason="WET_SADDLE_CANDIDATE_BUDGET";return r;}
-            const auto [axis,plane]=key;
-            const int other=axis==0?2:0;
-            const double center=double(origin_[other])+double(size_[other]-1)/2;
-            const double width=double(size_[other]-1)/2;
-            auto side=[&](std::size_t i){return parts[i]->root[axis]<plane?0u:1u;};
-            std::array<std::size_t,2> seed{parts.size(),parts.size()};
-            std::array<long double,2> wet{};
-            std::array<std::size_t,2> counts{};
+        const auto old_cuts=cut_receipts();
+        struct Proposal {
+            std::vector<ImplicitStorageRevision> children;
+            std::vector<std::int64_t> stocks;
+            std::vector<WetLink> links;
+            double head=inf;
+        };
+        // Construct a private candidate; regions are grid-aligned, with
+        // exact native banks and reciprocal triangle receipts at every seam.
+        const auto build=[&](const std::vector<Plane>& planes)->std::optional<Proposal>{
+            using Region=std::array<int,2>;
+            auto region=[&](const Root& root){
+                Region key{};
+                for(const auto& [axis,plane]:planes)if(root[axis]>=plane)++key[axis/2];
+                return key;
+            };
+            std::map<Region,std::size_t> regions;
+            const Root sr{int(std::floor(seed_[0])),int(std::floor(seed_[1])),int(std::floor(seed_[2]))};
+            regions.emplace(region(sr),0);
+            std::vector<std::size_t> owner;owner.reserve(parts.size());
+            for(const auto* p:parts){const auto key=region(p->root);const auto at=regions.emplace(key,regions.size());owner.push_back(at.first->second);}
+            const auto n=regions.size();
+            if(n<2||n>8)return {};
+            std::vector<Region> keys(n);
+            for(const auto& [key,i]:regions)keys[i]=key;
+            std::vector<std::size_t> seeds(n,parts.size()),counts(n,0);
+            std::vector<long double> wet(n,0);
+            for(std::size_t i=0;i<parts.size();++i){
+                const auto k=owner[i];++counts[k];wet[k]+=weights[i];
+                if(seeds[k]==parts.size()||std::tuple{low(*parts[i]),parts[i]->root,parts[i]->part}<
+                    std::tuple{low(*parts[seeds[k]]),parts[seeds[k]]->root,parts[seeds[k]]->part})seeds[k]=i;
+            }
             Graph graph_local;graph_local.edges.resize(parts.size());
-            for(std::size_t i=0;i<parts.size();++i){
-                const auto k=side(i);++counts[k];wet[k]+=weights[i];
-                if(seed[k]==parts.size()||std::tuple{low(*parts[i]),parts[i]->root,parts[i]->part}<
-                    std::tuple{low(*parts[seed[k]]),parts[seed[k]]->root,parts[seed[k]]->part})seed[k]=i;
-            }
-            if(seed[0]==parts.size()||seed[1]==parts.size()||wet[0]<=0||wet[1]<=0)continue;
-            for(const auto& edge:edges)if(side(edge.a)==side(edge.b))graph_local.connect(edge.a,edge.b,edge.h);
-            const auto left=graph_local.distances({{seed[0],low(*parts[seed[0]])}},cap());
-            const auto right=graph_local.distances({{seed[1],low(*parts[seed[1]])}},cap());
+            for(const auto& edge:edges)if(owner[edge.a]==owner[edge.b])graph_local.connect(edge.a,edge.b,edge.h);
             std::vector<double> labels(parts.size(),inf);
-            bool exact_sides=true;
-            for(std::size_t i=0;i<parts.size();++i){
-                labels[i]=side(i)==0?left[i]:right[i];
-                exact_sides&=std::isfinite(labels[i]);
+            for(std::size_t k=0;k<n;++k){
+                if(seeds[k]==parts.size()||wet[k]<=0)return {};
+                const auto distances=graph_local.distances({{seeds[k],low(*parts[seeds[k]])}},cap());
+                for(std::size_t i=0;i<parts.size();++i)if(owner[i]==k){
+                    if(!std::isfinite(distances[i]))return {};
+                    labels[i]=distances[i];
+                }
             }
-            if(!exact_sides)continue;
-            double sill=inf;
-            for(const auto& edge:edges)if(side(edge.a)!=side(edge.b))
-                sill=std::min(sill,std::max({edge.h,labels[edge.a],labels[edge.b]}));
-            // The aperture floor and actual two-sided minimax sill must
-            // agree; a dry/hidden bypass or a second inaccessible pocket
-            // is not the supported binary interface.
-            if(!same_level(base,sill))continue;
-            std::array<std::int64_t,2> stocks{
-                std::clamp<std::int64_t>(std::llround(static_cast<long double>(stock)*wet[0]/surviving),0,stock),0};
-            stocks[1]=stock-stocks[0];
-            if(stocks[0]==0||stocks[1]==0)continue;
-            std::vector<ImplicitStorageRevision> children{ImplicitStorageRevision{},ImplicitStorageRevision{}};
-            const auto wet_family=std::make_shared<const int>(0);
-            std::array<double,2> heads{};
-            std::array<double,2> areas{};
-            for(std::size_t k=0;k<2&&exact_sides;++k){
-                auto& child=children[k];child.origin_=origin_;child.size_=size_;child.revision_=f.revision;
-                child.generation_=generation_;child.ceiling_=ceiling_;child.terminal_m_=terminal_m_;child.bytes_=updated;
-                child.seed_=piece_witness(*parts[seed[k]]);child.wet_saddle_child_=true;child.wet_family_=wet_family;child.wet_slot_=int(k);
-                const double direction=k==0?1.0:-1.0;
-                const B::SectionCut cut{axis==0?double(plane):center,axis==2?double(plane):center,
-                    axis==0?direction:0.0,axis==2?direction:0.0,width,width,sill,true};
-                child.retained_cuts_={cut};child.owned_cuts_={0};
-                B worker({cut},ceiling_,terminal_m_);
-                for(std::size_t i=0;i<parts.size();++i)if(side(i)==k){
+            std::map<std::pair<std::size_t,std::size_t>,double> cross;
+            for(const auto& edge:edges)if(owner[edge.a]!=owner[edge.b]){
+                const auto pair=std::minmax(owner[edge.a],owner[edge.b]);
+                const double h=std::max({edge.h,labels[edge.a],labels[edge.b]});
+                const auto at=cross.find(pair);
+                if(at==cross.end())cross.emplace(pair,h);else at->second=std::min(at->second,h);
+            }
+            if(cross.size()<n-1||cross.size()>16)return {};
+            Proposal result;result.children.reserve(n);
+            for(std::size_t k=0;k<n;++k)result.children.push_back(ImplicitStorageRevision{});
+            std::vector<std::vector<B::SectionCut>> cuts(n,retained_cuts_);
+            std::vector<std::vector<std::size_t>> local_cuts(n);
+            std::array<std::vector<int>,2> grid;
+            for(int axis:{0,2}){
+                grid[axis/2].push_back(origin_[axis]);
+                for(const auto& p:planes)if(p.first==axis)grid[axis/2].push_back(p.second);
+                grid[axis/2].push_back(origin_[axis]+size_[axis]-1);
+                std::sort(grid[axis/2].begin(),grid[axis/2].end());
+            }
+            for(const auto& [pair,sill]:cross){
+                const auto [a,b]=pair;
+                int axis=-1;
+                for(int d=0;d<2;++d)if(keys[a][d]!=keys[b][d]){
+                    if(axis>=0||std::abs(keys[a][d]-keys[b][d])!=1)return {};
+                    axis=2*d;
+                }
+                if(axis<0||sill<=r.new_head+1e-9||sill>=cap())return {};
+                const int plane=grid[axis/2][std::size_t(std::max(keys[a][axis/2],keys[b][axis/2]))];
+                const int other=axis==0?2:0,band=keys[a][other/2];
+                const double left=grid[other/2][std::size_t(band)],right=grid[other/2][std::size_t(band+1)];
+                const double center=(left+right)/2,width=(right-left)/2;
+                if(width<=0)return {};
+                const auto ia=cuts[a].size(),ib=cuts[b].size();
+                for(const auto k:{a,b}){
+                    const auto j=k==a?b:a;
+                    const double dir=keys[k][axis/2]<keys[j][axis/2]?1.0:-1.0;
+                    local_cuts[k].push_back(cuts[k].size());
+                    cuts[k].push_back({axis==0?double(plane):center,axis==2?double(plane):center,
+                        axis==0?dir:0.0,axis==2?dir:0.0,width,width,sill,true});
+                    if(cuts[k].size()>16)return {};
+                }
+                result.links.push_back({a,b,ia,ib,sill,false});
+            }
+            std::vector<int> old_owners(retained_cuts_.size(),-1);
+            std::vector<double> heads(n,inf);
+            std::int64_t allocated=0;long double cumulative=0;
+            for(std::size_t k=0;k<n;++k){
+                auto& child=result.children[k];child=ImplicitStorageRevision{};
+                child.origin_=origin_;child.size_=size_;child.revision_=f.revision;child.generation_=generation_;
+                child.ceiling_=ceiling_;child.terminal_m_=terminal_m_;child.bytes_=updated;
+                child.seed_=piece_witness(*parts[seeds[k]]);child.wet_saddle_child_=true;child.wet_slot_=int(k);
+                child.retained_cuts_=cuts[k];child.inherited_cut_geometry_=!retained_cuts_.empty();
+                B worker(cuts[k],ceiling_,terminal_m_);
+                for(std::size_t i=0;i<parts.size();++i)if(owner[i]==k){
                     auto piece=*parts[i];piece.activation=labels[i];piece.prepare_curve();
                     child.contribution(child.delta_,piece,ceiling_,1);
                     child.pieces_[piece.root].push_back(std::move(piece));++child.parts_;
                 }
                 for(auto& [root,items]:child.pieces_){
                     worker.block_local_faces(items,{double(root[0]),double(root[1]),double(root[2])});
-                    if(!record_root(worker,root,items,child.cut_records_)){exact_sides=false;break;}
-                    // The cut must block every cross-side positive portal
-                    // below the cap; no unrecorded opening may remain.
+                    if(!record_root(worker,root,items,child.cut_records_))return {};
                     for(const auto& piece:items)for(const auto& portal:piece.portals)
-                        if(portal.level<cap()&&((portal.target[axis]<plane)!=(k==0)))exact_sides=false;
+                        if(portal.level<cap()&&region(portal.target)!=keys[k])return {};
                 }
-                const auto curve=child.curve(child.delta_,std::int64_t(std::floor(low(*parts[seed[k]])*16)),ceiling_,origin_,size_);
-                if(!curve||stocks[k]>curve->ml.back()||child.parts_!=counts[k]){exact_sides=false;break;}
-                child.profile_=*curve;heads[k]=level_for(*curve,stocks[k]);
-                const auto cuts=child.cut_receipts();areas[k]=cuts.areas[0];
-                if(areas[k]<=implicit_geometry::epsilon){exact_sides=false;break;}
-                for(std::size_t i=0;i<parts.size();++i)if(side(i)==k&&weights[i]>implicit_geometry::epsilon&&
-                    labels[i]>=heads[k]-1e-9&&parts[i]->below(std::min(r.old_head,labels[i]))>implicit_geometry::epsilon){
-                    exact_sides=false;break;
+                const auto c=child.curve(child.delta_,std::int64_t(std::floor(low(*parts[seeds[k]])*16)),ceiling_,origin_,size_);
+                if(!c||child.parts_!=counts[k])return {};
+                child.profile_=*c;cumulative+=wet[k];
+                const auto end=k+1==n?stock:std::clamp<std::int64_t>(std::llround(static_cast<long double>(stock)*cumulative/surviving),allocated,stock);
+                const auto portion=end-allocated;allocated=end;
+                if(portion<=0||portion>c->ml.back())return {};
+                result.stocks.push_back(portion);heads[k]=level_for(*c,portion);
+                result.head=std::min(result.head,heads[k]);
+                const auto observed=child.cut_receipts();
+                for(std::size_t j=0;j<retained_cuts_.size();++j){
+                    if(observed.areas[j]<=implicit_geometry::epsilon)continue;
+                    if(std::find(owned_cuts_.begin(),owned_cuts_.end(),j)==owned_cuts_.end()||old_owners[j]>=0||
+                       !same_cut_geometry(old_cuts,observed,j))return {};
+                    old_owners[j]=int(k);child.owned_cuts_.push_back(j);
                 }
+                for(const auto j:local_cuts[k]){
+                    if(observed.areas[j]<=implicit_geometry::epsilon)return {};
+                    child.owned_cuts_.push_back(j);
+                }
+                for(std::size_t i=0;i<parts.size();++i)if(owner[i]==k&&weights[i]>implicit_geometry::epsilon&&
+                    labels[i]>=heads[k]-1e-9&&parts[i]->below(std::min(r.old_head,labels[i]))>implicit_geometry::epsilon)return {};
             }
-            if(!exact_sides||std::abs(areas[0]-areas[1])>1e-8||std::min(heads[0],heads[1])>=sill-1e-9)continue;
-            // Preserve the original owner on the seed's side. The other
-            // ID is new; the saddle is reciprocal, not a Scout route.
-            if(seed_[axis]>=plane){std::swap(children[0],children[1]);std::swap(stocks[0],stocks[1]);}
-            network_children_=std::move(children);network_child_stocks_={stocks[0],stocks[1]};
-            network_wet_sill_=sill;revision_=f.revision;
-            r.pool_count=2;r.split_sill=sill;r.new_head=std::min(heads[0],heads[1]);
-            r.new_ml=network_children_[0].profile_.ml.back()+network_children_[1].profile_.ml.back();
-            r.reused=exterior.size();r.inserted=parts.size()-r.reused;
-            r.new_floor_ticks=network_children_[0].profile_.floor_ticks;r.anchor_after=network_children_[0].seed_;
-            r.anchor_changed=r.anchor_before!=r.anchor_after;r.status="PARTITIONED";r.reason="WET_SADDLE_CHILDREN";return r;
+            for(const auto j:owned_cuts_)if(old_owners[j]<0)return {};
+            for(const auto& link:result.links){
+                const auto a=result.children[link.a].cut_receipts(),b=result.children[link.b].cut_receipts();
+                if(std::abs(a.areas[link.ca]-b.areas[link.cb])>1e-8||
+                   !same_level(cut_floor(a,link.ca),link.sill)||!same_level(cut_floor(b,link.cb),link.sill)||
+                   std::min(heads[link.a],heads[link.b])>=link.sill-1e-9)return {};
+            }
+            return result;
+        };
+        // Try the bounded set together first: a two-way split can leave
+        // a third wet compartment stranded, so do not require that each
+        // individual plane alone passes. Then try axis strips and single
+        // cuts to retain the already qualified binary case.
+        std::vector<Plane> candidates;
+        // A monotone side slope is not a saddle. Require a witnessed
+        // ridge between lower neighboring portal sections on both sides.
+        // For a level ridge, select one deterministic middle native face.
+        for(auto it=seams.begin();it!=seams.end();){
+            const auto first=it;
+            const int axis=it->first.first;
+            const double base=it->second;
+            auto last=it++;
+            while(it!=seams.end()&&it->first.first==axis&&it->first.second==last->first.second+1&&same_level(it->second,base)){last=it++;}
+            const auto prev=first==seams.begin()?seams.end():std::prev(first);
+            if(prev==seams.end()||it==seams.end()||prev->first.first!=axis||it->first.first!=axis||
+               prev->first.second+1!=first->first.second||last->first.second+1!=it->first.second||
+               prev->second>=base-1e-9||it->second>=base-1e-9||base<=r.new_head+1e-9||base>=cap())continue;
+            candidates.emplace_back(axis,first->first.second+(last->first.second-first->first.second)/2);
         }
-        return r;
+        if(candidates.empty()||candidates.size()>16){r.reason="WET_SADDLE_CANDIDATE_BUDGET";return r;}
+        std::optional<Proposal> best;
+        auto attempt=[&](const std::vector<Plane>& v){
+            if(v.empty()||v.size()>7)return;
+            auto next=build(v);
+            if(next&&(!best||next->children.size()>best->children.size()))best=std::move(next);
+        };
+        attempt(candidates);
+        for(int axis:{0,2}){
+            std::vector<Plane> selected;
+            for(const auto& p:candidates)if(p.first==axis)selected.push_back(p);
+            attempt(selected);
+        }
+        // Bounded subsets; favor complete partitions, no exponential
+        // search or arbitrary choice of a fragment's dry ownership.
+        for(const auto& p:candidates)attempt({p});
+        if(!best)return r;
+        auto family=std::make_shared<const WetFamily>(WetFamily{best->children.size(),best->links,retained_cuts_.size()});
+        for(auto& child:best->children)child.wet_family_=family;
+        network_children_=std::move(best->children);network_child_stocks_=std::move(best->stocks);
+        network_wet_links_=std::move(best->links);
+        network_wet_sill_=network_wet_links_.front().sill;revision_=f.revision;
+        r.pool_count=network_children_.size();r.split_sill=*network_wet_sill_;r.new_head=best->head;r.new_ml=0;
+        for(const auto& child:network_children_)r.new_ml+=child.profile_.ml.back();
+        r.reused=exterior.size();r.inserted=parts.size()-r.reused;
+        r.new_floor_ticks=network_children_.front().profile_.floor_ticks;r.anchor_after=network_children_.front().seed_;
+        r.anchor_changed=r.anchor_before!=r.anchor_after;r.status="PARTITIONED";r.reason="WET_SADDLE_CHILDREN";return r;
     }
 
 public:
     const auto& network_children()const{return network_children_;}
     const auto& network_child_stocks()const{return network_child_stocks_;}
     const auto& network_wet_sill()const{return network_wet_sill_;}
+    const auto& network_wet_links()const{return network_wet_links_;}
     explicit ImplicitStorageRevision(const B& b,bool network=false):seed_(b.seed_position()),generation_(b.generation()),ceiling_(b.ceiling_ticks()){
         const auto f=b.retained_capture();const auto p=b.profile();
         if(!f.available||!p||(b.partitioned()&&(!network||b.legacy_cuts())))throw std::invalid_argument("storage requires ready unpartitioned observation");
@@ -1412,7 +1530,7 @@ private:
                 if(cap_disconnected)return cap_split(r,before,od,after,nd,next_exterior,f,stock_ml);
                 // Not a cap split: preserve the qualified ordinary cut
                 // path and its existing local/wet-partition criteria.
-                if(cut_partition)return patch(f,gen,dirty_lo,dirty_hi,slab,stock_ml,resolve_partition,reconcile_cuts,reconcile_banks,reconcile_outlets,false);
+
             }
             for(const auto& [p,node]:next_exterior){
                 if(!std::isfinite(nd[node])){r.reason="SPLIT_REQUIRES_STOCK_PARTITION";return r;}
@@ -1506,7 +1624,7 @@ private:
                 if(overlap_volume(old,p,h)<=implicit_geometry::epsilon)return;
                 r.split_sill=activation;split=true;
             };
-            if(!retained_cuts_.empty()&&!joint_wet){
+            if(!retained_cuts_.empty()&&!joint_wet&&!cut_partition){
                 // Local boundary minimax proof preserves the exterior labels.
                 // A lower water level can nonetheless strand existing wet
                 // pieces even outside the edit; reject rather than reassign.
@@ -1523,9 +1641,10 @@ private:
                     for(const auto j:it->second)trapped(before.pieces[j],p,od[j],nd[i]);
                 }
             }
-            if(split&&(!resolve_partition||!retained_cuts_.empty())){r.reason="WET_SPLIT_REQUIRES_STOCK_PARTITION";return r;}
-            if(split&&network_partition&&!growing&&!same&&!partition_&&retained_cuts_.empty())
+            if(split&&network_partition&&!growing&&!same&&!partition_&&(retained_cuts_.empty()||cut_partition))
                 return wet_split(r,after,nd,next_exterior,f,stock_ml);
+            if(cut_partition)return patch(f,gen,dirty_lo,dirty_hi,slab,stock_ml,resolve_partition,reconcile_cuts,reconcile_banks,reconcile_outlets,false);
+            if(split&&(!resolve_partition||!retained_cuts_.empty())){r.reason="WET_SPLIT_REQUIRES_STOCK_PARTITION";return r;}
             if(split||partition_){
                 namespace W=implicit_wet_partition;
                 std::vector<W::Input> input;
@@ -1643,66 +1762,96 @@ private:
         revision_=f.revision;r.status="PATCHED";r.reason=growing?"LOCAL_LOWER_ENVELOPE_EXTENDED":r.new_outlets?"LOCAL_NEW_OUTLET_EQUIVALENT_BOUNDARY":cut_patch?"LOCAL_CUT_EQUIVALENT_BOUNDARY":same?"LOCAL_EQUIVALENT_BOUNDARY":"LOCAL_ROOTED_RECONCILE";return r;
     }
 public:
-    // Transactional pair: neither published child is mutated. The same
-    // bounded SDF patch and current independent stocks are proved on both
-    // sides, with retained exterior labels and no parent recapture.
-    std::vector<ImplicitStorageRevision> patch_wet_pair(const ImplicitStorageRevision& other,
+    // All siblings receive the same bounded edit. Each private candidate
+    // proves its own stock and exact retained graph; all seam receipts and
+    // untouched external outlets are verified before any adapter publication.
+    std::vector<ImplicitStorageRevision> patch_wet_family(
+        const std::vector<const ImplicitStorageRevision*>& siblings,const std::vector<std::int64_t>& stocks,
         const Sdf16Capture& f,std::uint64_t gen,const Root& lo,const Root& hi,
-        const std::array<std::int64_t,2>& stocks,Receipt& r)const{
-        r=Receipt{};r.reason="WET_PAIR_IDENTITY";
-        if(!wet_family_||wet_family_!=other.wet_family_||wet_slot_==other.wet_slot_||
-           revision_!=other.revision_||generation_!=gen||other.generation_!=gen||f.revision!=revision_+1||
-           origin_!=other.origin_||size_!=other.size_||bytes_!=other.bytes_||
-           retained_cuts_.size()!=1||other.retained_cuts_.size()!=1||
-           (f.origin==origin_&&f.size==size_)||f.origin[1]<origin_[1]||stocks[0]<0||stocks[1]<0||
-           stocks[0]>profile_.ml.back()||stocks[1]>other.profile_.ml.back())return {};
-        std::vector<ImplicitStorageRevision> next{*this,other};
-        std::array<double,2> areas{},floor{inf,inf};
+        Receipt& r,std::vector<WetLink>& links)const{
+        r=Receipt{};links.clear();r.reason="WET_PAIR_IDENTITY";
+        if(!wet_family_||siblings.size()!=wet_family_->count||siblings.size()!=stocks.size()||
+           siblings.empty()||siblings.front()!=this||f.revision!=revision_+1||gen!=generation_||
+           (f.origin==origin_&&f.size==size_)||f.origin[1]<origin_[1])return {};
+        std::vector<ImplicitStorageRevision> next;
+        std::vector<CutRecord> receipts;
+        std::set<std::pair<Root,int>> ids;
         Receipt total;
-        for(std::size_t k=0;k<2;++k){
-            auto& child=next[k];
+        for(std::size_t k=0;k<siblings.size();++k){
+            const auto* prior=siblings[k];
+            if(!prior||prior->wet_family_!=wet_family_||prior->wet_slot_!=int(k)||prior->revision_!=revision_||
+               prior->generation_!=gen||prior->origin_!=origin_||prior->size_!=size_||prior->bytes_!=bytes_||
+               stocks[k]<0||stocks[k]>prior->profile_.ml.back())return {};
+            next.push_back(*prior);
+            auto& child=next.back();
             auto q=child.patch_impl(f,gen,lo,hi,nullptr,stocks[k],true,true,false,false,false,true);
             if(std::string_view(q.status)!="PATCHED"){r=q;return {};}
             if(stocks[k]>child.profile_.ml.back()){r.reason="WET_PAIR_CAPACITY";return {};}
-            // Exterior activation labels may have changed even when the
-            // seam itself is outside the patch. Reissue from retained
-            // pieces, not from fresh SDF samples or an old rating.
-            auto& cut=child.retained_cuts_[0];
-            cut.bottom=double(child.origin_[1]);
-            B worker({cut},child.ceiling_,child.terminal_m_);
+            // New internal bed may be lower; external mouth geometry must
+            // remain intact, though its connected activation can change.
+            const auto old=prior->cut_receipts();
+            const auto external=wet_family_->external_cuts;
+            for(std::size_t j=external;j<child.retained_cuts_.size();++j)child.retained_cuts_[j].bottom=double(origin_[1]);
+            B worker(child.retained_cuts_,child.ceiling_,child.terminal_m_);
             CutRecords records;
             for(const auto& [root,parts]:child.pieces_){
                 if(!record_root(worker,root,parts,records)){r.reason="WET_PAIR_CUT_PROOF";return {};}
-                const int axis=std::abs(cut.nx)>0.5?0:2;
-                const double plane=axis==0?cut.x:cut.z;
                 for(const auto& piece:parts){
-                    if((root[axis]<plane)!=(child.wet_slot_==0)){r.reason="WET_PAIR_FOREIGN_OWNERSHIP";return {};}
-                    for(const auto& portal:piece.portals)if(portal.level<child.cap()&&
-                        ((portal.target[axis]<plane)!=(child.wet_slot_==0))){r.reason="WET_PAIR_BYPASS";return {};}
+                    if(!ids.emplace(root,piece.part).second){r.reason="WET_PAIR_FOREIGN_OWNERSHIP";return {};}
+                    for(std::size_t j=external;j<child.retained_cuts_.size();++j){
+                        const auto& cut=child.retained_cuts_[j];
+                        const int axis=std::abs(cut.nx)>0.5?0:2;
+                        const double plane=axis==0?cut.x:cut.z;
+                        const bool negative=(axis==0?cut.nx:cut.nz)>0;
+                        if((root[axis]<plane)!=negative){r.reason="WET_PAIR_FOREIGN_OWNERSHIP";return {};}
+                        for(const auto& portal:piece.portals)if(portal.level<child.cap()&&
+                            ((portal.target[axis]<plane)!=negative)){r.reason="WET_PAIR_BYPASS";return {};}
+                    }
                 }
             }
             child.cut_records_=std::move(records);
             const auto faces=child.cut_receipts();
-            areas[k]=faces.areas[0];
-            double bed=inf;
-            for(std::size_t i=0;i<faces.faces[0].size();i+=7){
-                const auto& v=faces.faces[0];const auto y=std::min({v[i+1],v[i+3],v[i+5]});
-                bed=std::min(bed,y);floor[k]=std::min(floor[k],std::max(y,v[i+6]));
+            for(std::size_t j=0;j<external;++j){
+                if(!same_cut_geometry(old,faces,j)){r.reason="WET_FAMILY_EXTERNAL_CUT_CHANGED";return {};}
+                child.retained_cuts_[j]=prior->retained_cuts_[j];
             }
-            if(std::isfinite(bed))cut.bottom=bed;
+            for(std::size_t j=external;j<child.retained_cuts_.size();++j){
+                double bed=inf;
+                for(std::size_t i=0;i<faces.faces[j].size();i+=7){
+                    const auto& v=faces.faces[j];bed=std::min(bed,std::min({v[i+1],v[i+3],v[i+5]}));
+                }
+                if(std::isfinite(bed))child.retained_cuts_[j].bottom=bed;
+            }
+            receipts.push_back(faces);
             total.roots+=q.roots;total.reused+=q.reused;total.inserted+=q.inserted;
             total.removed+=q.removed;total.changed_samples=std::max(total.changed_samples,q.changed_samples);
             total.exterior_checked+=q.exterior_checked;total.exterior_relabelled+=q.exterior_relabelled;
             total.old_ml+=q.old_ml;total.new_ml+=q.new_ml;
         }
-        const bool closed=areas[0]<=implicit_geometry::epsilon&&areas[1]<=implicit_geometry::epsilon;
-        if(!closed&&(areas[0]<=implicit_geometry::epsilon||areas[1]<=implicit_geometry::epsilon||
-            std::abs(areas[0]-areas[1])>1e-8||!std::isfinite(floor[0])||!std::isfinite(floor[1]))){
-            r.reason="WET_PAIR_APERTURE_MISMATCH";return {};
+        auto updated=wet_family_->links;
+        for(auto& link:updated){
+            const auto& a=receipts[link.a];const auto& b=receipts[link.b];
+            const auto aa=a.areas[link.ca],bb=b.areas[link.cb];
+            link.closed=aa<=implicit_geometry::epsilon&&bb<=implicit_geometry::epsilon;
+            if(!link.closed&&(aa<=implicit_geometry::epsilon||bb<=implicit_geometry::epsilon||std::abs(aa-bb)>1e-8||
+                !std::isfinite(cut_floor(a,link.ca))||!std::isfinite(cut_floor(b,link.cb)))){
+                r.reason="WET_PAIR_APERTURE_MISMATCH";return {};
+            }
+            link.sill=link.closed?cap():std::max(cut_floor(a,link.ca),cut_floor(b,link.cb));
         }
-        r=total;r.status="WET_PAIR_PATCHED";r.reason=closed?"WET_SADDLE_CLOSED":"WET_SADDLE_OPEN";
-        r.split_sill=closed?cap():std::max(floor[0],floor[1]);r.pool_count=2;
-        r.capture_origin=f.origin;r.capture_size=f.size;
+        links=std::move(updated);
+        r=total;r.status="WET_FAMILY_PATCHED";r.reason="WET_FAMILY_APERTURES_PROVEN";
+        r.pool_count=next.size();r.capture_origin=f.origin;r.capture_size=f.size;
+        return next;
+    }
+    // Compatibility: the binary lifecycle still uses the same family proof.
+    std::vector<ImplicitStorageRevision> patch_wet_pair(const ImplicitStorageRevision& other,
+        const Sdf16Capture& f,std::uint64_t gen,const Root& lo,const Root& hi,
+        const std::array<std::int64_t,2>& stocks,Receipt& r)const{
+        std::vector<WetLink> links;
+        auto next=patch_wet_family({this,&other},{stocks[0],stocks[1]},f,gen,lo,hi,r,links);
+        if(next.size()!=2||links.size()!=1)return {};
+        r.status="WET_PAIR_PATCHED";r.reason=links[0].closed?"WET_SADDLE_CLOSED":"WET_SADDLE_OPEN";r.split_sill=links[0].sill;
         return next;
     }
     std::optional<std::vector<Point>> section(double h)const{

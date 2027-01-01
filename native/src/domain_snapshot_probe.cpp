@@ -261,6 +261,14 @@ bool DomainSnapshotProbe::network_sync_water(int64_t revision,int64_t generation
         implicit_revision_=revision;return true;
     }catch(const std::exception&){return false;}
 }
+static Array wet_links_receipt(const std::vector<sandbox::clean_hydraulics::ImplicitStorageRevision::WetLink>& links){
+    Array out;
+    for(const auto& link:links){
+        Dictionary d;d["a"]=int64_t(link.a);d["b"]=int64_t(link.b);d["cut_a"]=int64_t(link.ca);d["cut_b"]=int64_t(link.cb);
+        d["sill_m"]=link.sill;d["closed"]=link.closed;out.append(d);
+    }
+    return out;
+}
 Dictionary DomainSnapshotProbe::network_partition_models(int64_t revision,int64_t generation)const{
     auto out=implicit_observation(revision,generation);
     if(!editable_storage_||revision!=implicit_revision_+1||generation!=implicit_generation_||
@@ -281,7 +289,7 @@ Dictionary DomainSnapshotProbe::network_partition_models(int64_t revision,int64_
             models.append(model);amounts.push_back(stocks[i]);
         }
         if(const auto& sill=editable_storage_->network_wet_sill();sill){
-            out["status"]="OBSERVED_WET_CHILDREN";out["sill_m"]=*sill;
+            out["status"]="OBSERVED_WET_CHILDREN";out["sill_m"]=*sill;out["wet_links"]=wet_links_receipt(editable_storage_->network_wet_links());
         }else out["status"]="OBSERVED_CAP_CHILDREN";
         out["models"]=models;out["stock_ml"]=amounts;
         return out;
@@ -394,18 +402,25 @@ Dictionary DomainSnapshotProbe::network_wet_saddle_patch(const Array& children,c
     auto out=implicit_observation(revision,generation);
     out["status"]="INCONCLUSIVE";out["reason"]="WET_PAIR_MODELS_UNAVAILABLE";
     if(!editable_storage_||!water_model_||revision!=implicit_revision_+1||generation!=implicit_generation_||
-       children.size()!=2||stocks.size()!=2)return out;
+       children.size()<2||children.size()>8||stocks.size()!=children.size())return out;
     try{
         using R=sandbox::clean_hydraulics::ImplicitStorageRevision;
-        Ref<DomainSnapshotProbe> a(children[0]),b(children[1]);
-        if(a.is_null()||a.ptr()!=this||b.is_null()||!b->editable_storage_||!b->water_model_||
-           b->implicit_revision_!=revision-1||b->implicit_generation_!=generation)return out;
-        R::Receipt r;
-        auto next=editable_storage_->patch_wet_pair(*b->editable_storage_,implicit_capture(bytes,origin,size,revision),
-            uint64_t(generation),{dirty_lo.x,dirty_lo.y,dirty_lo.z},{dirty_hi.x,dirty_hi.y,dirty_hi.z},
-            {stocks[0],stocks[1]},r);
+        std::vector<const R*> siblings;std::vector<std::int64_t> amounts;
+        for(int64_t i=0;i<children.size();++i){
+            Ref<DomainSnapshotProbe> child(children[i]);
+            if(child.is_null()||(i==0&&child.ptr()!=this)||!child->editable_storage_||!child->water_model_||
+               child->implicit_revision_!=revision-1||child->implicit_generation_!=generation)return out;
+            siblings.push_back(child->editable_storage_.get());amounts.push_back(stocks[i]);
+        }
+        R::Receipt r;std::vector<R::WetLink> links;
+        auto next=editable_storage_->patch_wet_family(siblings,amounts,implicit_capture(bytes,origin,size,revision),
+            uint64_t(generation),{dirty_lo.x,dirty_lo.y,dirty_lo.z},{dirty_hi.x,dirty_hi.y,dirty_hi.z},r,links);
+        if(next.size()==2&&links.size()==1){
+            r.status="WET_PAIR_PATCHED";r.reason=links[0].closed?"WET_SADDLE_CLOSED":"WET_SADDLE_OPEN";r.split_sill=links[0].sill;
+        }
         out=storage_receipt(out,r);
-        if(next.size()!=2)return out;
+        if(next.size()!=siblings.size())return out;
+        out["wet_links"]=wet_links_receipt(links);
         Array models;
         for(auto& child:next){
             Ref<DomainSnapshotProbe> model;model.instantiate();

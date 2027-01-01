@@ -114,4 +114,116 @@ static int displaced_guard(){
     std::cout<<"HYD AUTO WET SADDLE DISPLACED GUARD PASS no_partial_commit=true\n";
     return 0;
 }
-int main(){return focal(false)||focal(true)||displaced_guard();}
+// Several basins on flat and orthogonal native seams, with irregular
+// affine floor slopes and dry inter-seam banks. Patch all wells, not the
+// entire retained terrain; compare every child against an independent oracle.
+static std::vector<std::uint8_t> multi_samples(Root o,Root s,int depth,bool grid,double wall=0){
+    std::vector<std::uint8_t> out;
+    for(int z=o[2];z<o[2]+s[2];++z)for(int x=o[0];x<o[0]+s[0];++x)for(int y=o[1];y<o[1]+s[1];++y){
+        const int dx=grid?std::min(std::abs(x+2),std::abs(x-2)):std::min({std::abs(x+4),std::abs(x),std::abs(x-4)});
+        const int dz=grid?std::min(std::abs(z+2),std::abs(z-2)):std::abs(z);
+        const double h=-.5+double(dx*dx+dz*dz)/4;
+        const double d=(y>=-4&&y<=2)?double(depth)*std::max(0.,1.-double(dx)/2)*std::max(0.,1.-double(dz)/2):0.;
+        const double barrier=y>=-4&&y<=2&&x==(grid?0:-2)&&std::abs(z+(grid?2:0))<=2&&(!grid||z<0)?wall:0.;
+        auto raw=static_cast<std::uint16_t>(int(std::lround(64*(y-h+d-barrier))));
+        out.push_back(std::uint8_t(raw&255));out.push_back(std::uint8_t(raw>>8));
+    }
+    return out;
+}
+static int multi(bool grid){
+    const Root o{-9,-5,-9},sz{19,10,19};
+    const Root po=grid?Root{-4,-5,-4}:Root{-6,-5,-2};
+    const Root ps=grid?Root{9,9,9}:Root{13,9,5};
+    const Root lo{po[0]+1,-4,po[2]+1},hi{po[0]+ps[0]-2,2,po[2]+ps[2]-2};
+    const auto old=multi_samples(o,sz,0,grid),local=multi_samples(po,ps,8,grid),full=multi_samples(o,sz,8,grid);
+    const B::Point seed=grid?B::Point{-2,-.25,-2}:B::Point{-4,-.25,0};
+    B parent({o,sz,0,true,old},3,seed,24);REQUIRE(run(parent,0));
+    ImplicitStorageRevision r(parent,true);
+    const auto stock=parent.profile()->ml[std::size_t(10-parent.profile()->floor_ticks)];
+    const auto receipt=r.patch({po,ps,1,true,local},3,lo,hi,nullptr,stock,true,true,true,true,true);
+    std::cerr<<"multi grid="<<grid<<" "<<receipt.status<<" "<<receipt.reason<<" children="<<receipt.pool_count<<" old="<<receipt.old_head<<" new="<<receipt.new_head<<"\n";
+    REQUIRE(std::string_view(receipt.status)=="PARTITIONED");
+    const auto& children=r.network_children();
+    REQUIRE(children.size()==(grid?4u:3u)&&r.network_wet_links().size()==(grid?4u:2u));
+    REQUIRE(std::accumulate(r.network_child_stocks().begin(),r.network_child_stocks().end(),std::int64_t{0})==stock);
+    std::set<std::pair<Root,int>> ids;
+    for(const auto& child:children){
+        B oracle({o,sz,1,true,full},3,child.anchor(),24,B::Limits{},std::nullopt,child.cuts());
+        REQUIRE(run(oracle,1)&&oracle.profile()->ml==child.profile().ml);
+        const auto faces=child.cut_receipts();
+        for(const auto j:child.owned_cuts())REQUIRE(canonical(faces.faces[j])==canonical(oracle.section_cut_faces()[j]));
+        for(const auto& [root,pieces]:child.retained_pieces())for(const auto& p:pieces)REQUIRE(ids.emplace(root,p.part).second);
+    }
+    B whole({o,sz,1,true,full},3,children[0].anchor(),24);REQUIRE(run(whole,1)&&whole.settled().size()==ids.size());
+    auto current=children;
+    const auto amounts=r.network_child_stocks();
+    const int plane=grid?0:-2,center=grid?-2:0;
+    const Root qo{plane-1,-5,center-3},qs{3,9,7};
+    const Root qlo{plane,-4,center-2},qhi{plane,2,center+2};
+    std::uint64_t epoch=1;
+    for(double wall:{2.0,-.25,0.}){
+        const auto patch=multi_samples(qo,qs,8,grid,wall);
+        const auto oracle_field=multi_samples(o,sz,8,grid,wall);
+        ++epoch;
+        std::vector<const ImplicitStorageRevision*> siblings;
+        for(const auto& child:current)siblings.push_back(&child);
+        ImplicitStorageRevision::Receipt receipt;
+        std::vector<ImplicitStorageRevision::WetLink> links;
+        auto next=current[0].patch_wet_family(siblings,amounts,{qo,qs,epoch,true,patch},3,qlo,qhi,receipt,links);
+        std::cerr<<"multi edit grid="<<grid<<" wall="<<wall<<" "<<receipt.status<<" "<<receipt.reason<<" children="<<next.size()<<"\n";
+        REQUIRE(next.size()==current.size()&&links.size()==r.network_wet_links().size());
+        int closed=0,lowered=0;
+        for(const auto& link:links){closed+=link.closed;lowered+=!link.closed&&link.sill<.5-1e-9;}
+        REQUIRE(closed==(wall==2.0?1:0)&&lowered==(wall<0?1:0));
+        for(std::size_t k=0;k<next.size();++k){
+            REQUIRE(current[k].revision()==epoch-1&&next[k].revision()==epoch);
+            B oracle({o,sz,epoch,true,oracle_field},3,next[k].anchor(),24,B::Limits{},std::nullopt,next[k].cuts());
+            REQUIRE(run(oracle,epoch)&&oracle.profile()->ml==next[k].profile().ml);
+            for(const auto j:next[k].owned_cuts())REQUIRE(canonical(next[k].cut_receipts().faces[j])==canonical(oracle.section_cut_faces()[j]));
+        }
+        // A subset must never revise a family independently.
+        siblings.pop_back();
+        REQUIRE(current[0].patch_wet_family(siblings,amounts,{qo,qs,epoch,true,patch},3,qlo,qhi,receipt,links).empty());
+        current=std::move(next);
+    }
+    std::cout<<"HYD AUTO WET MULTI LIFECYCLE CORE PASS grid="<<grid<<" selective_close_reopen=true exact_curves=true stock_preserved=true incomplete_family_guard=true\n";
+    std::cout<<"HYD AUTO WET MULTI CORE PASS grid="<<grid<<" children="<<children.size()<<" saddles="<<r.network_wet_links().size()<<" stock_ml="<<stock<<" exact_curves=true dry_ownership=true full_capture=false\n";
+    return 0;
+}
+static int wet_outlet(double plane){
+    const Root o{-8,-5,-8},sz{17,10,17},po{-4,-5,-3},ps{5,9,7};
+    const std::vector<B::SectionCut> cuts{{plane,0,1,0,3,3,.5,false}};
+    const auto old=samples(o,sz,0,false),edit=samples(po,ps,4,false),full=samples(o,sz,4,false);
+    B parent({o,sz,0,true,old},3,{-2,-.25,0},24,B::Limits{},std::nullopt,cuts);
+    REQUIRE(run(parent,0));
+    ImplicitStorageRevision retained(parent,true);
+    const auto initial=retained.cut_receipts();
+    const auto stock=parent.profile()->ml[std::size_t(10-parent.profile()->floor_ticks)];
+    const auto receipt=retained.patch({po,ps,1,true,edit},3,{-3,-4,-2},{-1,2,2},nullptr,stock,true,true,true,true,true);
+    std::cerr<<"wet external plane="<<plane<<" "<<receipt.status<<" "<<receipt.reason<<" children="<<receipt.pool_count<<"\n";
+    REQUIRE(std::string_view(receipt.status)=="PARTITIONED"&&retained.network_children().size()==2);
+    const auto& children=retained.network_children();
+    const auto& stocks=retained.network_child_stocks();
+    REQUIRE(stocks[0]+stocks[1]==stock&&children[0].owned_cuts()==std::vector<std::size_t>{1}&&children[1].owned_cuts()==(std::vector<std::size_t>{0,1}));
+    REQUIRE(std::abs(children[1].cut_receipts().areas[0]-initial.areas[0])<1e-8);
+    for(const auto& child:children){
+        B oracle({o,sz,1,true,full},3,child.anchor(),24,B::Limits{},std::nullopt,child.cuts());
+        REQUIRE(run(oracle,1)&&oracle.profile()->ml==child.profile().ml);
+        for(const auto j:child.owned_cuts())REQUIRE(canonical(child.cut_receipts().faces[j])==canonical(oracle.section_cut_faces()[j]));
+    }
+    const Root qo{-1,-5,-3},qs{3,9,7};
+    ImplicitStorageRevision::Receipt repaired;
+    std::vector<ImplicitStorageRevision::WetLink> links;
+    auto current=children;
+    std::uint64_t epoch=1;
+    for(double wall:{.25,2.0,-.25}){
+        const auto local=samples(qo,qs,4,false,wall);
+        auto next=current[0].patch_wet_family({&current[0],&current[1]},stocks,{qo,qs,++epoch,true,local},3,{0,-4,-2},{0,2,2},repaired,links);
+        REQUIRE(next.size()==2&&links.size()==1&&links[0].closed==(wall==2.0)&&next[1].cut_receipts().areas[0]==children[1].cut_receipts().areas[0]);
+        if(!links[0].closed)REQUIRE(std::abs(links[0].sill-(.5+wall))<1e-9);
+        current=std::move(next);
+    }
+    std::cout<<"HYD AUTO WET OUTLET CORE PASS plane="<<plane<<" unique_owner=true joint_reedit=true close_reopen=true exact_outlet=true stock_ml="<<stock<<"\n";
+    return 0;
+}
+int main(){return focal(false)||focal(true)||displaced_guard()||multi(false)||multi(true)||wet_outlet(4.0)||wet_outlet(4.125);}
