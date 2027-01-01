@@ -1011,7 +1011,7 @@ inline bool absorb_submerged_edits(Twin& tw, sandbox::fluids::SdfAuthority& auth
         if (owner < 0) { tw.fast_why = 4; return false; }
         const Basin& b = tw.graph->basin(oid);
         const double surf = b.surface_y();
-        if (b.fixed || ec.y >= surf - 0.15 || b.total() < 50) { tw.fast_why = 5; tw.fast_info = oid + ":hi=" + std::to_string(e->hi.y) + ":surf=" + std::to_string(surf) + ":L=" + std::to_string(static_cast<long long>(b.total())); return false; }  // not fully under water
+        if (b.fixed || e->lo.y >= surf - 0.15 || b.total() < 50) { tw.fast_why = 5; tw.fast_info = oid + ":hi=" + std::to_string(e->hi.y) + ":surf=" + std::to_string(surf) + ":L=" + std::to_string(static_cast<long long>(b.total())); return false; }  // not fully under water
         const Vec3 m{0.75, 0.75, 0.75};
         const Vec3 lo{e->lo.x - m.x, e->lo.y - m.y, e->lo.z - m.z}, hi{e->hi.x + m.x, e->hi.y + m.y, e->hi.z + m.z};
         for (const auto& [mid, mo] : tw.graph->mouths())

@@ -61,7 +61,18 @@ int main() {
             return world(p, true, false);
         };
         TerrainView after2{opened, [](Vec3) { return std::uint64_t{0}; }};
-        CHECK(!absorb_edit_boxes(after2, e0, 0.5, {{{-1.0, 0.0, 1.0}, {0.0, 1.0, 2.0}}}).has_value());
+        // a small pocket beyond the box, below the rim, is water-connected: it is flooded into the pool
+        const auto small = absorb_edit_boxes(after2, e0, 0.5, {{{-1.0, 0.0, 1.0}, {0.0, 1.0, 2.0}}});
+        CHECK(small.has_value());
+        if (small) CHECK(small->knots.back().extra_litres > 33000.0 + 100.0);
+        // a big space beyond the box (a cave) is a real breach, not an inner carve
+        const auto cave = [](Vec3 p) -> std::optional<double> {
+            if (p.x > -1 && p.x <= 0 && p.z > 1 && p.z < 2 && p.y > 0.0 && p.y <= 1.0) return 1.0;
+            if (p.x > -40 && p.x <= -1 && p.z > 1 && p.z < 12 && p.y > 0.0 && p.y <= 1.0) return 1.0;
+            return world(p, true, false);
+        };
+        TerrainView after3{cave, [](Vec3) { return std::uint64_t{0}; }};
+        CHECK(!absorb_edit_boxes(after3, e0, 0.5, {{{-1.0, 0.0, 1.0}, {0.0, 1.0, 2.0}}}).has_value());
     }
     {
         TerrainView t{[](Vec3 p) { return world(p, false, false); }, [](Vec3) { return std::uint64_t{0}; }};

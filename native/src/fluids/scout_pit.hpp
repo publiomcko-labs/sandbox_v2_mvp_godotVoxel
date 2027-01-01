@@ -420,9 +420,11 @@ inline std::optional<PitExtension> absorb_edit_boxes(const TerrainView& t, const
                 break;
             }
     std::vector<std::array<std::int64_t, 3>> add_list;
+    std::size_t flooded = 0;
     while (!stack.empty()) {
         const auto q = stack.back();
         stack.pop_back();
+        if (q[1] >= top - 1) { g_absorb_fail = 12; return std::nullopt; }  // reaches the rim height: opens to the outside
         add_list.push_back(q);
         lowest = std::min(lowest, q[1]);
         for (const auto& d : D) {
@@ -437,7 +439,12 @@ inline std::optional<PitExtension> absorb_edit_boxes(const TerrainView& t, const
             }
             const auto sd = t.sdf(centre(nx, ny, nz));
             if (!sd) { g_absorb_fail = 5; return std::nullopt; }
-            if (*sd > 0.0) { g_absorb_fail = 6; return std::nullopt; }  // opens onto free space outside the edit: breach / new connection
+            if (*sd > 0.0) {  // free space outside the edit box below the rim: water-connected pocket, flood it into the pool
+                if (++flooded > 1500) { g_absorb_fail = 11; return std::nullopt; }  // a big space (cave): a real breach
+                added.insert(k);
+                stack.push_back({nx, ny, nz});
+                continue;
+            }
         }
     }
     if (add_list.empty()) { g_absorb_fail = 7; return std::nullopt; }  // nothing joined the body (unchanged or unrelated)
