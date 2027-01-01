@@ -2,6 +2,7 @@
 #include "implicit_basin_view.hpp"
 #include "implicit_wet_partition.hpp"
 #include <set>
+#include <memory>
 #include <string_view>
 
 // Opt-in experimental retained storage. The patch is not a new basin
@@ -65,6 +66,12 @@ class ImplicitStorageRevision {
     // outlets of that child; the other planes remain geometric metadata.
     std::vector<std::size_t> owned_cuts_;
     bool inherited_cut_geometry_=false;
+    // In-memory identity of the exact split transaction. Only all
+    // original sibling controls, with current synchronized receipts,
+    // may take part in the inverse operation. Never store the parent.
+    struct SplitFamily {std::size_t count;};
+    std::shared_ptr<const SplitFamily> split_family_;
+    std::size_t split_slot_=0;
     struct CutRecord {
         std::vector<double> areas;
         std::vector<std::vector<double>> faces;
@@ -759,6 +766,8 @@ private:
         if(allocated!=stock)return r;
         // Store only the completed candidate children. The old profile
         // is not an observation of this new disconnected geometry.
+        const auto family=std::make_shared<const SplitFamily>(SplitFamily{children.size()});
+        for(std::size_t i=0;i<children.size();++i){children[i].split_family_=family;children[i].split_slot_=i;}
         network_children_=std::move(children);network_child_stocks_=std::move(amounts);
         revision_=f.revision;r.pool_count=network_children_.size();r.removed=verified.size();
         r.new_floor_ticks=network_children_.front().profile_.floor_ticks;
@@ -810,6 +819,236 @@ public:
     std::uint64_t revision()const{return revision_;}
     std::uint64_t generation()const{return generation_;}
     std::size_t parts()const{return parts_;}
+    // Rejoin only an entire actual cap-disconnected split family, with
+    // a single bounded excavation observation. Reconstruct the graph
+    // from each CURRENT retained child, not from the discarded parent.
+    // All failure exits leave every input model unchanged.
+    std::unique_ptr<ImplicitStorageRevision> rejoin(
+        const std::vector<const ImplicitStorageRevision*>& children,
+        const std::vector<std::int64_t>& stocks,const Sdf16Capture& f,std::uint64_t gen,
+        const Root& lo,const Root& hi,Receipt& r)const{
+        r=Receipt{};r.reason="REJOIN_FAMILY_UNPROVEN";
+        if(!split_family_||split_slot_!=0||children.empty()||children.front()!=this||
+           children.size()!=split_family_->count||children.size()!=stocks.size()||children.size()<2||
+           gen!=generation_||f.revision!=revision_+1||!f.available)return {};
+        auto out=std::make_unique<ImplicitStorageRevision>(*this);
+        out->pieces_.clear();out->cut_records_.clear();out->delta_.clear();out->owned_cuts_.clear();out->parts_=0;
+        using Id=std::pair<Root,int>;
+        std::map<Id,std::size_t> owners;
+        std::set<std::size_t> slots,cuts;
+        std::vector<double> heads;
+        std::int64_t total=0;
+        using Triangle=std::array<double,6>;
+        const auto triangles=[](const std::vector<double>& packed){
+            std::vector<Triangle> result;
+            for(std::size_t j=0;j<packed.size();j+=7){
+                std::array<std::array<double,2>,3> v{{{packed[j],packed[j+1]},{packed[j+2],packed[j+3]},{packed[j+4],packed[j+5]}}};
+                std::sort(v.begin(),v.end());
+                result.push_back({v[0][0],v[0][1],v[1][0],v[1][1],v[2][0],v[2][1]});
+            }
+            std::sort(result.begin(),result.end());return result;
+        };
+        std::vector<double> cut_areas(retained_cuts_.size(),0.0);
+        std::vector<std::vector<Triangle>> cut_geometry(retained_cuts_.size());
+        auto same_cut=[](const B::SectionCut& a,const B::SectionCut& b){
+            return std::tie(a.x,a.z,a.nx,a.nz,a.left,a.right,a.bottom,a.local_face)==
+                   std::tie(b.x,b.z,b.nx,b.nz,b.left,b.right,b.bottom,b.local_face);
+        };
+        for(std::size_t i=0;i<children.size();++i){
+            const auto* c=children[i];
+            if(!c||c->split_family_!=split_family_||!slots.insert(c->split_slot_).second||
+               c->revision_!=revision_||c->generation_!=gen||c->origin_!=origin_||c->size_!=size_||
+               c->ceiling_!=ceiling_||c->cap()!=cap()||c->bytes_!=bytes_||c->partition_||!c->network_children_.empty()||
+               c->retained_cuts_.size()!=retained_cuts_.size()||stocks[i]<0||stocks[i]>c->profile_.ml.back()||
+               total>std::numeric_limits<std::int64_t>::max()-stocks[i])return {};
+            for(std::size_t j=0;j<retained_cuts_.size();++j)if(!same_cut(c->retained_cuts_[j],retained_cuts_[j]))return {};
+            total+=stocks[i];r.old_ml+=c->profile_.ml.back();heads.push_back(level_for(c->profile_,stocks[i]));
+            const auto faces=c->cut_receipts();
+            for(const auto j:c->owned_cuts_){
+                if(j>=retained_cuts_.size()||!cuts.insert(j).second||faces.areas[j]<=implicit_geometry::epsilon)return {};
+                cut_areas[j]=faces.areas[j];cut_geometry[j]=triangles(faces.faces[j]);
+            }
+            for(const auto& [root,parts]:c->pieces_)for(const auto& p:parts){
+                if(!owners.emplace(Id{root,p.part},i).second||++out->parts_>max_exterior_parts){r.reason="REJOIN_DUPLICATE_OR_BUDGET";return {};}
+                out->pieces_[root].push_back(p);
+            }
+        }
+        if(cuts.size()!=retained_cuts_.size())return {};
+        out->owned_cuts_.assign(cuts.begin(),cuts.end());
+        // No envelope growth, new cut, changed halo, or deposition in
+        // this transaction. Ordinary child patches remain a fallback.
+        r.reason="REJOIN_PATCH_BOUNDS";
+        std::size_t count=1,roots=1;
+        for(int a=0;a<3;++a){
+            if(f.size[a]<3||f.size[a]>64||f.origin[a]<origin_[a]||
+               std::int64_t(f.origin[a])+f.size[a]>std::int64_t(origin_[a])+size_[a]||
+               lo[a]>hi[a]||lo[a]<=f.origin[a]||hi[a]>=std::int64_t(f.origin[a])+f.size[a]-1)return {};
+            count*=std::size_t(f.size[a]);roots*=std::size_t(f.size[a]-1);
+        }
+        if(roots>max_patch_roots||f.bytes.size()!=count*2||f.bytes.size()>=bytes_.size())return {};
+        for(const auto& c:retained_cuts_)if(plane_hits(c,{f.origin[0]-1,f.origin[1],f.origin[2]-1},{f.size[0]+2,f.size[1],f.size[2]+2})){
+            r.reason="REJOIN_CUT_TOUCHED";return {};
+        }
+        auto raw=[](std::uint8_t l,std::uint8_t h){const int v=int(l)+256*int(h);return v>=32768?v-65536:v;};
+        for(int z=f.origin[2];z<f.origin[2]+f.size[2];++z)for(int x=f.origin[0];x<f.origin[0]+f.size[0];++x)for(int y=f.origin[1];y<f.origin[1]+f.size[1];++y){
+            const Root k{x,y,z};const auto a=offset(k,f.origin,f.size),b=offset(k,origin_,size_);
+            const auto old=raw(bytes_[b],bytes_[b+1]),now=raw(f.bytes[a],f.bytes[a+1]);
+            if(now==old)continue;
+            if(now<old){r.reason="REJOIN_NOT_EXCAVATION";return {};}
+            for(int j=0;j<3;++j)if(k[j]<lo[j]||k[j]>hi[j]||k[j]==origin_[j]||k[j]==origin_[j]+size_[j]-1){
+                r.reason="REJOIN_CHANGED_HALO";return {};
+            }
+            ++r.changed_samples;
+        }
+        if(!r.changed_samples){r.reason="REJOIN_NO_CHANGE";return {};}
+        std::optional<B> worker;
+        if(!retained_cuts_.empty())worker=B(retained_cuts_,ceiling_,terminal_m_);
+        const B* geometry=worker?&*worker:nullptr;
+        auto before=out->graph(field(),f.origin,f.size,false,geometry);
+        if(!before.valid){r.reason="REJOIN_OLD_GRAPH";return {};}
+        auto old=out->exact(before,f.origin,f.size);
+        if(!old.valid){r.reason="REJOIN_OLD_EXTERIOR";return {};}
+        auto node_map=[](const Graph& g,const Exact& exact){
+            std::vector<const Piece*> v(g.edges.size(),nullptr);
+            for(std::size_t j=0;j<g.pieces.size();++j)v[j]=&g.pieces[j];
+            for(const auto& [p,j]:proof.exterior)v[j]=p;
+            return v;
+        };
+        auto locate=[](const std::vector<const Piece*>& nodes,const Point& seed){
+            Root root{};Point local{};
+            for(int a=0;a<3;++a){root[a]=int(std::floor(seed[a]));local[a]=seed[a]-root[a];}
+            auto slot=nodes.size();
+            for(std::size_t j=0;j<nodes.size();++j)if(nodes[j]){
+                const auto& p=*nodes[j];
+                if(p.root==root&&(p.full||(implicit_geometry::contains_tetra(local,p.tetra_part())&&p.sdf(local)>0))&&
+                   std::none_of(p.section_cuts.begin(),p.section_cuts.end(),[&](const auto& c){return c.eval(seed)<-implicit_geometry::epsilon;})&&
+                   (slot==nodes.size()||p.part<nodes[slot]->part))slot=j;
+            }
+            return slot;
+        };
+        const auto old_nodes=node_map(before,old);
+        std::map<Id,std::size_t> observed;
+        for(std::size_t j=0;j<old_nodes.size();++j)if(old_nodes[j])
+            observed.emplace(Id{old_nodes[j]->root,old_nodes[j]->part},j);
+        // Verify each old component independently including dry geometry.
+        r.reason="REJOIN_OLD_OWNERSHIP";
+        for(std::size_t i=0;i<children.size();++i){
+            const auto seed=locate(old_nodes,children[i]->seed_);
+            if(seed==old_nodes.size())return {};
+            const auto labels=before.distances({{seed,double(old_nodes[seed]->root[1])+old_nodes[seed]->min_y}},cap());
+            for(const auto& [key,j]:observed){
+                const auto it=owners.find(key);const bool owned=it!=owners.end()&&it->second==i;
+                if(owned!=std::isfinite(labels[j]))return {};
+                if(owned){
+                    const auto& ps=children[i]->pieces_.at(key.first);
+                    const auto p=std::find_if(ps.begin(),ps.end(),[&](const auto& q){return q.part==key.second;});
+                    if(p==ps.end()||!same_level(p->activation,labels[j]))return {};
+                }
+            }
+            for(const auto& t:before.terminals)if(std::isfinite(labels[t.node])&&before.edges[t.node].size()!=2)return {};
+        }
+        for(const auto& [key,i]:owners){(void)i;if(!observed.contains(key))return {};}
+        auto after=out->graph(f,f.origin,f.size,false,geometry);
+        if(!after.valid){r.reason="REJOIN_NEW_GRAPH";return {};}
+        auto next=out->exact(after,f.origin,f.size,true,0);
+        if(!next.valid){r.reason=next.reason;return {};}
+        const auto new_nodes=node_map(after,next);
+        // Entire prior family must be connected below cap. If it is not,
+        // let ordinary independent patches handle this non-rejoin edit.
+        r.reason="REJOIN_NOT_CONNECTED";
+        double saddle=-inf;
+        for(const auto* c:children){
+            const auto j=locate(new_nodes,c->seed_);
+            if(j==new_nodes.size()||!std::isfinite(next.labels[j]))return {};
+            saddle=std::max(saddle,next.labels[j]);
+        }
+        std::map<Root,std::vector<std::size_t>> new_by_root;
+        for(std::size_t j=0;j<new_nodes.size();++j)if(new_nodes[j]&&std::isfinite(next.labels[j]))new_by_root[new_nodes[j]->root].push_back(j);
+        // Monotone excavation cannot remove old convex free space.
+        // Require a single reachable current fragment to contain each
+        // prior fragment (all vertices against its tetrahedron/SDF/cut
+        // halfspaces). Exterior pieces are reused exactly. This avoids
+        // double-counting coplanar triangles in a numerical intersection.
+        const auto contains_piece=[](const Piece& prior,const Piece& current){
+            if(prior.root!=current.root)return false;
+            if(current.full)return true;
+            if(prior.full||prior.tetra_part()!=current.tetra_part())return false;
+            for(const auto& face:prior.solid_cut)for(const auto& v:face){
+                if(current.sdf(v)<-implicit_geometry::epsilon)return false;
+                Point world=v;
+                for(int a=0;a<3;++a)world[a]+=double(prior.root[a]);
+                for(const auto& cut:current.section_cuts)if(cut.eval(world)<-implicit_geometry::epsilon)return false;
+            }
+            return true;
+        };
+        r.reason="REJOIN_SURVIVING_GEOMETRY_UNPROVEN";
+        std::map<Id,std::size_t> surviving_nodes;
+        for(const auto& [key,i]:owners){
+            const auto j=observed.at(key);const auto* p=old_nodes[j];
+            const auto found=new_by_root.find(key.first);
+            if(found==new_by_root.end())return {};
+            for(const auto k:found->second)if(contains_piece(*p,*new_nodes[k])){
+                if(!surviving_nodes.emplace(key,k).second)return {};
+            }
+            if(!surviving_nodes.contains(key))return {};
+            (void)i;
+        }
+        // Build the exact merged curve and retained cut records. Only
+        // edited roots were regenerated from the terrain observation.
+        Pieces merged;
+        out->parts_=0;out->delta_.clear();
+        for(std::size_t j=0;j<new_nodes.size();++j)if(new_nodes[j]&&std::isfinite(next.labels[j])){
+            auto p=*new_nodes[j];p.activation=next.labels[j];p.prepare_curve();
+            out->contribution(out->delta_,p,ceiling_,1);merged[p.root].push_back(std::move(p));++out->parts_;
+            if(j<after.pieces.size())++r.inserted;else ++r.reused;
+        }
+        if(out->parts_==0||out->parts_>max_exterior_parts)return {};
+        const auto floor=std::int64_t(std::floor(next.anchor_level*16));
+        const auto curve=out->curve(out->delta_,floor,ceiling_,origin_,size_);
+        if(!curve||total>curve->ml.back()){r.reason="REJOIN_CAPACITY_UNPROVEN";return {};}
+        r.new_head=level_for(*curve,total);r.split_sill=saddle;
+        // A cap connection alone cannot teleport water across a dry
+        // saddle. Even if the new head reaches the common saddle, keep
+        // any previously wet pocket that is not connected at that head.
+        if(total>0&&r.new_head<=saddle+1e-9){r.reason="REJOIN_WET_SADDLE_PENDING";return {};}
+        for(const auto& [key,i]:owners){
+            if(stocks[i]==0)continue;
+            const auto* p=old_nodes[observed.at(key)];
+            const auto& ps=children[i]->pieces_.at(key.first);
+            const auto original=std::find_if(ps.begin(),ps.end(),[&](const auto& q){return q.part==key.second;});
+            if(original->activation>=heads[i])continue;
+            const auto activation=next.labels[surviving_nodes.at(key)];
+            if(activation>=r.new_head-1e-9&&p->below(std::min(heads[i],activation))>implicit_geometry::epsilon){
+                r.reason="REJOIN_WET_SADDLE_PENDING";return {};
+            }
+        }
+        out->pieces_=std::move(merged);
+        for(auto& [root,parts]:out->pieces_){
+            std::sort(parts.begin(),parts.end(),[](const auto& a,const auto& b){return a.part<b.part;});
+            if(worker&&!record_root(*worker,root,parts,out->cut_records_)){r.reason="REJOIN_CUT_RECEIPT";return {};}
+        }
+        if(worker){
+            const auto actual=out->cut_receipts();
+            for(std::size_t j=0;j<retained_cuts_.size();++j){
+                const auto faces=triangles(actual.faces[j]);
+                if(std::abs(actual.areas[j]-cut_areas[j])>1e-8||faces.size()!=cut_geometry[j].size()){r.reason="REJOIN_CUT_CHANGED";return {};}
+                for(std::size_t k=0;k<faces.size();++k)for(std::size_t a=0;a<6;++a)
+                    if(std::abs(faces[k][a]-cut_geometry[j][k][a])>1e-8){r.reason="REJOIN_CUT_CHANGED";return {};}
+            }
+        }
+        for(int z=f.origin[2];z<f.origin[2]+f.size[2];++z)for(int x=f.origin[0];x<f.origin[0]+f.size[0];++x){
+            const Root k{x,f.origin[1],z};const auto src=offset(k,f.origin,f.size),dst=offset(k,origin_,size_);
+            std::copy_n(f.bytes.begin()+std::ptrdiff_t(src),2*std::size_t(f.size[1]),out->bytes_.begin()+std::ptrdiff_t(dst));
+        }
+        out->seed_=next.anchor;out->profile_=*curve;out->revision_=f.revision;
+        out->split_family_.reset();out->split_slot_=0;
+        // Preserve native mask IDs after rejoin; speculative extension
+        // stays guarded until the separate extension proof is supplied.
+        r.status="REJOINED";r.reason="CAP_FAMILY_REJOIN";r.pool_count=children.size();r.new_ml=curve->ml.back();
+        r.new_floor_ticks=floor;r.anchor_before=seed_;r.anchor_after=out->seed_;r.anchor_changed=r.anchor_before!=r.anchor_after;
+        r.roots=roots;r.capture_origin=f.origin;r.capture_size=f.size;r.exterior_checked=next.exterior.size();
+        return out;
+    }
     // A committed edit completely disjoint from retained sample bounds
     // cannot change any retained interpolation cell. Bounds are inclusive.
     Receipt disjoint(const Root& lo,const Root& hi,std::uint64_t rev,std::uint64_t gen){

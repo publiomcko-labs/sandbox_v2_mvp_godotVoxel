@@ -9,6 +9,8 @@
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/packed_byte_array.hpp>
 #include <godot_cpp/variant/packed_float64_array.hpp>
+#include <godot_cpp/variant/packed_int64_array.hpp>
+#include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/vector3i.hpp>
 #include <godot_cpp/variant/vector2i.hpp>
 #include <godot_cpp/variant/vector3.hpp>
@@ -48,6 +50,7 @@ public:
     Ref<DomainSnapshotProbe> network_edit_copy(int64_t revision,int64_t generation)const;
     bool network_sync_water(int64_t revision,int64_t generation);
     Dictionary network_partition_models(int64_t revision,int64_t generation)const;
+    Dictionary network_rejoin_models(const Array& children,const PackedInt64Array& stocks,const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3i dirty_lo,Vector3i dirty_hi)const;
     Dictionary network_storage_patch(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3i dirty_lo,Vector3i dirty_hi,int64_t stock_ml);
     Dictionary network_cut_receipts(int64_t revision,int64_t generation)const;
     bool network_rebase_disjoint(Vector3i lo,Vector3i hi,int64_t revision,int64_t generation);

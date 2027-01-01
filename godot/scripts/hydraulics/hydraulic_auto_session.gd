@@ -196,7 +196,7 @@ func terrain_edit(bounds: AABB,next_revision: int,command: int) -> bool:
     # Rebase immutable metadata on the other dependents. There are no SDF
     # reads here. In-progress observations are restarted only when necessary.
     for i in nodes.size():
-        if not affected.has(i):
+        if not affected.has(i) and not ledger.retired_basins.has(i):
             edit_tasks.append(i)
     for i in affected:
         edit_tasks.append(i)
@@ -829,7 +829,7 @@ func _retag_section(s: Dictionary,r: int) -> void:
 func _patch_disjoint(id: int,model: RefCounted,profile: Dictionary) -> bool:
     var bounds:=EDIT_INDEX.profile_box(profile)
     for i in nodes.size():
-        if i==id:
+        if i==id or ledger.retired_basins.has(i):
             continue
         var other: Dictionary=ledger.profiles[i]
         if not bounds.intersects(EDIT_INDEX.profile_box(other)):
@@ -1190,6 +1190,248 @@ func _publish_cap_partition(id: int,candidate: RefCounted,e: Dictionary,receipt:
     print("HYD_LAB AUTO_EDIT_CAP_PARTITION PASS parent=",id+1," children=",ids," stock_ml=",amounts," revision=",r," conserved=",ledger.conserved())
     return ledger.conserved()
 
+# A cap rejoin is a family transaction, before per-child edit copies.
+# All touched live siblings must share the actual split lineage; the
+# native producer additionally checks its immutable in-memory token.
+func _rejoin_family_ids(e:Dictionary)->PackedInt32Array:
+    var ids:=PackedInt32Array()
+    if e.patches.size()<2 or e.patches.size()>8 or not e.interfaces.is_empty():
+        return ids
+    var family:Vector2i=Vector2i(-1,-1)
+    for id in e.patches:
+        var n:Dictionary=nodes[id]
+        var f:Vector2i=n.get("partition_family",Vector2i(-1,-1))
+        if f.x<0 or e.blocked.has(id) or retired_owner_waits.has(id) or e.mouth_hits.has(id) or not ledger.leaf_partition_allowed(id,true,true) or ledger.profiles[id].revision!=int(e.revision)-1:
+            return PackedInt32Array()
+        if family.x<0:
+            family=f
+        if family!=f:
+            return PackedInt32Array()
+        ids.append(id)
+    ids.sort()
+    if ids[0]!=family.x or not nodes[ids[0]].model.has_method("network_rejoin_models"):
+        return PackedInt32Array()
+    for id in nodes.size():
+        if not ledger.retired_basins.has(id) and nodes[id].get("partition_family",Vector2i(-1,-1))==family and not ids.has(id):
+            return PackedInt32Array()
+    return ids
+
+# Preserve ordinary route hold/discovery semantics. The old physical
+# route is immutable, including the exact launch and receiver witness.
+func _rejoin_route_guard(key:Vector2i,edge:int,path:PackedVector3Array,e:Dictionary)->bool:
+    if not ports.has(key) or ports[key].get("edge",-1)!=edge or e.get("prior_held_edges",{}).has(edge) or path.size()<2:
+        return false
+    var hit:bool=Vector3i(EDIT_INDEX.LINK,edge,0) in e.hits
+    var dirty:=AABB(e.bounds.position.floor(),e.bounds.end.ceil()-e.bounds.position.floor()).grow(0.002)
+    for box in EDIT_INDEX.route_boxes(path,2.0):
+        hit=hit or box.intersects(dirty)
+    if ledger.held_edges.has(edge):
+        return hit and ports[key].state=="EDIT_ROUTE_PENDING" and route_repairs.has(key) and route_repairs[key].edge==edge and ledger.links[edge].get("route_dirty",[]).has(e.bounds)
+    return not hit and ports[key].state=="LINKED" and not route_repairs.has(key)
+
+func _rejoin_inventory(ids:PackedInt32Array,model:RefCounted,e:Dictionary)->Dictionary:
+    var r:=int(e.revision)
+    var primary:=int(ids[0])
+    var receipt:Dictionary=model.network_cut_receipts(r,generation)
+    if receipt.get("status")!="OBSERVED_NATIVE_CUTS":
+        return {"ok":false}
+    var by_cut:Dictionary={}
+    for cut:Dictionary in receipt.sections:
+        var cut_id:=int(cut.get("cut_id",-1))
+        if cut_id<0 or by_cut.has(cut_id) or float(cut.area_m2)<=0.0:
+            return {"ok":false}
+        by_cut[cut_id]=cut
+    var items:Array=[]
+    var by_port:Dictionary={}
+    var seen:Dictionary={}
+    var identities:Dictionary={}
+    for id in ids:
+        var n:Dictionary=nodes[id]
+        var c:RefCounted=n.control
+        var prior:Dictionary=n.model.network_cut_receipts(r-1,generation)
+        if prior.get("status")!="OBSERVED_NATIVE_CUTS" or prior.sections.size()!=n.sections.size() or n.sections.size()!=n.mouths.size() or n.sections.size()!=n.routes.size() or n.sections.size()!=c.jobs.size() or not c.outlet_aliases.is_empty() or not c._extension_deferred.is_empty() or not c._subband_deferred.is_empty():
+            return {"ok":false}
+        for j in n.sections.size():
+            var key:=Vector2i(id,j)
+            var old:Dictionary=n.sections[j]
+            var old_cut:Dictionary={}
+            if old.has("alias_of") or not ports.has(key):
+                return {"ok":false}
+            for cut:Dictionary in prior.sections:
+                var anchor:Vector3=old.anchor
+                if Vector2(anchor.x,anchor.z).distance_to(cut.anchor_xz)<=0.00001 and Vector2(old.forward).distance_to(cut.forward)<=0.00001:
+                    if not old_cut.is_empty():
+                        return {"ok":false}
+                    old_cut=cut
+            var cut_id:=int(old_cut.get("cut_id",-1))
+            if not by_cut.has(cut_id) or seen.has(cut_id):
+                return {"ok":false}
+            seen[cut_id]=true
+            var native:Dictionary=by_cut[cut_id]
+            if native.anchor_xz!=old_cut.anchor_xz or native.forward!=old_cut.forward or native.left_m!=old_cut.left_m or native.right_m!=old_cut.right_m or absf(float(native.area_m2)-float(old_cut.area_m2))>0.00001 or absf(float(old.get("native_rating",{}).get("area_m2",-1.0))-float(old_cut.area_m2))>0.00005:
+                return {"ok":false}
+            var rating:=RATING.prepare(native.faces,native.area_m2)
+            var stable:Vector2i=old.get("port_identity",key)
+            if rating.is_empty() or identities.has(stable):
+                return {"ok":false}
+            identities[stable]=true
+            var section:=old.duplicate(true)
+            section.native_faces=native.faces.duplicate()
+            section.native_rating=rating
+            section.native_cut_id=cut_id
+            section.port_identity=stable
+            section.revision=r
+            var state:Dictionary=ports[key]
+            var repair:Dictionary=route_repairs.get(key,{})
+            if state.state not in ["LINKED","UNSEEN","EDIT_ROUTE_PENDING"]:
+                return {"ok":false}
+            if int(state.get("edge",-1))<0 and (state.state!="UNSEEN" or not repair.is_empty() or state.has("repair_edge")):
+                return {"ok":false}
+            by_port[key]=items.size()
+            items.append({"old":key,"section":section,"mouth":n.mouths[j].duplicate(true),"path":n.routes[j],"job":c.jobs[j],"port_state":state.duplicate(true),"repair":repair})
+        for key:Vector2i in ports:
+            if key.x==id and not by_port.has(key):
+                return {"ok":false}
+    if seen.size()!=by_cut.size():
+        return {"ok":false}
+    var mapped:Dictionary={}
+    for edge in ledger.links.size():
+        var link:Dictionary=ledger.links[edge]
+        var src:=ids.has(int(link.a))
+        var dst:=ids.has(int(link.b))
+        if not src and not dst:
+            continue
+        var other:int=link.b if src else link.a
+        var key:=Vector2i(link.a,link.port)
+        var path:PackedVector3Array=link.receipt.get("route",PackedVector3Array())
+        if src and dst or ledger.basin_held(other) or ledger.profiles[other].revision!=r or not _rejoin_route_guard(key,edge,path,e):
+            return {"ok":false}
+        var slot:=int(by_port.get(key,-1)) if src else int(link.port)
+        if slot<0 or (not src and slot>=nodes[link.a].sections.size()):
+            return {"ok":false}
+        var section:Dictionary=items[slot].section if src else nodes[link.a].sections[slot]
+        var stable:Vector2i=section.get("port_identity",key)
+        if src:
+            var launch:Vector3=path[0]
+            var offset:=Vector2(launch.x-section.anchor.x,launch.z-section.anchor.z)
+            if not launch.is_finite() or absf(offset.dot(section.forward))>0.0001 or not RATING.supports(section.native_faces,offset.dot(section.normal),launch.y,float(section.level_m)):
+                return {"ok":false}
+        else:
+            var endpoint:Vector3=path[-1]
+            if not endpoint.is_finite() or not nodes[link.b].model.water_contains(r-1,generation,endpoint) or not model.water_contains(r,generation,endpoint):
+                return {"ok":false}
+        mapped[edge]={"old_a":link.a,"old_b":link.b,"old_port":link.port,"a":primary if src else link.a,"b":primary if dst else link.b,"port":slot,"identity":stable,"section":section,"route":path,"held":ledger.held_edges.has(edge),"revision":r,"generation":generation}
+    for item in items:
+        var edge:=int(item.port_state.get("edge",-1))
+        if edge>=0 and not mapped.has(edge):
+            return {"ok":false}
+    return {"ok":true,"items":items,"edges":mapped}
+
+func _publish_cap_rejoin(ids:PackedInt32Array,model:RefCounted,e:Dictionary,receipt:Dictionary)->bool:
+    var r:=int(e.revision)
+    var p:Dictionary=model.storage_profile(r,generation)
+    var anchor:Vector3=p.get("hydraulic_anchor",Vector3.INF)
+    if not STORAGE.valid(p) or p.get("partitioned_water",false) or not anchor.is_finite() or not model.water_contains(r,generation,anchor):
+        return false
+    var total:=0
+    for id in ids:
+        total+=ledger.stocks[id]
+        if not model.water_contains(r,generation,nodes[id].control_seed):
+            return false
+    if total!=int(receipt.get("stock_total_ml",-1)):
+        return false
+    var bounds:=EDIT_INDEX.profile_box(p)
+    for id in nodes.size():
+        if ids.has(id) or ledger.retired_basins.has(id) or not bounds.intersects(EDIT_INDEX.profile_box(ledger.profiles[id])):
+            continue
+        if ledger.profiles[id].revision!=r or model.water_overlaps(nodes[id].model):
+            return false
+    var inventory:=_rejoin_inventory(ids,model,e)
+    if not inventory.ok or not ledger.rejoin_family(ids,p,total,r,inventory.edges):
+        return false
+    var primary:=int(ids[0])
+    # Old numerical leaf IDs remain aliases in the ledger. Remove their
+    # active indexes/display ownership, retaining historical records.
+    for id in ids:
+        var n:Dictionary=nodes[id]
+        edit_index.remove(Vector3i(EDIT_INDEX.BASIN,id,0))
+        for j in n.sections.size():
+            var key:=Vector2i(id,j)
+            ports.erase(key)
+            route_repairs.erase(key)
+            edit_index.remove(Vector3i(EDIT_INDEX.MOUTH,id,j))
+        if is_instance_valid(n.preview) and not n.preview.is_queued_for_deletion():
+            n.preview.queue_free()
+        n.preview=null
+        n.erase("partition_family")
+        if id!=primary:
+            n.retired_to=primary
+            n.surface.visible=false
+            n.label.visible=false
+            for mark in n.marks:
+                mark.queue_free()
+            n.marks.clear()
+    var n:Dictionary=nodes[primary]
+    n.model=model
+    n.history_models.append(model)
+    n.control_seed=anchor
+    n.rest=anchor
+    n.label.position=anchor+Vector3.UP
+    n.render_head=NAN
+    n.fault=""
+    _install_partition_ports(primary,inventory.items,p,model,anchor,total,e)
+    _interface_checked.clear()
+    receipt["child_ids"]=ids
+    receipt["retired_ids"]=ids.slice(1)
+    receipt["attribution"]=ledger.history[-1].attribution
+    print("HYD_LAB AUTO_EDIT_CAP_REJOIN PASS primary=",primary+1," previous_children=",ids," stock_ml=",total," revision=",r," conserved=",ledger.conserved())
+    return ledger.conserved()
+
+# Return true when the edit is consumed by the family transaction.
+# Ordinary independent local patches may still run on non-rejoining
+# events; a proven cap union with unsafe wet/route ownership stays held.
+func _try_cap_rejoin(e:Dictionary)->bool:
+    var ids:=_rejoin_family_ids(e)
+    if ids.is_empty():
+        return false
+    var r:=int(e.revision)
+    var p:Dictionary=ledger.profiles[ids[0]]
+    var lo:=Vector3i(e.bounds.position.floor())
+    var hi:=Vector3i(e.bounds.end.ceil())
+    var origin:Vector3i=p.origin
+    var last:=origin+Vector3i(p.size)-Vector3i.ONE
+    var a:Vector3i=(lo-Vector3i.ONE).max(origin)
+    var b:Vector3i=(hi+Vector3i.ONE).min(last)
+    var size:=b-a+Vector3i.ONE
+    if mini(size.x,mini(size.y,size.z))<3 or maxi(size.x,maxi(size.y,size.z))>64 or (size.x-1)*(size.y-1)*(size.z-1)>3072:
+        return false
+    var f:Dictionary=geo.capture_field(a,size)
+    if not f.get("available",false) or f.get("revision")!=r or f.get("generation")!=generation or f.get("origin")!=a or f.get("size")!=size:
+        return false
+    var models:Array=[]
+    var amounts:=PackedInt64Array()
+    var total:=0
+    for id in ids:
+        models.append(nodes[id].model)
+        amounts.append(ledger.stocks[id])
+        total+=ledger.stocks[id]
+    var receipt:Dictionary=models[0].network_rejoin_models(models,amounts,f.bytes,a,size,r,generation,lo,hi)
+    var status:String=receipt.get("status","INCONCLUSIVE")
+    if status!="REJOINED" and receipt.get("reason")!="REJOIN_WET_SADDLE_PENDING":
+        return false
+    var model:RefCounted=receipt.get("model")
+    receipt.erase("model")
+    var ok:bool=status=="REJOINED" and is_instance_valid(model) and _publish_cap_rejoin(ids,model,e,receipt)
+    if not ok:
+        for id in ids:
+            _hold_group(id,"EDIT_PENDING_CAP_REJOIN")
+        if status=="REJOINED":
+            receipt.reason="REJOIN_NETWORK_OWNERSHIP_UNPROVEN"
+    edit_receipts.append({"revision":r,"basin":int(ids[0]),"accepted":ok,"stock_before_ml":total,"stock_after_ml":total,"receipt":receipt,"conserved":ledger.conserved()})
+    for id in ids:
+        edit_tasks.erase(id)
+    return true
+
 # Publication is separated from native work so two intersecting dirty
 # envelopes can authenticate one another at the SAME revision.
 func _publish_edit_candidate(id: int,candidate: RefCounted,next: Dictionary,section_update: Dictionary,e: Dictionary) -> bool:
@@ -1251,7 +1493,7 @@ func _publish_staged_edits(e: Dictionary) -> void:
             var item: Dictionary=staged[id]
             var box:=EDIT_INDEX.profile_box(item.profile)
             for other in nodes.size():
-                if other==id:
+                if other==id or ledger.retired_basins.has(other):
                     continue
                 var paired: bool=staged.has(other) and not invalid.has(other)
                 var p: Dictionary=staged[other].profile if paired else ledger.profiles[other]
@@ -1311,6 +1553,10 @@ func edit_work() -> bool:
         for field in ["section","shared_section","reciprocal_section"]:
             if link.receipt.has(field):
                 _retag_section(link.receipt[field],r)
+    if not e.get("rejoin_attempted",false):
+        e.rejoin_attempted=true
+        if _try_cap_rejoin(e):
+            return false
     if not edit_tasks.is_empty():
         var id:=edit_tasks[0]
         var n:=nodes[id]
@@ -1431,7 +1677,7 @@ func _disjoint(model: RefCounted,except: int=-1) -> bool:
     if not is_instance_valid(model):
         return false
     for i in nodes.size():
-        if i!=except and model.water_overlaps(nodes[i].model):
+        if i!=except and not ledger.retired_basins.has(i) and model.water_overlaps(nodes[i].model):
             return false
     return true
 
@@ -2224,6 +2470,8 @@ func retry_pending() -> void:
             ports[key].state="UNSEEN"
             ports[key].queued_tick=ledger.tick
     for i in nodes.size():
+        if ledger.retired_basins.has(i):
+            continue
         if early.has(i) and early[i].state=="BLOCKED":
             _drop_early(i,"MANUAL_RETRY")
         var c: RefCounted=nodes[i].control
@@ -2232,7 +2480,7 @@ func retry_pending() -> void:
 
 func connect_receiver(key: Vector2i,b: int,trace: PackedVector3Array,reused: bool,plan: Dictionary={}) -> bool:
     var path:=OVERFLOW.transport_path(plan,trace)
-    if not ports.has(key) or ports[key].state!="SCOUT" or key.x==b or b<0 or b>=nodes.size() or path.size()<2:
+    if not ports.has(key) or ports[key].state!="SCOUT" or key.x==b or b<0 or b>=nodes.size() or ledger.retired_basins.has(b) or path.size()<2:
         return false
     var s: Dictionary=nodes[key.x].sections[key.y]
     var length:=0.0
@@ -2485,8 +2733,8 @@ func status_line() -> String:
     var queued:=0
     var scouting:=0
     var first_due: int=-1
-    for stock in ledger.stocks:
-        if stock==0:
+    for id in ledger.stocks.size():
+        if not ledger.retired_basins.has(id) and ledger.stocks[id]==0:
             dry+=1
     for key: Vector2i in ports:
         if ports[key].state=="UNSEEN":
@@ -2509,7 +2757,7 @@ func status_line() -> String:
         eta+=" | cascata observada"
     if replay_source_pending:
         eta+=" | fonte automatica aguarda links A-B-C"
-    return "%d bacias (%d vazias) | %d receptores candidatos | %d bocas na fila, %d Scout | %s"%[nodes.size(),dry,provisional,queued,scouting,eta]
+    return "%d bacias (%d vazias) | %d receptores candidatos | %d bocas na fila, %d Scout | %s"%[nodes.size()-ledger.retired_basins.size(),dry,provisional,queued,scouting,eta]
 
 func _inflight_spans() -> Dictionary:
     # Each packet occupies one tick of visual travel. Keep gaps; don't paint

@@ -33,8 +33,16 @@ var cache_edges: Dictionary={}
 # Revision barriers are geometry ownership, not a loss or a global pause.
 var held_basins: Dictionary={}
 var held_edges: Dictionary={}
+# Rejoin retires the old physical leaf without reusing its numerical ID.
+# The alias is lineage, never an additional capacity or water account.
+var retired_basins: Dictionary={}
+func canonical_basin(i: int)->int:
+    while retired_basins.has(i):
+        i=int(retired_basins[i])
+    return i
+
 func basin_held(i: int) -> bool:
-    return held_basins.has(i)
+    return held_basins.has(i) or retired_basins.has(i)
 
 func edge_held(i: int) -> bool:
     var e:=links[i]
@@ -470,8 +478,112 @@ func partition_leaf(id: int,children: Array[Dictionary],amounts: PackedInt64Arra
     history.append({"id":history.size()+1,"kind":"EDIT_CAP_PARTITION","tick":tick,"edge":-1,"members":Array(ids),"leaves":[prior_leaf],"interface":{},"head_m":head,"stock_ml":total,"transit_ml":transit_ml(),"child_stocks_ml":amounts.duplicate(),"incoming_attribution":attributed,"outgoing_attribution":sources,"revision":r})
     return ids
 
+# Atomic inverse of cap partition, only with current native union proof.
+# Complete ordinary forward-edge mapping is verified before any account
+# changes. Old IDs remain historical aliases and cannot receive water.
+func rejoin_family(ids: PackedInt32Array,p: Dictionary,stock: int,r: int,mapped: Dictionary)->bool:
+    if ids.size()<2 or ids.size()>8 or not valid_curve(p) or p.get("partitioned_water",false) or p.get("revision",-1)!=r or not conserved():
+        return false
+    var primary:=int(ids[0])
+    var seen: Dictionary={}
+    var total:=0
+    var old_stocks:=PackedInt64Array()
+    var leaves:Array[Dictionary]=[]
+    for id in ids:
+        if id<0 or id>=profiles.size() or seen.has(id) or retired_basins.has(id) or not leaf_partition_allowed(id,true,true) or profiles[id].revision!=r-1 or profiles[id].generation!=p.generation:
+            return false
+        seen[id]=true
+        total+=stocks[id]
+        old_stocks.append(stocks[id])
+        leaves.append({"id":id,"profile":profiles[id].duplicate(true),"stock_ml":stocks[id]})
+    var members_before:Array[int]=[]
+    members_before.assign(Array(ids))
+    if total!=stock or total+_reserved(members_before)>int(p.capacity_ml):
+        return false
+    var used: Dictionary={}
+    var expected:=0
+    for j in links.size():
+        var e:=links[j]
+        var src:=seen.has(e.a)
+        var dst:=seen.has(e.b)
+        if not src and not dst:
+            continue
+        expected+=1
+        var other:int=e.b if src else e.a
+        var proof:Dictionary=mapped.get(j,{})
+        var path:PackedVector3Array=e.receipt.get("route",PackedVector3Array())
+        if (src and dst) or basin_held(other) or profiles[other].revision!=r or profiles[other].generation!=p.generation or path.size()<2 or proof.get("route",PackedVector3Array())!=path:
+            return false
+        var new_a:int=primary if src else e.a
+        var new_b:int=primary if dst else e.b
+        var slot:=int(proof.get("port",-1))
+        var stable:Vector2i=proof.get("identity",Vector2i(-1,-1))
+        if proof.get("old_a",-1)!=e.a or proof.get("old_b",-1)!=e.b or proof.get("old_port",-1)!=e.port or proof.get("a",-1)!=new_a or proof.get("b",-1)!=new_b or slot<0 or (not src and slot!=e.port) or stable!=e.get("source_port_identity",Vector2i(e.a,e.port)):
+            return false
+        if proof.get("revision",-1)!=r or proof.get("generation",-1)!=p.generation or e.receipt.get("revision",-1)!=r-1 or e.receipt.get("generation",-1)!=p.generation or bool(proof.get("held",false))!=held_edges.has(j):
+            return false
+        var section:Dictionary=proof.get("section",{})
+        if section.get("revision",-1)!=r or section.get("generation",-1)!=p.generation or (src and section.get("port_identity")!=stable):
+            return false
+        var key:=Vector2i(new_a,slot)
+        if used.has(key):
+            return false
+        used[key]=true
+    if expected!=mapped.size():
+        return false
+    # All stock, reservation, endpoint and slot checks passed. No
+    # mutation of a previous packet's amount, due tick or travel clock.
+    var attribution:Array[Dictionary]=[]
+    for j in mapped:
+        var e:=links[int(j)]
+        var proof:Dictionary=mapped[j]
+        var src:=seen.has(e.a)
+        var dst:=seen.has(e.b)
+        var record:Dictionary={"edge":int(j),"old_a":e.a,"old_b":e.b,"old_port":e.port,"a":proof.a,"b":proof.b,"port":proof.port,"identity":proof.identity,"revision":r,"tick":tick,"sent_ml":e.sent_ml,"delivered_ml":e.delivered_ml,"waiting_ml":e.waiting_ml,"in_flight_ml":0,"route_held":held_edges.has(j)}
+        for packet in packets:
+            if packet.edge!=j:
+                continue
+            record.in_flight_ml+=int(packet.ml)
+            if src:
+                var lineage:Array=packet.get("source_lineage",[])
+                lineage.append({"from":e.a,"to":proof.a,"old_port":e.port,"port":proof.port,"identity":proof.identity,"revision":r})
+                packet.source_lineage=lineage
+            elif dst and e.b!=proof.b:
+                var lineage:Array=packet.get("receiver_lineage",[])
+                lineage.append({"from":e.b,"to":proof.b,"revision":r,"endpoint":proof.route[-1]})
+                packet.receiver_lineage=lineage
+                packet.b=proof.b
+        if src:
+            var lineage:Array=e.get("source_lineage",[])
+            lineage.append(record.duplicate(true))
+            e.source_lineage=lineage
+            e.source_port_identity=proof.identity
+        if dst:
+            var lineage:Array=e.get("receiver_lineage",[])
+            lineage.append({"edge":int(j),"from":e.b,"to":proof.b,"revision":r,"endpoint":proof.route[-1],"tick":tick,"waiting_ml":record.waiting_ml,"in_flight_ml":record.in_flight_ml,"route_held":record.route_held})
+            e.receiver_lineage=lineage
+        var old:Array=e.get("route_history",[])
+        old.append({"receipt":e.receipt.duplicate(true),"sill":e.sill,"delay":e.delay,"receiver":e.b,"source":e.a,"tick":tick})
+        e.route_history=old
+        e.a=proof.a
+        e.b=proof.b
+        e.port=proof.port
+        if not held_edges.has(j):
+            e.receipt.section=proof.section.duplicate(true)
+            e.receipt.revision=r
+        attribution.append(record)
+    profiles[primary]=p.duplicate(true)
+    stocks[primary]=total
+    for id in ids:
+        held_basins.erase(id)
+        if id!=primary:
+            stocks[id]=0
+            retired_basins[id]=primary
+    history.append({"id":history.size()+1,"kind":"EDIT_CAP_REJOIN","tick":tick,"edge":-1,"members":Array(ids),"leaves":leaves,"interface":{},"head_m":level(primary),"stock_ml":total,"transit_ml":transit_ml(),"child_stocks_ml":old_stocks,"attribution":attribution,"revision":r})
+    return conserved()
+
 func add_link(a: int,b: int,port: int,sill: float,delay: int,reciprocal: bool=false,receipt: Dictionary={}) -> int:
-    if a<0 or a>=profiles.size() or b<0 or b>=profiles.size() or a==b or port<0 or not is_finite(sill) or delay<0 or (reciprocal and delay!=0):
+    if a<0 or a>=profiles.size() or b<0 or b>=profiles.size() or retired_basins.has(a) or retired_basins.has(b) or a==b or port<0 or not is_finite(sill) or delay<0 or (reciprocal and delay!=0):
         return -1
     for e in links:
         if e.a==a and e.port==port and not e.get("route_retired",false):
@@ -699,10 +811,13 @@ func conserved() -> bool:
         if v<0:
             return false
     for e in links:
-        if int(e.get("waiting_ml",0))<0:
+        if retired_basins.has(e.a) or retired_basins.has(e.b) or int(e.get("waiting_ml",0))<0:
+            return false
+    for packet in packets:
+        if retired_basins.has(packet.b):
             return false
     for i in stocks.size():
-        if stocks[i]<0 or stocks[i]>int(profiles[i].capacity_ml):
+        if stocks[i]<0 or stocks[i]>int(profiles[i].capacity_ml) or (retired_basins.has(i) and (stocks[i]!=0 or flow_cache[i]!=0)):
             return false
         total+=stocks[i]
     return total==input_ml
@@ -793,6 +908,8 @@ func _reserved(ids: Array[int]) -> int:
     return total
 
 func room(i: int) -> int:
+    if retired_basins.has(i):
+        return 0
     var ids:=members(i)
     return maxi(0,_vol(ids,_cap(ids))-_sum(ids)-_reserved(ids))
 
@@ -1025,7 +1142,7 @@ func due_before_spill(i: int,sill: float,net_lps: float,lookahead: float) -> boo
 
 # Simultaneous demands sampled before tick; allocate distinct outlets once.
 func step(source: int,dose_lps: float,rates: PackedFloat64Array) -> bool:
-    if source<0 or source>=profiles.size() or rates.size()!=links.size() or not is_finite(dose_lps) or dose_lps<0.0 or dose_lps>1000000.0 or input_ml>=LIMIT-100000000:
+    if source<0 or source>=profiles.size() or retired_basins.has(source) or rates.size()!=links.size() or not is_finite(dose_lps) or dose_lps<0.0 or dose_lps>1000000.0 or input_ml>=LIMIT-100000000:
         return false
     for i in rates.size():
         if not is_finite(rates[i]) or absf(rates[i])>1000000.0 or (rates[i]<0.0 and not links[i].reciprocal):
@@ -1151,7 +1268,7 @@ func step(source: int,dose_lps: float,rates: PackedFloat64Array) -> bool:
     return conserved()
 
 func replace_profile(i: int,p: Dictionary) -> bool:
-    if i<0 or i>=profiles.size() or not valid_curve(p):
+    if i<0 or i>=profiles.size() or retired_basins.has(i) or not valid_curve(p):
         return false
     var ids:=members(i)
     var old:=profiles[i]
@@ -1171,7 +1288,7 @@ func groups() -> int:
     var seen: Array[int]=[]
     var n:=0
     for i in profiles.size():
-        if not seen.has(i):
+        if not retired_basins.has(i) and not seen.has(i):
             seen.append_array(members(i))
             n+=1
     return n
