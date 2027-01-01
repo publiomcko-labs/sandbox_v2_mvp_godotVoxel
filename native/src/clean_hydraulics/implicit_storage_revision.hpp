@@ -908,7 +908,7 @@ public:
         if(!before.valid){r.reason="REJOIN_OLD_GRAPH";return {};}
         auto old=out->exact(before,f.origin,f.size);
         if(!old.valid){r.reason="REJOIN_OLD_EXTERIOR";return {};}
-        auto node_map=[](const Graph& g,const Exact& exact){
+        auto node_map=[](const Graph& g,const Exact& proof){
             std::vector<const Piece*> v(g.edges.size(),nullptr);
             for(std::size_t j=0;j<g.pieces.size();++j)v[j]=&g.pieces[j];
             for(const auto& [p,j]:proof.exterior)v[j]=p;

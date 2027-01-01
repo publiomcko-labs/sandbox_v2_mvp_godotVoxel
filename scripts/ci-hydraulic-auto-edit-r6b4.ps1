@@ -240,3 +240,5 @@ try {
     Get-Content "$out/edit_stranded_route.log" | Where-Object { $_ -match '^HYD AUTO EDIT STRANDED ROUTE .*PASS|^HYD_LAB AUTO_STRANDED_ROUTE' }
     'HYD AUTO EDIT R6B4 CAP REJOIN FOCALS PASS native_union=true current_stock=true stable_alias=true stable_edges=true stable_ports=true stable_due=true conserved_waiting=true dirty_route_held=true resplit=true wet_saddle_guard=true wet_saddle_partition_pending=true natural_edited_cascade_pending=true' | Tee-Object -FilePath "$out/verdict.txt"
 } finally { Timing 'total' $clock.ElapsedMilliseconds }
+
+# Retry compile after correcting the rejoin graph receipt identifier.
