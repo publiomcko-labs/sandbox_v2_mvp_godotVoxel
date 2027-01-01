@@ -421,10 +421,11 @@ inline std::optional<PitExtension> absorb_edit_boxes(const TerrainView& t, const
             }
     std::vector<std::array<std::int64_t, 3>> add_list;
     std::size_t flooded = 0;
+    std::unordered_set<std::uint64_t> flood_cells;  // cells reached through space outside the edit boxes
     while (!stack.empty()) {
         const auto q = stack.back();
         stack.pop_back();
-        if (q[1] >= top - 1) { g_absorb_fail = 12; return std::nullopt; }  // reaches the rim height: opens to the outside
+        if (q[1] >= top - 1 && flood_cells.count(pack(q[0], q[1], q[2]))) { g_absorb_fail = 12; return std::nullopt; }  // outside space reaching the rim height: opens to the outside
         add_list.push_back(q);
         lowest = std::min(lowest, q[1]);
         for (const auto& d : D) {
@@ -441,6 +442,7 @@ inline std::optional<PitExtension> absorb_edit_boxes(const TerrainView& t, const
             if (!sd) { g_absorb_fail = 5; return std::nullopt; }
             if (*sd > 0.0) {  // free space outside the edit box below the rim: water-connected pocket, flood it into the pool
                 if (++flooded > 1500) { g_absorb_fail = 11; return std::nullopt; }  // a big space (cave): a real breach
+                flood_cells.insert(k);
                 added.insert(k);
                 stack.push_back({nx, ny, nz});
                 continue;
