@@ -4,14 +4,14 @@ using namespace sandbox::clean_hydraulics;
 using B=ImplicitBasin;
 using Root=B::Root;
 #define REQUIRE(x) do{if(!(x)){std::cerr<<"WET SADDLE FAIL line="<<__LINE__<<" " #x "\n";return 1;}}while(false)
-static std::vector<std::uint8_t> samples(Root o,Root s,int depth,bool transpose){
+static std::vector<std::uint8_t> samples(Root o,Root s,int depth,bool transpose,double wall=0){
     std::vector<std::uint8_t> b;
     for(int z=o[2];z<o[2]+s[2];++z)for(int x=o[0];x<o[0]+s[0];++x)for(int y=o[1];y<o[1]+s[1];++y){
         const int u=transpose?z:x,v=transpose?x:z;
         const double h=-.5+double(std::min((u+2)*(u+2),(u-2)*(u-2))+v*v)/4;
         const double d=(y>=-4&&y<=2)?double(depth==-9?4:depth)*std::max(0.,1.-double(std::abs(u+2))/2)*std::max(0.,1.-double(std::abs(v))/3)-
             (depth==-9&&u==0&&std::abs(v)<=1?.5:0.):0.;
-        auto raw=static_cast<std::uint16_t>(int(std::lround(64*(y-h+d))));
+        auto raw=static_cast<std::uint16_t>(int(std::lround(64*(y-h+d-((y>=-4&&y<=2&&u==0&&std::abs(v)<=2)?wall:0)))));
         b.push_back(std::uint8_t(raw&255));b.push_back(std::uint8_t(raw>>8));
     }
     return b;
@@ -68,6 +68,36 @@ static int focal(bool transpose){
     B oracle({o,sz,1,true,updated},3,children[0].anchor(),24);REQUIRE(run(oracle,1));
     REQUIRE(ids.size()==oracle.settled().size());
     for(const auto& id:oracle.settled())REQUIRE(ids.contains(id));
+    // Sequential terrain edits with the existing IDs and current stock.
+    // Oracle captures are test-only; the producer receives just the patch.
+    auto pair=children;
+    const Root qo=transpose?Root{-3,-5,-1}:Root{-1,-5,-3};
+    const Root qs=transpose?Root{7,9,3}:Root{3,9,7};
+    const Root qlo=transpose?Root{-2,-4,0}:Root{0,-4,-2};
+    const Root qhi=transpose?Root{2,2,0}:Root{0,2,2};
+    std::uint64_t revision=1;
+    std::array<std::int64_t,2> current{amounts[0]+245054,amounts[1]-245054};
+    for(double wall:{.25,2.0,-.25,0.0}){
+        const auto local=samples(qo,qs,4,transpose,wall);
+        const auto full=samples(o,sz,4,transpose,wall);
+        ImplicitStorageRevision::Receipt receipt;
+        auto next=pair[0].patch_wet_pair(pair[1],{qo,qs,++revision,true,local},3,qlo,qhi,current,receipt);
+        std::cerr<<"joint wall="<<wall<<" outcome="<<receipt.status<<" "<<receipt.reason<<" sill="<<receipt.split_sill<<" reused="<<receipt.reused<<"\n";
+        REQUIRE(next.size()==2&&std::string_view(receipt.status)=="WET_PAIR_PATCHED"&&receipt.reused>0);
+        REQUIRE(pair[0].revision()==revision-1&&pair[1].revision()==revision-1);
+        const bool closed=wall==2.0;
+        REQUIRE(std::string_view(receipt.reason)==(closed?"WET_SADDLE_CLOSED":"WET_SADDLE_OPEN"));
+        if(!closed)REQUIRE(std::abs(receipt.split_sill-(.5+wall))<1e-9);
+        for(std::size_t k=0;k<2;++k){
+            B oracle_child({o,sz,revision,true,full},3,next[k].anchor(),24,B::Limits{},std::nullopt,{next[k].cuts()[0]});
+            REQUIRE(run(oracle_child,revision)&&oracle_child.profile()->ml==next[k].profile().ml);
+            REQUIRE(canonical(next[k].cut_receipts().faces[0])==canonical(oracle_child.section_cut_faces()[0]));
+            REQUIRE(current[k]<=next[k].profile().ml.back());
+        }
+        REQUIRE(pair[0].patch_wet_pair(pair[0],{qo,qs,revision,true,local},3,qlo,qhi,current,receipt).empty());
+        pair=std::move(next);
+    }
+    std::cout<<"HYD AUTO WET SADDLE LIFECYCLE CORE PASS transpose="<<transpose<<" exact_curves=true closed_reopened=true stock_preserved=true no_full_capture=true\n";
     std::cout<<"HYD AUTO WET SADDLE CORE PASS transpose="<<transpose<<" stock_ml="<<stock<<" split="<<amounts[0]<<","<<amounts[1]<<" sill="<<r.split_sill<<" exact_curves=true exact_faces=true dry_ownership=true no_full_capture=true joint_edit_guard=true\n";
     return 0;
 }

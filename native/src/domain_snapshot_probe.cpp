@@ -25,6 +25,7 @@ void DomainSnapshotProbe::_bind_methods(){
     ClassDB::bind_method(D_METHOD("network_sync_water","revision","generation"),&DomainSnapshotProbe::network_sync_water);
     ClassDB::bind_method(D_METHOD("network_partition_models","revision","generation"),&DomainSnapshotProbe::network_partition_models);
     ClassDB::bind_method(D_METHOD("network_rejoin_models","children","stocks","bytes","origin","size","revision","generation","dirty_lo","dirty_hi"),&DomainSnapshotProbe::network_rejoin_models);
+    ClassDB::bind_method(D_METHOD("network_wet_saddle_patch","children","stocks","bytes","origin","size","revision","generation","dirty_lo","dirty_hi"),&DomainSnapshotProbe::network_wet_saddle_patch);
     ClassDB::bind_method(D_METHOD("network_storage_patch","bytes","origin","size","revision","generation","dirty_lo","dirty_hi","stock_ml"),&DomainSnapshotProbe::network_storage_patch);
     ClassDB::bind_method(D_METHOD("network_rebase_disjoint","lo","hi","revision","generation"),&DomainSnapshotProbe::network_rebase_disjoint);
     ClassDB::bind_method(D_METHOD("implicit_editable_model","revision","generation"),&DomainSnapshotProbe::implicit_editable_model);
@@ -388,6 +389,34 @@ Dictionary DomainSnapshotProbe::network_rejoin_models(const Array& children,cons
         out["model"]=model;out["stock_total_ml"]=std::accumulate(amounts.begin(),amounts.end(),std::int64_t{0});
         return out;
     }catch(const std::exception&){out["status"]="RESOURCE_LIMIT";out["reason"]="REJOIN_RESOURCE_LIMIT";return out;}
+}
+Dictionary DomainSnapshotProbe::network_wet_saddle_patch(const Array& children,const PackedInt64Array& stocks,const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3i dirty_lo,Vector3i dirty_hi)const{
+    auto out=implicit_observation(revision,generation);
+    out["status"]="INCONCLUSIVE";out["reason"]="WET_PAIR_MODELS_UNAVAILABLE";
+    if(!editable_storage_||!water_model_||revision!=implicit_revision_+1||generation!=implicit_generation_||
+       children.size()!=2||stocks.size()!=2)return out;
+    try{
+        using R=sandbox::clean_hydraulics::ImplicitStorageRevision;
+        Ref<DomainSnapshotProbe> a(children[0]),b(children[1]);
+        if(a.is_null()||a.ptr()!=this||b.is_null()||!b->editable_storage_||!b->water_model_||
+           b->implicit_revision_!=revision-1||b->implicit_generation_!=generation)return out;
+        R::Receipt r;
+        auto next=editable_storage_->patch_wet_pair(*b->editable_storage_,implicit_capture(bytes,origin,size,revision),
+            uint64_t(generation),{dirty_lo.x,dirty_lo.y,dirty_lo.z},{dirty_hi.x,dirty_hi.y,dirty_hi.z},
+            {stocks[0],stocks[1]},r);
+        out=storage_receipt(out,r);
+        if(next.size()!=2)return out;
+        Array models;
+        for(auto& child:next){
+            Ref<DomainSnapshotProbe> model;model.instantiate();
+            model->water_model_=std::make_unique<sandbox::clean_hydraulics::implicit_view::WaterModel>(child,child.profile(),0);
+            model->implicit_revision_=revision;model->implicit_generation_=generation;model->implicit_partitioned_=true;
+            const auto& o=child.origin();const auto& sz=child.size();
+            model->water_origin_=Vector3i(o[0],o[1],o[2]);model->water_size_=Vector3i(sz[0],sz[1],sz[2]);
+            model->editable_storage_=std::make_unique<R>(std::move(child));models.append(model);
+        }
+        out["models"]=models;out["stock_ml"]=stocks;return out;
+    }catch(const std::exception&){out["status"]="RESOURCE_LIMIT";out["reason"]="WET_PAIR_RESOURCE_LIMIT";return out;}
 }
 Dictionary DomainSnapshotProbe::storage_patch(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3i dirty_lo,Vector3i dirty_hi,int64_t stock_ml,bool resolve_partition,bool reconcile_cuts,bool reconcile_banks,bool reconcile_outlets){
     auto out=implicit_observation(revision,generation);

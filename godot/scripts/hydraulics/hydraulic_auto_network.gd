@@ -776,6 +776,52 @@ func commit_interface_edit(edge: int,r: int,proof: Dictionary,a: Dictionary,b: D
         held_edges[edge]=true
     return conserved()
 
+# Joint storage and interface publication. No profile/edge changes until
+# both stocks, reservations, epochs and the complete common aperture agree.
+func commit_wet_saddle_edit(edge:int,r:int,next:Array[Dictionary],amounts:PackedInt64Array,a:Dictionary,b:Dictionary,sill:float,closed:bool)->bool:
+    var e:=links[edge]
+    if not e.get("wet_saddle",false) or e.internal or e.get("interface_edit_pending",-1)!=r or not held_edges.has(edge) or not conserved() or next.size()!=2 or amounts.size()!=2:
+        return false
+    var ids:Array[int]=[int(e.a),int(e.b)]
+    var g:=int(profiles[ids[0]].generation)
+    for k in 2:
+        var id:=ids[k]
+        var p:=next[k]
+        var group:Array[int]=[id]
+        if not basin_held(id) or members(id).size()!=1 or stocks[id]!=amounts[k] or profiles[id].revision!=r-1 or profiles[id].generation!=g or not valid_curve(p) or p.get("revision")!=r or p.get("generation")!=g or not p.get("partitioned_control",false) or p.get("partitioned_water",false) or amounts[k]+_reserved(group)>int(p.capacity_ml):
+            return false
+    if e.waiting_ml!=0 or e.get("reverse_edge",-1)!=-1 or flow_cache[ids[0]]!=0 or flow_cache[ids[1]]!=0:
+        return false
+    for packet in packets:
+        if packet.edge==edge:
+            return false
+    for j in links.size():
+        var other:=links[j]
+        if j!=edge and (ids.has(int(other.a)) or ids.has(int(other.b))) and (other.reciprocal or other.internal or ids.has(int(other.a))):
+            return false
+    if not is_finite(sill) or float(a.level_m)!=STORAGE.cap_m(next[0]) or float(b.level_m)!=STORAGE.cap_m(next[1]):
+        return false
+    var proof:=INTERFACE.edited(a,b,e.receipt.section,e.receipt.reciprocal_section,sill,r,g)
+    if proof.get("status")!=("CLOSED" if closed else "OPEN"):
+        return false
+    if not closed and (absf(float(proof.shared.control_m)-sill)>0.0001 or absf(float(proof.shared.native_rating.floor_m)-sill)>0.0001):
+        return false
+    var audit:Array=e.get("interface_edit_history",[])
+    audit.append({"revision":r,"tick":tick,"previous":e.receipt.duplicate(true),"result":proof.status,"stocks_ml":amounts.duplicate()})
+    e.interface_edit_history=audit
+    for k in 2:
+        profiles[ids[k]]=next[k].duplicate(true)
+        held_basins.erase(ids[k])
+    e.receipt={"revision":r,"generation":g,"section":a.duplicate(true),"reciprocal_section":b.duplicate(true),"interface_edit_status":proof.status}
+    e.sill=sill
+    e.erase("interface_edit_pending")
+    if closed:
+        held_edges[edge]=true
+    else:
+        e.receipt.shared_section=proof.shared
+        held_edges.erase(edge)
+    return conserved()
+
 # Qualification, not a simulation rule: require two actual forward
 # deliveries A -> B -> C across three distinct leaf IDs. A return to A,
 # empty preview, packets in flight or reciprocal aggregate counters alone

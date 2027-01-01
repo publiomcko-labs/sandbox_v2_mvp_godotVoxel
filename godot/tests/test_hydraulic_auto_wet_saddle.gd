@@ -1,8 +1,10 @@
 extends "res://tests/test_hydraulic_auto_cap_partition.gd"
 const INTERFACE=preload("res://scripts/hydraulics/hydraulic_auto_interface.gd")
 const DEEPEN=AABB(Vector3(-3,-4,-2),Vector3(2,6,4))
+const SEAM=AABB(Vector3(0,-4,-2),Vector3(0.01,6,4))
 const DISJOINT=AABB(Vector3(31,0,31),Vector3.ONE)
 class WetGeo extends Geo:
+    var wall:=0.0
     func capture_field(o:Vector3i,s:Vector3i)->Dictionary:
         reads+=1
         if s.x>=17:
@@ -15,12 +17,15 @@ class WetGeo extends Geo:
                 for y in range(o.y,o.y+s.y):
                     var h:=-.5+float(mini((x+2)*(x+2),(x-2)*(x-2))+z*z)/4.0
                     var deep:=4.0*maxf(0.0,1.0-float(absi(x+2))/2.0)*maxf(0.0,1.0-float(absi(z))/3.0) if revision>=1 and y>=-4 and y<=2 else 0.0
-                    bytes.encode_s16(i,roundi(64.0*(float(y)-h+deep)))
+                    var barrier:float=wall if x==0 and absi(z)<=2 and y>=-4 and y<=2 else 0.0
+                    bytes.encode_s16(i,roundi(64.0*(float(y)-h+deep-barrier)))
                     i+=2
         return {"available":true,"origin":o,"size":s,"revision":revision,"generation":1,"bytes":bytes}
 
 class WetMock extends Mock:
     var bad:=false
+    var sill:=.5
+    var closed:=false
     func network_edit_copy(r:int,_g:int)->RefCounted:
         var next:=WetMock.new(id,r)
         next.bad=bad
@@ -44,12 +49,23 @@ class WetMock extends Mock:
         for i in range(24-low+1):
             c.append(i*(2000 if id==0 else 1000))
         return {"status":"OBSERVED_STORAGE","authorized":false,"certified":false,"revision":r,"generation":1,"origin":Vector3i(-8,-5,-8),"size":Vector3i(17,10,17),"floor_ticks":low,"ceiling_ticks":24,"capacity_samples_ml":c,"capacity_ml":c[-1],"partitioned_control":id!=0,"hydraulic_anchor":Vector3(-2,-.25,0) if id<=1 else Vector3(2,-.25,0)}
+    func network_wet_saddle_patch(models:Array,stocks:PackedInt64Array,_bytes:PackedByteArray,_o:Vector3i,_size:Vector3i,r:int,_g:int,_lo:Vector3i,_hi:Vector3i)->Dictionary:
+        if models[0]!=self or models[1].rev!=rev or r!=rev+1 or r>7:
+            return {"status":"INCONCLUSIVE","reason":"WET_PAIR_GUARD"}
+        var cut:float=[.75,1.5,.25,.5,.5][r-3]
+        var a:=WetMock.new(1,r)
+        var b:=WetMock.new(2,r)
+        a.sill=cut
+        b.sill=cut
+        a.closed=r==4
+        b.closed=r==4
+        return {"status":"WET_PAIR_PATCHED","reason":"WET_SADDLE_CLOSED" if a.closed else "WET_SADDLE_OPEN","models":[a,b],"stock_ml":stocks,"split_sill":cut}
     func network_cut_receipts(r:int,g:int)->Dictionary:
         var d:=1.0 if id==1 else -1.0
-        var faces:=PackedFloat64Array([-1,.5,1,.5,1,1.5,.5,-1,.5,1,1.5,-1,1.5,.5])
+        var faces:=PackedFloat64Array() if closed else PackedFloat64Array([-1,sill,1,sill,1,1.5,sill,-1,sill,1,1.5,-1,1.5,sill])
         if bad:
             faces=PackedFloat64Array([-.5,.5,.5,.5,.5,1.5,.5,-.5,.5,.5,1.5,-.5,1.5,.5])
-        return {"status":"OBSERVED_NATIVE_CUTS","sections":[{"cut_id":0,"anchor_xz":Vector2.ZERO,"forward":Vector2(d,0),"bottom_m":.5,"local_face":true,"faces":faces,"area_m2":1.0 if bad else 2.0}],"revision":r,"generation":g}
+        return {"status":"OBSERVED_NATIVE_CUTS","sections":[{"cut_id":0,"anchor_xz":Vector2.ZERO,"forward":Vector2(d,0),"bottom_m":sill,"local_face":true,"faces":faces,"area_m2":1.0 if bad else 2.0*(1.5-sill)}],"revision":r,"generation":g}
 
 func _native_wet(g:WetGeo)->RefCounted:
     var p:RefCounted=ClassDB.instantiate("DomainSnapshotProbe")
@@ -114,6 +130,25 @@ func _wet_case(terrain:Node3D,use_native:bool,bad:bool=false)->bool:
     var now:PackedInt64Array=l.stocks.duplicate()
     if not _edit(s,g,2,DISJOINT) or l.stocks!=now or l.edge_held(0) or l.links[0].receipt.shared_section.revision!=2:
         return false
+    # One consolidated lifecycle: raise, seal, reopen lower, restore.
+    # Stable leaf/edge identities, independent stocks, actual rated flow.
+    for k in 4:
+        g.wall=[.25,2.0,-.25,0.0][k]
+        var expected:float=[.75,1.5,.25,.5][k]
+        var closed:bool=k==1
+        now=l.stocks.duplicate()
+        var before_input:int=l.input_ml
+        if not _edit(s,g,k+3,SEAM) or l.stocks!=now or l.input_ml!=before_input:
+            return false
+        if s.nodes.size()!=2 or l.links.size()!=1 or l.groups()!=2 or not l.held_basins.is_empty() or l.edge_held(0)!=closed or absf(float(l.links[0].sill)-expected)>0.0001 or not l.conserved() or not s.draw():
+            print("wet lifecycle failure ",s.edit_receipts," wall=",g.wall," stocks=",l.stocks)
+            return false
+        if closed:
+            if l.links[0].receipt.has("shared_section") or not s.step() or l.stocks!=now:
+                return false
+        elif not l.links[0].receipt.has("shared_section") or absf(float(l.links[0].receipt.shared_section.native_rating.floor_m)-expected)>0.0001:
+            return false
+    print("HYD AUTO WET SADDLE LIFECYCLE ","NATIVE" if use_native else "FOCAL"," PASS raise=true close=true reopen=true lower=true stable_ids=true stock_preserved=true full_recaptures=0")
     # Feed the deep child. Only native rated transfer wets the opposite
     # pocket; quiet equalization is allowed once both are above the sill.
     s.source_on=true
@@ -147,9 +182,22 @@ func _wet_case(terrain:Node3D,use_native:bool,bad:bool=false)->bool:
         return false
     now=l.stocks.duplicate()
     var merged_input:int=l.input_ml
+    # Even a quiet merged pair is isolated before joint proof. A valid
+    # no-change receipt leaves both current stocks intact and can remerge.
+    if not _edit(s,g,7,SEAM) or l.stocks!=now or l.groups()!=2 or not l.held_basins.is_empty() or l.edge_held(0) or not l.conserved():
+        print("joint merged revision failure ",s.edit_receipts)
+        return false
+    for i in 2500:
+        if not s.step():
+            return false
+        if l.groups()==1:
+            break
+    if l.groups()!=1:
+        return false
+    now=l.stocks.duplicate()
     # Unsupported joint topology edit must not leave a stale aperture
     # active even if it was previously in an internal common group.
-    if not _edit(s,g,3,DEEPEN) or not l.basin_held(0) or not l.basin_held(1) or not l.edge_held(0) or l.groups()!=2 or l.stocks!=now or l.input_ml!=merged_input or not s.step() or l.stocks!=now or not l.conserved() or g.full_reads!=full or s.prelaunches!=0:
+    if not _edit(s,g,8,AABB(Vector3(-8,-5,-8),Vector3(16,9,16))) or not l.basin_held(0) or not l.basin_held(1) or not l.edge_held(0) or l.groups()!=2 or l.stocks!=now or l.input_ml!=merged_input or not s.step() or l.stocks!=now or not l.conserved() or g.full_reads!=full or s.prelaunches!=0:
         print("joint edit guard failure ",s.edit_receipts)
         return false
     print("HYD AUTO WET SADDLE ","NATIVE" if use_native else "FOCAL"," PASS stock_ml=",stock," split=",initial," sill_m=.5 first_spill_ml=",delivered," independent=true rated_overflow=true quiet_merge=true forced_release=true joint_edit_guard=true full_recaptures=0 no_scout=true conserved=true")

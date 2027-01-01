@@ -114,7 +114,7 @@ func terrain_edit(bounds: AABB,next_revision: int,command: int) -> bool:
         return false
     var dirty:=AABB(bounds.position.floor(),bounds.end.ceil()-bounds.position.floor()).grow(0.001)
     var hits:=edit_index.hits(dirty)
-    edit_event={"bounds":bounds,"revision":next_revision,"command":command,"started":Time.get_ticks_msec(),"hits":hits,"patches":{},"mouth_hits":{},"blocked":{},"interfaces":{},"staged":{},"before_ml":ledger.input_ml,"prior_held_edges":ledger.held_edges.duplicate()}
+    edit_event={"bounds":bounds,"revision":next_revision,"command":command,"started":Time.get_ticks_msec(),"hits":hits,"patches":{},"mouth_hits":{},"blocked":{},"interfaces":{},"wet_interfaces":{},"staged":{},"before_ml":ledger.input_ml,"prior_held_edges":ledger.held_edges.duplicate()}
     edit_tasks.clear()
     # Unpublished observations are epoch-bound. Re-arm only the active
     # candidate and failed anchors intersecting this actual edit.
@@ -187,6 +187,9 @@ func terrain_edit(bounds: AABB,next_revision: int,command: int) -> bool:
             interface_hits[j]=true
     for j in interface_hits:
         _begin_interface_edit(j,next_revision)
+    for edge in edit_event.wet_interfaces:
+        affected[int(ledger.links[edge].a)]=true
+        affected[int(ledger.links[edge].b)]=true
     for id in affected:
         if prior_held.has(id):
             edit_event.blocked[id]="PRIOR_EDIT_PENDING"
@@ -207,14 +210,14 @@ func terrain_edit(bounds: AABB,next_revision: int,command: int) -> bool:
 func _begin_interface_edit(edge: int,r: int) -> void:
     var link: Dictionary=ledger.links[edge]
     if link.get("wet_saddle",false):
-        # Supported until another edit changes either retained side.
-        # Freeze both current owners and the common interface; no stale
-        # transfer/merge, no automatic recapture or unsupported reopening.
-        ledger.begin_interface_edit(edge,r)
+        var unresolved:bool=link.has("interface_edit_pending") or ledger.basin_held(link.a) or ledger.basin_held(link.b)
+        if not unresolved and ledger.begin_interface_edit(edge,r):
+            edit_event.wet_interfaces[edge]={"attempts":0}
         for id in [int(link.a),int(link.b)]:
-            edit_event.blocked[id]="WET_SADDLE_JOINT_EDIT_REQUIRED"
+            if unresolved or not edit_event.wet_interfaces.has(edge):
+                edit_event.blocked[id]="WET_SADDLE_JOINT_EDIT_REQUIRED"
             edit_event.patches[id]=true
-            _hold_group(id,"WET_SADDLE_JOINT_EDIT_REQUIRED")
+            _hold_group(id,"EDIT_WET_SADDLE_PAIR")
         return
     var a:=Vector2i(link.a,link.port)
     var b:=Vector2i(link.b,int(link.receipt.get("receiver_port",-1)))
@@ -1490,6 +1493,124 @@ func _try_cap_rejoin(e:Dictionary)->bool:
 
 # Publication is separated from native work so two intersecting dirty
 # envelopes can authenticate one another at the SAME revision.
+# Keep the old plane identity (including anchor Y); only the actual native
+# aperture and activation floor change. Empty on both sides proves closure.
+func _wet_edit_sections(models:Array,profiles:Array[Dictionary],edge:int,r:int,sill:float)->Array[Dictionary]:
+    var link:Dictionary=ledger.links[edge]
+    var old:Array=[link.receipt.section,link.receipt.reciprocal_section]
+    var sides:Array[Dictionary]=[]
+    for k in 2:
+        var receipt:Dictionary=models[k].network_cut_receipts(r,generation)
+        if receipt.get("status")!="OBSERVED_NATIVE_CUTS" or receipt.get("revision")!=r or receipt.get("generation")!=generation or receipt.get("sections",[]).size()!=1:
+            return []
+        var c:Dictionary=receipt.sections[0]
+        var at:Vector3=old[k].anchor
+        if not c.get("local_face",false) or c.get("cut_id",-1)!=0 or c.get("anchor_xz")!=Vector2(at.x,at.z) or c.get("forward")!=old[k].forward:
+            return []
+        var rating:=RATING.prepare(c.faces,float(c.area_m2))
+        if rating.is_empty():
+            return []
+        sides.append({"anchor":at,"forward":old[k].forward,"normal":old[k].normal,"control_m":sill,"sill_m":sill,"level_m":STORAGE.cap_m(profiles[k]),"native_faces":c.faces,"native_rating":rating,"revision":r,"generation":generation})
+    return sides
+
+func _try_wet_saddle_edit(e:Dictionary)->bool:
+    if e.wet_interfaces.is_empty():
+        return false
+    var edge:int=e.wet_interfaces.keys()[0]
+    var item:Dictionary=e.wet_interfaces[edge]
+    var link:Dictionary=ledger.links[edge]
+    var ids:Array[int]=[int(link.a),int(link.b)]
+    var r:=int(e.revision)
+    var p:Dictionary=ledger.profiles[ids[0]]
+    var lo:=Vector3i(e.bounds.position.floor())
+    var hi:=Vector3i(e.bounds.end.ceil())
+    var origin:Vector3i=p.origin
+    var last:=origin+Vector3i(p.size)-Vector3i.ONE
+    var a:Vector3i=item.get("a",(lo-Vector3i.ONE).max(origin))
+    var b:Vector3i=item.get("b",(hi+Vector3i.ONE).min(last))
+    var size:=b-a+Vector3i.ONE
+    var receipt:Dictionary={"status":"INCONCLUSIVE","reason":"WET_PAIR_CAPTURE_OR_OWNERSHIP"}
+    var amounts:=PackedInt64Array([ledger.stocks[ids[0]],ledger.stocks[ids[1]]])
+    var old_models:Array=[nodes[ids[0]].model,nodes[ids[1]].model]
+    var ok:=false
+    if not e.blocked.has(ids[0]) and not e.blocked.has(ids[1]) and old_models[0].has_method("network_wet_saddle_patch") and not (a==origin and b==last) and mini(size.x,mini(size.y,size.z))>=3 and maxi(size.x,maxi(size.y,size.z))<=64 and (size.x-1)*(size.y-1)*(size.z-1)<=3072:
+        var f:Dictionary=geo.capture_field(a,size)
+        if f.get("available",false) and f.get("revision")==r and f.get("generation")==generation and f.get("origin")==a and f.get("size")==size:
+            receipt=old_models[0].network_wet_saddle_patch(old_models,amounts,f.bytes,a,size,r,generation,lo,hi)
+            if receipt.get("frontier_known",false) and int(item.attempts)<4:
+                var frontier:Vector3i=receipt.frontier
+                var na:Vector3i=a.min(frontier-Vector3i.ONE).max(origin)
+                var nb:Vector3i=b.max(frontier+Vector3i(2,2,2)).min(last)
+                if na!=a or nb!=b:
+                    item.a=na
+                    item.b=nb
+                    item.attempts+=1
+                    return true
+            if receipt.get("status")=="WET_PAIR_PATCHED" and receipt.get("stock_ml") == amounts:
+                var models:Array=receipt.get("models",[])
+                receipt.erase("models")
+                var profiles:Array[Dictionary]=[]
+                var valid:bool=models.size()==2
+                for k in models.size():
+                    if not valid or not is_instance_valid(models[k]):
+                        valid=false
+                        break
+                    var np:Dictionary=models[k].storage_profile(r,generation)
+                    var seed:Vector3=np.get("hydraulic_anchor",Vector3.INF)
+                    if not STORAGE.valid(np) or not seed.is_finite() or not models[k].water_contains(r,generation,seed):
+                        valid=false
+                        break
+                    profiles.append(np)
+                if valid:
+                    valid=not models[0].water_overlaps(models[1])
+                    for k in 2:
+                        for j in nodes.size():
+                            if ids.has(j) or ledger.retired_basins.has(j) or not EDIT_INDEX.profile_box(profiles[k]).intersects(EDIT_INDEX.profile_box(ledger.profiles[j])):
+                                continue
+                            if ledger.profiles[j].revision!=r or models[k].water_overlaps(nodes[j].model):
+                                valid=false
+                    # Ordinary incoming dependencies stay on their original
+                    # ID only with the exact retained endpoint still owned.
+                    for j in ledger.links.size():
+                        var incoming:Dictionary=ledger.links[j]
+                        var k:int=ids.find(int(incoming.b))
+                        if j==edge or k<0:
+                            continue
+                        var path:PackedVector3Array=incoming.receipt.get("route",PackedVector3Array())
+                        if incoming.reciprocal or incoming.internal or path.size()<2 or not models[k].water_contains(r,generation,path[-1]) or models[1-k].water_contains(r,generation,path[-1]):
+                            valid=false
+                var sill:=float(receipt.get("split_sill",NAN))
+                var closed:bool=receipt.get("reason")=="WET_SADDLE_CLOSED"
+                if valid and is_finite(sill):
+                    var sides:=_wet_edit_sections(models,profiles,edge,r,sill)
+                    if sides.size()==2:
+                        ok=ledger.commit_wet_saddle_edit(edge,r,profiles,amounts,sides[0],sides[1],sill,closed)
+                if ok:
+                    for k in 2:
+                        var id:=ids[k]
+                        var n:=nodes[id]
+                        n.model=models[k]
+                        n.history_models.append(models[k])
+                        n.control_seed=profiles[k].hydraulic_anchor
+                        n.rest=n.control_seed
+                        n.render_head=NAN
+                        n.fault=""
+                        _install_partition_ports(id,[],profiles[k],models[k],n.control_seed,amounts[k],e)
+                    print("HYD_LAB AUTO_WET_SADDLE_EDIT PASS edge=",edge," revision=",r," status=",link.receipt.interface_edit_status," sill_m=",sill," stocks_ml=",amounts," conserved=",ledger.conserved())
+                else:
+                    receipt.reason="WET_PAIR_NETWORK_PROOF_UNAVAILABLE"
+        elif Time.get_ticks_msec()-int(e.started)<10000:
+            return true
+    if not ok:
+        for id in ids:
+            _hold_group(id,"EDIT_PENDING_"+str(receipt.reason))
+    receipt.erase("models")
+    edit_receipts.append({"revision":r,"basin":ids[0],"accepted":ok,"stock_before_ml":amounts[0]+amounts[1],"stock_after_ml":ledger.stocks[ids[0]]+ledger.stocks[ids[1]],"receipt":receipt,"conserved":ledger.conserved()})
+    for id in ids:
+        edit_tasks.erase(id)
+    e.wet_interfaces.erase(edge)
+    return true
+
 func _publish_edit_candidate(id: int,candidate: RefCounted,next: Dictionary,section_update: Dictionary,e: Dictionary) -> bool:
     var n:=nodes[id]
     var r:=int(e.revision)
@@ -1609,6 +1730,8 @@ func edit_work() -> bool:
         for field in ["section","shared_section","reciprocal_section"]:
             if link.receipt.has(field):
                 _retag_section(link.receipt[field],r)
+    if _try_wet_saddle_edit(e):
+        return false
     if not e.get("rejoin_attempted",false):
         e.rejoin_attempted=true
         if _try_cap_rejoin(e):
@@ -2724,7 +2847,7 @@ func step() -> bool:
     for edge in ledger.links.size():
         var e:=ledger.links[edge]
         var recovery_only: bool=e.get("recovery_only",false)
-        var s: Dictionary={} if recovery_only else e.receipt.shared_section if e.get("wet_saddle",false) else nodes[e.a].sections[e.port]
+        var s: Dictionary={} if recovery_only else e.receipt.get("shared_section",e.receipt.section) if e.get("wet_saddle",false) else nodes[e.a].sections[e.port]
         var a:=ledger.level(e.a)
         var b:=ledger.level(e.b)
         var q:=0.0
