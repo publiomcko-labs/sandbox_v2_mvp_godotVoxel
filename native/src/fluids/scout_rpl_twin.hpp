@@ -400,6 +400,13 @@ inline std::optional<Certified> make_scout_basin(Twin& tw, Vec3 pit, const std::
         nb.ref_y = ref_y;
         if (body) *body = std::move(nb);
         else {
+            for (std::size_t r = tw.bodies.size(); r-- > 0;) {  // stale copies of the same water
+                bool same = false;
+                for (const Vec3& a : tw.bodies[r].landings)
+                    for (const Vec3& q : nb.landings)
+                        same = same || (std::abs(q.x - a.x) < 1.0 && std::abs(q.z - a.z) < 1.0 && std::abs(q.y - a.y) < 1.0);
+                if (same) tw.bodies.erase(tw.bodies.begin() + static_cast<std::ptrdiff_t>(r));
+            }
             tw.bodies.push_back(std::move(nb));
             if (tw.bodies.size() > 96) tw.bodies.erase(tw.bodies.begin());
         }
@@ -987,14 +994,18 @@ inline bool absorb_submerged_edits(Twin& tw, sandbox::fluids::SdfAuthority& auth
         };
         for (const auto& [id, pt] : tw.scout_points) {
             if (!tw.graph->has_basin(id) || !tw.pits.count(id)) continue;
-            for (std::size_t bi = 0; bi < tw.bodies.size(); ++bi) {
-                const auto& bd = tw.bodies[bi];
+            // the newest body certified for this basin's landing (older ones are stale copies of the same water)
+            for (std::size_t r = tw.bodies.size(); r-- > 0;) {
+                const auto& bd = tw.bodies[r];
                 bool mine = false;
                 for (const Vec3& q : bd.landings) mine = mine || (std::abs(q.x - pt.x) < 1.0 && std::abs(q.z - pt.z) < 1.0 && std::abs(q.y - pt.y) < 1.0);
-                if (!mine || !box_hit(e->lo, e->hi, bd.lo, bd.hi, 0.0) || !contains(bd)) continue;
-                if (owner >= 0 && static_cast<std::size_t>(owner) != bi) { tw.fast_why = 3; return false; }  // two bodies
-                owner = static_cast<int>(bi);
-                oid = id;
+                if (!mine) continue;
+                if (box_hit(e->lo, e->hi, bd.lo, bd.hi, 0.0) && contains(bd)) {
+                    if (owner >= 0 && static_cast<std::size_t>(owner) != r) { tw.fast_why = 3; return false; }  // two bodies
+                    owner = static_cast<int>(r);
+                    oid = id;
+                }
+                break;
             }
         }
         if (owner < 0) { tw.fast_why = 4; return false; }
