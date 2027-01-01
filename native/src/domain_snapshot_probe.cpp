@@ -24,6 +24,7 @@ void DomainSnapshotProbe::_bind_methods(){
     ClassDB::bind_method(D_METHOD("network_cut_receipts","revision","generation"),&DomainSnapshotProbe::network_cut_receipts);
     ClassDB::bind_method(D_METHOD("network_sync_water","revision","generation"),&DomainSnapshotProbe::network_sync_water);
     ClassDB::bind_method(D_METHOD("network_partition_models","revision","generation"),&DomainSnapshotProbe::network_partition_models);
+    ClassDB::bind_method(D_METHOD("network_cap_family_patch","children","stocks","bytes","origin","size","revision","generation","dirty_lo","dirty_hi","slab_bytes","slab_origin","slab_size"),&DomainSnapshotProbe::network_cap_family_patch);
     ClassDB::bind_method(D_METHOD("network_rejoin_models","children","stocks","bytes","origin","size","revision","generation","dirty_lo","dirty_hi"),&DomainSnapshotProbe::network_rejoin_models);
     ClassDB::bind_method(D_METHOD("network_wet_saddle_patch","children","stocks","bytes","origin","size","revision","generation","dirty_lo","dirty_hi"),&DomainSnapshotProbe::network_wet_saddle_patch);
     ClassDB::bind_method(D_METHOD("network_storage_patch","bytes","origin","size","revision","generation","dirty_lo","dirty_hi","stock_ml"),&DomainSnapshotProbe::network_storage_patch);
@@ -369,6 +370,41 @@ Dictionary storage_receipt(Dictionary out,const sandbox::clean_hydraulics::Impli
     out["old_floor_ticks"]=r.old_floor_ticks;out["new_floor_ticks"]=r.new_floor_ticks;
     out["old_head"]=r.old_head;out["new_head"]=r.new_head;out["split_sill"]=r.split_sill;out["pool_count"]=int64_t(r.pool_count);out["partition_visits"]=int64_t(r.partition_visits);return out;
 }
+}
+Dictionary DomainSnapshotProbe::network_cap_family_patch(const Array& children,const PackedInt64Array& stocks,const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3i dirty_lo,Vector3i dirty_hi,const PackedByteArray& slab_bytes,Vector3i slab_origin,Vector3i slab_size)const{
+    auto out=implicit_observation(revision,generation);
+    out["status"]="INCONCLUSIVE";out["reason"]="CAP_FAMILY_MODELS_UNAVAILABLE";
+    if(!editable_storage_||!water_model_||revision!=implicit_revision_+1||generation!=implicit_generation_||
+       children.size()<2||children.size()>8||children.size()!=stocks.size())return out;
+    try{
+        using R=sandbox::clean_hydraulics::ImplicitStorageRevision;
+        std::vector<const R*> native;std::vector<std::int64_t> amounts;
+        for(int64_t i=0;i<children.size();++i){
+            Ref<DomainSnapshotProbe> child(children[i]);
+            if(child.is_null()||(i==0&&child.ptr()!=this)||!child->editable_storage_||!child->water_model_||
+               child->implicit_revision_!=revision-1||child->implicit_generation_!=generation)return out;
+            native.push_back(child->editable_storage_.get());amounts.push_back(stocks[i]);
+        }
+        const auto slab=implicit_capture(slab_bytes,slab_origin,slab_size,revision);
+        R::Receipt r;
+        auto next=editable_storage_->reconcile_cap_family(native,amounts,implicit_capture(bytes,origin,size,revision),
+            uint64_t(generation),{dirty_lo.x,dirty_lo.y,dirty_lo.z},{dirty_hi.x,dirty_hi.y,dirty_hi.z},r,slab_bytes.is_empty()?nullptr:&slab);
+        out=storage_receipt(out,r);
+        if(next.models.empty())return out;
+        Array models,parents;PackedInt64Array amounts_out;
+        for(std::size_t k=0;k<next.models.size();++k){
+            auto& child=next.models[k];
+            Ref<DomainSnapshotProbe> model;model.instantiate();
+            model->water_model_=std::make_unique<sandbox::clean_hydraulics::implicit_view::WaterModel>(child,child.profile(),0);
+            model->implicit_revision_=revision;model->implicit_generation_=generation;model->implicit_partitioned_=false;
+            const auto& o=child.origin();const auto& sz=child.size();
+            model->water_origin_=Vector3i(o[0],o[1],o[2]);model->water_size_=Vector3i(sz[0],sz[1],sz[2]);
+            model->editable_storage_=std::make_unique<R>(std::move(child));models.append(model);
+            PackedInt32Array indices;for(const auto i:next.parents[k])indices.append(int32_t(i));
+            parents.append(indices);amounts_out.append(next.stocks[k]);
+        }
+        out["models"]=models;out["parents"]=parents;out["stock_ml"]=amounts_out;return out;
+    }catch(const std::exception&){out["status"]="RESOURCE_LIMIT";out["reason"]="CAP_FAMILY_RESOURCE_LIMIT";return out;}
 }
 Dictionary DomainSnapshotProbe::network_rejoin_models(const Array& children,const PackedInt64Array& stocks,const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3i dirty_lo,Vector3i dirty_hi)const{
     auto out=implicit_observation(revision,generation);

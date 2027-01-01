@@ -525,6 +525,134 @@ func partition_leaf(id: int,children: Array[Dictionary],amounts: PackedInt64Arra
     history.append({"id":history.size()+1,"kind":"EDIT_CAP_PARTITION" if saddle_edge<0 else "EDIT_WET_PARTITION","tick":tick,"edge":saddle_edge,"saddle_edges":saddle_edges,"members":Array(ids),"leaves":[prior_leaf],"interface":{} if saddle_edge<0 else links[saddle_edge].duplicate(true),"head_m":head,"stock_ml":total,"transit_ml":transit_ml(),"child_stocks_ml":amounts.duplicate(),"incoming_attribution":attributed,"outgoing_attribution":sources,"revision":r})
     return ids
 
+# Repartition a complete cap-disconnected family in one ledger commit.
+# Every output has either a single parent (retained/split) or a set of
+# parents (physical reunion). Ordinary incoming cohorts follow the proved
+# endpoint; no outgoing/reciprocal/cache ownership is accepted here.
+func reconcile_cap_family(ids:PackedInt32Array,children:Array[Dictionary],amounts:PackedInt64Array,parents:Array,incoming:Dictionary,r:int)->PackedInt32Array:
+    var empty:=PackedInt32Array()
+    if ids.size()<2 or ids.size()>8 or children.is_empty() or children.size()>8 or children.size()!=amounts.size() or children.size()!=parents.size() or not conserved():
+        return empty
+    var old:Dictionary={}
+    var leaves:Array[Dictionary]=[]
+    var g:=-1
+    for id in ids:
+        if old.has(id) or retired_basins.has(id) or not leaf_partition_allowed(id,true,false) or int(profiles[id].revision)!=r-1:
+            return empty
+        if g<0:
+            g=int(profiles[id].generation)
+        if int(profiles[id].generation)!=g:
+            return empty
+        old[id]=stocks[id]
+        leaves.append({"id":id,"profile":profiles[id].duplicate(true),"stock_ml":stocks[id]})
+    var assigned:=PackedInt64Array()
+    var uses:=PackedInt32Array()
+    var joined:Dictionary={}
+    assigned.resize(ids.size())
+    uses.resize(ids.size())
+    var output:=PackedInt32Array()
+    var retained:Dictionary={}
+    var aliases:Dictionary={}
+    var next_id:=profiles.size()
+    for k in children.size():
+        var p:=children[k]
+        var group:PackedInt32Array=parents[k]
+        if group.is_empty() or not valid_curve(p) or int(p.revision)!=r or int(p.generation)!=g or p.get("partitioned_water",false) or p.get("partitioned_control",false) or amounts[k]<0 or amounts[k]>int(p.capacity_ml):
+            return empty
+        var prior:=-1
+        var sum:=0
+        for i in group:
+            if i<0 or i>=ids.size() or i<=prior or joined.has(i):
+                return empty
+            prior=i
+            if group.size()>1 and uses[i]>0:
+                return empty
+            uses[i]+=1
+            sum+=stocks[ids[i]]
+            if group.size()>1:
+                joined[i]=true
+        if group.size()>1 and sum!=amounts[k]:
+            return empty
+        if group.size()==1:
+            assigned[group[0]]+=amounts[k]
+            if assigned[group[0]]>stocks[ids[group[0]]]:
+                return empty
+        var target:=int(ids[group[0]])
+        if retained.has(target):
+            if group.size()>1:
+                return empty
+            target=next_id
+            next_id+=1
+        retained[target]=true
+        output.append(target)
+        if group.size()>1:
+            for i in range(1,group.size()):
+                aliases[ids[group[i]]]=target
+    for i in ids.size():
+        if uses[i]==0 or (not joined.has(i) and assigned[i]!=stocks[ids[i]]):
+            return empty
+    # Complete incoming map. Reserve each still airborne amount if that
+    # ledger mode reserves transit capacity; never reschedule a cohort.
+    var expected:=0
+    var reserved:=PackedInt64Array()
+    reserved.resize(children.size())
+    for j in links.size():
+        var link:=links[j]
+        if not old.has(link.b):
+            continue
+        expected+=1
+        var proof:Dictionary=incoming.get(j,{})
+        var k:=int(proof.get("child",-1))
+        var path:PackedVector3Array=link.receipt.get("route",PackedVector3Array())
+        if k<0 or k>=children.size() or not parents[k].has(ids.find(link.b)) or path.size()<2 or not path[-1].is_finite() or proof.get("endpoint",Vector3.INF)!=path[-1] or proof.get("revision",-1)!=r or proof.get("generation",-1)!=g or link.receipt.get("revision",-1)!=r-1 or link.receipt.get("generation",-1)!=g or proof.get("held",false)!=held_edges.has(j) or basin_held(link.a) or int(profiles[link.a].revision)!=r or int(profiles[link.a].generation)!=g:
+            return empty
+        if not streaming_forward:
+            for packet in packets:
+                if int(packet.edge)==j:
+                    reserved[k]+=int(packet.ml)
+    if expected!=incoming.size():
+        return empty
+    for k in children.size():
+        if reserved[k]>int(children[k].capacity_ml)-amounts[k]:
+            return empty
+    # All checks precede mutation. New IDs append in output order, aliases
+    # retain zero stock and historical geometry. Input is never re-debited.
+    var attribution:Array[Dictionary]=[]
+    for j in incoming:
+        var link:=links[int(j)]
+        var target:=int(output[int(incoming[j].child)])
+        var record:Dictionary={"edge":int(j),"from":link.b,"to":target,"endpoint":incoming[j].endpoint,"revision":r,"tick":tick,"waiting_ml":link.waiting_ml,"in_flight_ml":0,"route_held":held_edges.has(j)}
+        for packet in packets:
+            if int(packet.edge)!=int(j):
+                continue
+            record.in_flight_ml+=int(packet.ml)
+            if int(packet.b)!=target:
+                var lineage:Array=packet.get("receiver_lineage",[])
+                lineage.append({"from":link.b,"to":target,"revision":r,"endpoint":incoming[j].endpoint})
+                packet.receiver_lineage=lineage
+                packet.b=target
+        var lineage:Array=link.get("receiver_lineage",[])
+        lineage.append(record.duplicate(true))
+        link.receiver_lineage=lineage
+        link.b=target
+        attribution.append(record)
+    for k in output.size():
+        var id:=int(output[k])
+        if id==profiles.size():
+            profiles.append(children[k].duplicate(true))
+            stocks.append(amounts[k])
+            flow_cache.append(0)
+        else:
+            profiles[id]=children[k].duplicate(true)
+            stocks[id]=amounts[k]
+    for id in ids:
+        held_basins.erase(id)
+        if aliases.has(id):
+            stocks[id]=0
+            retired_basins[id]=aliases[id]
+    history.append({"id":history.size()+1,"kind":"EDIT_CAP_FAMILY_RECONCILE","tick":tick,"edge":-1,"members":Array(output),"leaves":leaves,"parents":parents.duplicate(true),"child_stocks_ml":amounts.duplicate(),"attribution":attribution,"retired":aliases,"revision":r})
+    return output
+
 # Atomic inverse of cap partition, only with current native union proof.
 # Complete ordinary forward-edge mapping is verified before any account
 # changes. Old IDs remain historical aliases and cannot receive water.

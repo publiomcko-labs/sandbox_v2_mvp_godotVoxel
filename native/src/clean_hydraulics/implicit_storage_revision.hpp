@@ -1351,9 +1351,16 @@ public:
         const std::vector<const ImplicitStorageRevision*>& children,
         const std::vector<std::int64_t>& stocks,const Sdf16Capture& f,std::uint64_t gen,
         const Root& lo,const Root& hi,Receipt& r)const{
+        return rejoin_impl(children,stocks,f,gen,lo,hi,r,false);
+    }
+private:
+    std::unique_ptr<ImplicitStorageRevision> rejoin_impl(
+        const std::vector<const ImplicitStorageRevision*>& children,
+        const std::vector<std::int64_t>& stocks,const Sdf16Capture& f,std::uint64_t gen,
+        const Root& lo,const Root& hi,Receipt& r,bool subset)const{
         r=Receipt{};r.reason="REJOIN_FAMILY_UNPROVEN";
-        if(!split_family_||split_slot_!=0||children.empty()||children.front()!=this||
-           children.size()!=split_family_->count||children.size()!=stocks.size()||children.size()<2||
+        if(!split_family_||(!subset&&split_slot_!=0)||children.empty()||children.front()!=this||
+           (!subset&&children.size()!=split_family_->count)||children.size()>split_family_->count||children.size()!=stocks.size()||children.size()<2||
            gen!=generation_||f.revision!=revision_+1||!f.available)return {};
         auto out=std::make_unique<ImplicitStorageRevision>(*this);
         out->pieces_.clear();out->cut_records_.clear();out->delta_.clear();out->owned_cuts_.clear();out->parts_=0;
@@ -1572,6 +1579,147 @@ public:
         r.new_floor_ticks=floor;r.anchor_before=seed_;r.anchor_after=out->seed_;r.anchor_changed=r.anchor_before!=r.anchor_after;
         r.roots=roots;r.capture_origin=f.origin;r.capture_size=f.size;r.exterior_checked=next.exterior.size();
         return out;
+    }
+public:
+    // Atomically reconcile all live members of an uncut CAP family.
+    // A subset candidate is never exposed alone: every other physical owner
+    // must independently reconcile the same edit, then exact piece ownership
+    // and all current integer stocks are checked before issuing new lineage.
+    struct CapFamilyResult {
+        std::vector<ImplicitStorageRevision> models;
+        std::vector<std::int64_t> stocks;
+        std::vector<std::vector<std::size_t>> parents;
+    };
+    CapFamilyResult reconcile_cap_family(
+        const std::vector<const ImplicitStorageRevision*>& siblings,
+        const std::vector<std::int64_t>& stocks,const Sdf16Capture& f,std::uint64_t gen,
+        const Root& lo,const Root& hi,Receipt& r,const Sdf16Capture* slab=nullptr)const{
+        r=Receipt{};r.reason="CAP_FAMILY_IDENTITY_UNPROVEN";
+        const auto n=siblings.size();
+        if(!split_family_||split_slot_!=0||n<2||n>8||n!=split_family_->count||n!=stocks.size()||
+           siblings.front()!=this||gen!=generation_||f.revision!=revision_+1||!f.available||
+           !retained_cuts_.empty()||(f.origin==origin_&&f.size==size_))return {};
+        using Id=std::pair<Root,int>;
+        std::set<Id> old_owned;
+        std::set<std::size_t> original_slots;
+        std::int64_t total=0;
+        for(std::size_t i=0;i<n;++i){
+            const auto* c=siblings[i];
+            if(!c||c->split_family_!=split_family_||c->split_slot_>=n||!original_slots.insert(c->split_slot_).second||c->partition_||c->wet_saddle_child_||
+               !c->network_children_.empty()||!c->retained_cuts_.empty()||c->origin_!=origin_||c->size_!=size_||
+               c->bytes_!=bytes_||c->revision_!=revision_||c->generation_!=gen||c->ceiling_!=ceiling_||
+               stocks[i]<0||stocks[i]>c->profile_.ml.back()||total>std::numeric_limits<std::int64_t>::max()-stocks[i])return {};
+            total+=stocks[i];
+            for(const auto& [root,parts]:c->pieces_)for(const auto& p:parts)
+                if(!old_owned.emplace(root,p.part).second)return {};
+        }
+        // Each option has exact current parents and all of their resulting
+        // children. Singletons may stay independent or split again.
+        struct Option { unsigned mask=0; CapFamilyResult value; Receipt proof; };
+        std::vector<Option> options;
+        std::size_t option_parts=0,option_bytes=0;
+        const auto store_option=[&](Option opt){
+            std::size_t parts=0,bytes=0;
+            for(const auto& c:opt.value.models){parts+=c.parts_;bytes+=c.bytes_.size();}
+            if(parts>4*max_exterior_parts-option_parts||bytes>8*implicit_root_limit-option_bytes)return false;
+            option_parts+=parts;option_bytes+=bytes;options.push_back(std::move(opt));return true;
+        };
+        Receipt pending;pending.reason="CAP_FAMILY_COMPONENT_UNPROVEN";
+        auto note=[&](const Receipt& q){
+            if(q.frontier_known||std::string_view(q.reason)=="LOWER_ENVELOPE_SLAB_REQUIRED")pending=q;
+            else if(!pending.frontier_known&&std::string_view(pending.reason)!="LOWER_ENVELOPE_SLAB_REQUIRED")pending=q;
+        };
+        for(std::size_t i=0;i<n;++i){
+            auto child=*siblings[i];
+            auto q=child.patch(f,gen,lo,hi,slab,stocks[i],true,true,false,false,true);
+            Option opt;opt.mask=1u<<i;opt.proof=q;
+            if(std::string_view(q.status)=="PATCHED"&&!child.partition_){
+                if(stocks[i]>child.profile_.ml.back())continue;
+                opt.value.models.push_back(std::move(child));opt.value.stocks.push_back(stocks[i]);opt.value.parents.push_back({i});
+            }else if(std::string_view(q.status)=="PARTITIONED"&&std::string_view(q.reason)=="CAP_DISCONNECTED_CHILDREN"){
+                opt.value.models=std::move(child.network_children_);
+                opt.value.stocks=std::move(child.network_child_stocks_);
+                opt.value.parents.assign(opt.value.models.size(),std::vector<std::size_t>{i});
+            }else{note(q);continue;}
+            if(!store_option(std::move(opt))){r.reason="CAP_FAMILY_PROPOSAL_BUDGET";return {};}
+        }
+        const unsigned all=(1u<<n)-1;
+        // Search exact covers using singletons first; no manufactured
+        // union solely because two observation AABBs overlap.
+        auto cover=[&]()->CapFamilyResult{
+            std::vector<const Option*> chosen;
+            std::set<Id> owned;
+            std::size_t output_count=0,visits=0;
+            auto walk=[&](auto&& self,unsigned done)->bool{
+                if(done==all)return true;
+                if(++visits>256)return false;
+                unsigned first=1;while(done&first)first<<=1;
+                for(const auto& opt:options){
+                    if(!(opt.mask&first)||(done&opt.mask)||output_count+opt.value.models.size()>8)continue;
+                    std::vector<Id> added;bool valid=true;
+                    for(const auto& c:opt.value.models)for(const auto& [root,parts]:c.pieces_)for(const auto& p:parts){
+                        Id id{root,p.part};
+                        if(!owned.insert(id).second)valid=false;else added.push_back(id);
+                    }
+                    if(valid){
+                        chosen.push_back(&opt);output_count+=opt.value.models.size();
+                        if(self(self,done|opt.mask))return true;
+                        output_count-=opt.value.models.size();chosen.pop_back();
+                    }
+                    for(const auto& id:added)owned.erase(id);
+                }
+                return false;
+            };
+            if(!walk(walk,0))return {};
+            CapFamilyResult result;Receipt proof;std::int64_t assigned=0;
+            for(const auto* opt:chosen){
+                proof.roots+=opt->proof.roots;proof.reused+=opt->proof.reused;proof.inserted+=opt->proof.inserted;
+                proof.removed+=opt->proof.removed;proof.changed_samples=std::max(proof.changed_samples,opt->proof.changed_samples);
+                proof.exterior_checked+=opt->proof.exterior_checked;proof.exterior_relabelled+=opt->proof.exterior_relabelled;
+                proof.lower_added_m=std::max(proof.lower_added_m,opt->proof.lower_added_m);proof.added_samples=std::max(proof.added_samples,opt->proof.added_samples);
+                for(std::size_t k=0;k<opt->value.models.size();++k){
+                    const auto& c=opt->value.models[k];const auto v=opt->value.stocks[k];
+                    if(c.revision_!=f.revision||c.generation_!=gen||c.partition_||c.wet_saddle_child_||
+                       v<0||v>c.profile_.ml.back()||assigned>total-v)return {};
+                    if(!result.models.empty()&&(c.origin_!=result.models.front().origin_||c.size_!=result.models.front().size_||c.bytes_!=result.models.front().bytes_))return {};
+                    assigned+=v;result.models.push_back(c);result.stocks.push_back(v);result.parents.push_back(opt->value.parents[k]);
+                }
+            }
+            if(assigned!=total||result.models.empty()||result.models.size()>8)return {};
+            const auto family=result.models.size()>1?std::make_shared<const SplitFamily>(SplitFamily{result.models.size()}):nullptr;
+            for(std::size_t i=0;i<result.models.size();++i){
+                auto& c=result.models[i];c.split_family_=family;c.split_slot_=i;proof.new_ml+=c.profile_.ml.back();
+            }
+            for(const auto* c:siblings)proof.old_ml+=c->profile_.ml.back();
+            proof.status="CAP_FAMILY_RECONCILED";proof.reason="CAP_FAMILY_CURRENT_OWNERSHIP_PROVEN";
+            proof.pool_count=result.models.size();proof.capture_origin=f.origin;proof.capture_size=f.size;r=proof;
+            return result;
+        };
+        auto result=cover();if(!result.models.empty())return result;
+        // A lower extension cannot be a simultaneous geometric rejoin.
+        // Keep the existing lower-slab protocol and all of its guards.
+        if(f.origin[1]<origin_[1]){r=pending;r.status="INCONCLUSIVE";return {};}
+        // Try larger true unions first, then smaller groups, with a fixed
+        // proposal budget. Every candidate uses the existing monotone
+        // excavation, wet-saddle and surviving-piece proofs.
+        std::size_t attempts=0;
+        for(std::size_t count=n;count>=2;--count){
+            for(unsigned mask=1;mask<=all;++mask){
+                std::size_t bits=0;for(unsigned m=mask;m;m>>=1)bits+=m&1u;
+                if(bits!=count)continue;
+                if(++attempts>32){r=pending;r.status="INCONCLUSIVE";return {};}
+                std::vector<const ImplicitStorageRevision*> group;std::vector<std::int64_t> amounts;
+                std::vector<std::size_t> parents;
+                for(std::size_t i=0;i<n;++i)if(mask&(1u<<i)){group.push_back(siblings[i]);amounts.push_back(stocks[i]);parents.push_back(i);}
+                Receipt q;auto merged=group[0]->rejoin_impl(group,amounts,f,gen,lo,hi,q,true);
+                if(!merged){note(q);continue;}
+                Option opt;opt.mask=mask;opt.proof=q;
+                opt.value.models.push_back(std::move(*merged));opt.value.stocks.push_back(std::accumulate(amounts.begin(),amounts.end(),std::int64_t{0}));
+                opt.value.parents.push_back(std::move(parents));if(!store_option(std::move(opt))){r.reason="CAP_FAMILY_PROPOSAL_BUDGET";return {};}
+                result=cover();if(!result.models.empty())return result;
+            }
+        }
+        r=pending;r.status="INCONCLUSIVE";return {};
     }
     // A committed edit completely disjoint from retained sample bounds
     // cannot change any retained interpolation cell. Bounds are inclusive.

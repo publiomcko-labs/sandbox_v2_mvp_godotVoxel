@@ -1,0 +1,45 @@
+name: Hydraulic auto edit R6B9 nested cap families, partial reunion and lower extension
+on:
+  push:
+    branches: [exp/v3-clean-hydraulics]
+    paths:
+      - '.github/workflows/hydraulic-auto-edit-r6b9.yml'
+      - 'scripts/ci-hydraulic-auto-edit-r6b9.ps1'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  local-edit-focals:
+    runs-on: [sandbox-v3-cpu, cpu-only]
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: hydraulic-auto-edit-r6b8-53184445715
+          run-id: 53184445715
+          github-token: ${{ github.token }}
+          path: ci-hydraulic-auto-edit-r6b8-qualified
+      - name: Discover existing runner toolchain
+        id: toolchain
+        shell: pwsh
+        run: ./scripts/ci-hydraulic-r15-toolchain.ps1
+      - name: Prepare verified portable Python and SCons if absent
+        if: steps.toolchain.outputs.needs_python == 'true'
+        shell: pwsh
+        run: ./scripts/ci-hydraulic-r15-portable.ps1
+      - name: Nested cap families, partial reunion and lower extension
+        shell: pwsh
+        run: ./scripts/ci-hydraulic-auto-edit-r6b9.ps1
+      - name: Publish receipts and timings
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hydraulic-auto-edit-r6b9-${{ github.run_id }}
+          path: ci-hydraulic-auto-edit-r6b9-evidence/
+          if-no-files-found: error
+          retention-days: 14
+

@@ -1561,6 +1561,181 @@ func _try_cap_rejoin(e:Dictionary)->bool:
         edit_tasks.erase(id)
     return true
 
+# Joint cap-family transaction, including a nested division or reunion of
+# only a connected subset. Original route-bearing cut families continue
+# to use their existing independently qualified full-rejoin path.
+func _try_cap_family_edit(e:Dictionary)->bool:
+    if e.get("cap_family_done",false):
+        return false
+    var ids:=_rejoin_family_ids(e)
+    if ids.is_empty() or not nodes[ids[0]].model.has_method("network_cap_family_patch"):
+        return false
+    for id in ids:
+        var n:=nodes[id]
+        if not n.base or not n.sections.is_empty() or not n.mouths.is_empty() or not n.routes.is_empty() or not ledger.leaf_partition_allowed(id,true,false):
+            return false
+        for key:Vector2i in ports:
+            if key.x==id:
+                return false
+    var r:=int(e.revision)
+    var p:Dictionary=ledger.profiles[ids[0]]
+    var lo:=Vector3i(e.bounds.position.floor())
+    var hi:=Vector3i(e.bounds.end.ceil())
+    var origin:Vector3i=p.origin
+    var last:=origin+Vector3i(p.size)-Vector3i.ONE
+    var job:Dictionary=e.get("cap_family_job",{})
+    var a:Vector3i=job.get("a",(lo-Vector3i.ONE).max(origin))
+    var b:Vector3i=job.get("b",(hi+Vector3i.ONE).min(last))
+    var size:=b-a+Vector3i.ONE
+    var receipt:Dictionary={"status":"INCONCLUSIVE","reason":"CAP_FAMILY_CAPTURE_OR_BUDGET"}
+    var models_before:Array=[]
+    var live:=PackedInt64Array()
+    var total:=0
+    for id in ids:
+        models_before.append(nodes[id].model)
+        live.append(ledger.stocks[id])
+        total+=ledger.stocks[id]
+    var accepted:=false
+    if not (a==origin and b==last) and mini(size.x,mini(size.y,size.z))>=3 and maxi(size.x,maxi(size.y,size.z))<=64 and (size.x-1)*(size.y-1)*(size.z-1)<=3072:
+        var f:Dictionary=geo.capture_field(a,size)
+        if f.get("available",false) and f.get("revision")==r and f.get("generation")==generation and f.get("origin")==a and f.get("size")==size:
+            var so:Vector3i=job.get("slab_origin",Vector3i.ZERO)
+            var ss:Vector3i=job.get("slab_size",Vector3i.ZERO)
+            var slab:=PackedByteArray()
+            if job.has("slab_origin"):
+                var data:Dictionary=geo.capture_field(so,ss)
+                if not data.get("available",false) or data.get("revision")!=r or data.get("generation")!=generation or data.get("origin")!=so or data.get("size")!=ss:
+                    if Time.get_ticks_msec()-int(e.started)<10000:
+                        return true
+                    receipt.reason="CAP_FAMILY_LOWER_SLAB_UNAVAILABLE"
+                else:
+                    slab=data.bytes
+            if not job.has("slab_origin") or not slab.is_empty():
+                receipt=models_before[0].network_cap_family_patch(models_before,live,f.bytes,a,size,r,generation,lo,hi,slab,so,ss)
+                if receipt.get("reason")=="LOWER_ENVELOPE_SLAB_REQUIRED" and not job.has("slab_origin"):
+                    job.slab_origin=receipt.slab_origin
+                    job.slab_size=receipt.slab_size
+                    e.cap_family_job=job
+                    return true
+                if receipt.get("frontier_known",false) and int(job.get("attempts",0))<4:
+                    var frontier:Vector3i=receipt.frontier
+                    var minimum:=origin
+                    if frontier.y<origin.y and frontier.x>=origin.x and frontier.x<last.x and frontier.z>=origin.z and frontier.z<last.z:
+                        minimum.y-=12
+                    if a.y<origin.y:
+                        minimum.y-=12 if minimum.y==origin.y else 0
+                    var na:Vector3i=a.min(frontier-Vector3i.ONE).max(minimum)
+                    var nb:Vector3i=b.max(frontier+Vector3i(2,2,2)).min(last)
+                    if frontier.y<origin.y:
+                        na.y=maxi(minimum.y,mini(na.y,lo.y-1))
+                    if na!=a or nb!=b:
+                        job.a=na
+                        job.b=nb
+                        job.attempts=int(job.get("attempts",0))+1
+                        job.erase("slab_origin")
+                        job.erase("slab_size")
+                        e.cap_family_job=job
+                        return true
+                if receipt.get("status")=="CAP_FAMILY_RECONCILED":
+                    accepted=_publish_cap_family(ids,receipt,e)
+                    if not accepted:
+                        receipt.reason="CAP_FAMILY_NETWORK_PROOF_UNAVAILABLE"
+        elif Time.get_ticks_msec()-int(e.started)<10000:
+            return true
+    if not accepted:
+        for id in ids:
+            _hold_group(id,"EDIT_PENDING_"+str(receipt.reason))
+    receipt.erase("models")
+    edit_receipts.append({"revision":r,"basin":ids[0],"accepted":accepted,"stock_before_ml":total,"stock_after_ml":total,"receipt":receipt,"conserved":ledger.conserved()})
+    for id in ids:
+        edit_tasks.erase(id)
+    e.cap_family_done=true
+    e.rejoin_attempted=true
+    return true
+
+func _publish_cap_family(ids:PackedInt32Array,receipt:Dictionary,e:Dictionary)->bool:
+    var r:=int(e.revision)
+    var models:Array=receipt.get("models",[])
+    var parents:Array=receipt.get("parents",[])
+    var amounts:PackedInt64Array=receipt.get("stock_ml",PackedInt64Array())
+    if models.is_empty() or models.size()!=parents.size() or models.size()!=amounts.size() or models.size()!=int(receipt.get("pool_count",-1)):
+        return false
+    var profiles:Array[Dictionary]=[]
+    for k in models.size():
+        var model:RefCounted=models[k]
+        if not is_instance_valid(model):
+            return false
+        var p:Dictionary=model.storage_profile(r,generation)
+        var seed:Vector3=p.get("hydraulic_anchor",Vector3.INF)
+        if not STORAGE.valid(p) or p.get("partitioned_water",false) or p.get("partitioned_control",false) or not seed.is_finite() or not model.water_contains(r,generation,seed):
+            return false
+        for j in k:
+            if model.water_overlaps(models[j]):
+                return false
+        for j in nodes.size():
+            if ids.has(j) or ledger.retired_basins.has(j) or not EDIT_INDEX.profile_box(p).intersects(EDIT_INDEX.profile_box(ledger.profiles[j])):
+                continue
+            if ledger.profiles[j].revision!=r or model.water_overlaps(nodes[j].model):
+                return false
+        profiles.append(p)
+    var incoming:Dictionary={}
+    for id in ids:
+        var proof:=_partition_incoming(id,models,e)
+        if not proof.ok:
+            return false
+        for j in proof.edges:
+            if incoming.has(j):
+                return false
+            incoming[j]=proof.edges[j]
+    var output:=ledger.reconcile_cap_family(ids,profiles,amounts,parents,incoming,r)
+    if output.is_empty():
+        return false
+    # Only now replace display/control ownership. Ledger assigned every
+    # current mL and packet before any historical ID was retired.
+    var empty:Array[Dictionary]=[]
+    for id in ids:
+        var n:=nodes[id]
+        n.erase("partition_family")
+        if output.has(id):
+            continue
+        edit_index.remove(Vector3i(EDIT_INDEX.BASIN,id,0))
+        n.retired_to=ledger.canonical_basin(id)
+        n.surface.visible=false
+        n.label.visible=false
+        if is_instance_valid(n.preview) and not n.preview.is_queued_for_deletion():
+            n.preview.queue_free()
+        n.preview=null
+        for mark in n.marks:
+            mark.queue_free()
+        n.marks.clear()
+    var family:=Vector2i(int(output[0]),r)
+    for k in output.size():
+        var id:=int(output[k])
+        var model:RefCounted=models[k]
+        var p:Dictionary=profiles[k]
+        var seed:Vector3=p.hydraulic_anchor
+        if id==nodes.size():
+            _attach_basin(id,model,empty,seed,seed,p,amounts[k])
+        else:
+            var n:=nodes[id]
+            n.model=model
+            n.history_models.append(model)
+            n.control_seed=seed
+            n.rest=seed
+            n.label.position=seed+Vector3.UP
+            n.render_head=NAN
+            n.fault=""
+            if is_instance_valid(n.preview) and not n.preview.is_queued_for_deletion():
+                n.preview.queue_free()
+            n.preview=null
+        if output.size()>1:
+            nodes[id].partition_family=family
+        _install_partition_ports(id,[],p,model,seed,amounts[k],e)
+    receipt.child_ids=output
+    receipt.attribution=ledger.history[-1].attribution
+    print("HYD_LAB AUTO_CAP_FAMILY_RECONCILE PASS revision=",r," old=",ids," current=",output," parents=",parents," stock_ml=",amounts," conserved=",ledger.conserved())
+    return ledger.conserved()
+
 # Publication is separated from native work so two intersecting dirty
 # envelopes can authenticate one another at the SAME revision.
 # Keep the old plane identity (including anchor Y); only the actual native
@@ -2021,6 +2196,8 @@ func edit_work() -> bool:
     if _try_wet_family_edit(e):
         return false
     if _try_wet_saddle_edit(e):
+        return false
+    if _try_cap_family_edit(e):
         return false
     if not e.get("rejoin_attempted",false):
         e.rejoin_attempted=true
