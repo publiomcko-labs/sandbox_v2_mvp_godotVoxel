@@ -521,7 +521,7 @@ func partition_leaf(id: int,children: Array[Dictionary],amounts: PackedInt64Arra
             saddle_edge=links.size()
         saddle_edges.append(links.size())
         var proof:Dictionary={"revision":r,"generation":prior.generation,"section":spec.a.duplicate(true),"reciprocal_section":spec.b.duplicate(true),"shared_section":entry.shared}
-        links.append({"a":ids[int(spec.a_index)],"b":ids[int(spec.b_index)],"port":-1,"sill":spec.sill_m,"delay":0,"reciprocal":true,"internal":false,"wet_saddle":true,"wet_family_size":ids.size(),"wet_cut_a":int(spec.cut_a),"wet_cut_b":int(spec.cut_b),"q_lps":0.0,"sent_ml":0,"delivered_ml":0,"remainder":0.0,"waiting_ml":0,"cache_sent_ml":0,"receipt":proof})
+        links.append({"a":ids[int(spec.a_index)],"b":ids[int(spec.b_index)],"port":-1,"sill":spec.sill_m,"delay":0,"reciprocal":true,"internal":false,"wet_saddle":true,"wet_family_size":ids.size(),"wet_graph_family":ids.size()>2 or saddles.size()>1,"wet_cut_a":int(spec.cut_a),"wet_cut_b":int(spec.cut_b),"q_lps":0.0,"sent_ml":0,"delivered_ml":0,"remainder":0.0,"waiting_ml":0,"cache_sent_ml":0,"receipt":proof})
     history.append({"id":history.size()+1,"kind":"EDIT_CAP_PARTITION" if saddle_edge<0 else "EDIT_WET_PARTITION","tick":tick,"edge":saddle_edge,"saddle_edges":saddle_edges,"members":Array(ids),"leaves":[prior_leaf],"interface":{} if saddle_edge<0 else links[saddle_edge].duplicate(true),"head_m":head,"stock_ml":total,"transit_ml":transit_ml(),"child_stocks_ml":amounts.duplicate(),"incoming_attribution":attributed,"outgoing_attribution":sources,"revision":r})
     return ids
 
@@ -1237,7 +1237,7 @@ func _guard_wet_pairs(source:int,dose_lps:float,rates:PackedFloat64Array)->void:
             var other:=links[k]
             if ids.has(int(other.a)) and ids.has(int(other.b)) and other.internal and other.get("wet_saddle",false):
                 seams.append(k)
-                if edge_held(k) or (other.get("wet_family_size",0)>2 and not _quiet_wet_aperture(k)):
+                if edge_held(k) or (other.get("wet_graph_family",other.get("wet_family_size",0)>2) and not _quiet_wet_aperture(k)):
                     forced=true
                 continue
             if ids.has(int(other.b)) and other.waiting_ml>0 and waiting_receivable(k):
@@ -1259,7 +1259,7 @@ func _guard_wet_pairs(source:int,dose_lps:float,rates:PackedFloat64Array)->void:
 # equal waterlines or from merely sharing a family id.
 func _quiet_wet_aperture(j:int)->bool:
     var e:=links[j]
-    if edge_held(j) or not e.get("wet_saddle",false) or int(e.get("wet_family_size",0))<=2 or not e.reciprocal or e.delay!=0 or e.waiting_ml!=0 or e.has("reverse_edge") or e.has("superseded_by") or e.get("dynamic_reject_tick",-1)==tick:
+    if edge_held(j) or not e.get("wet_saddle",false) or not e.get("wet_graph_family",e.get("wet_family_size",0)>2) or not e.reciprocal or e.delay!=0 or e.waiting_ml!=0 or e.has("reverse_edge") or e.has("superseded_by") or e.get("dynamic_reject_tick",-1)==tick:
         return false
     var joint:Dictionary=e.receipt.get("shared_section",{})
     var rating:Dictionary=joint.get("native_rating",{})
@@ -1375,7 +1375,7 @@ func _merge_quiet_wet_groups(before_step:PackedInt64Array,rates:PackedFloat64Arr
 
 func try_merge(edge: int,before_step: PackedInt64Array=PackedInt64Array()) -> bool:
     var e:=links[edge]
-    if e.get("wet_family_size",0)>2:
+    if e.get("wet_graph_family",e.get("wet_family_size",0)>2):
         return false # multi-owner groups use the atomic graph transaction below
     if edge_held(edge) or e.internal or not e.reciprocal or e.delay!=0 or e.get("dynamic_reject_tick",-1)==tick:
         return false

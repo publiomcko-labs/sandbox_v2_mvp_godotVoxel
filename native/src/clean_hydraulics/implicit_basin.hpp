@@ -35,6 +35,10 @@ public:
     struct SectionCut {
         double x=0,z=0,nx=0,nz=0,left=0,right=0,bottom=0;
         bool local_face=false; // integer native face: no global side-mask changes
+        // Only an internally proved piecewise ownership boundary may
+        // have a wet endpoint shared with another native face segment.
+        // The ordinary externally measured mouth still needs dry banks.
+        bool joined_face=false;
         double eval(const Point& world)const{return -(world[0]-x)*nx-(world[2]-z)*nz;}
         double across(const Point& world)const{return -(world[0]-x)*nz+(world[2]-z)*nx;}
     };
@@ -412,6 +416,7 @@ private:
                     if(w[1]<cut.bottom-0.125)return reject("CUT_BELOW_BOTTOM",v);
                 }
                 for(const double endpoint:{-cut.left,cut.right}){
+                    if(cut.joined_face)continue;
                     Polygon edge;
                     for(const auto& v:wet)if(std::abs(cut.across(add(v,offset))-endpoint)<=epsilon)unique_push(edge,v);
                     // The endpoint can have only a dry bed vertex and
@@ -500,6 +505,7 @@ public:
         if(!std::isnan(terminal_m_)&&(section_cuts_.empty()||!std::isfinite(terminal_m_)||
             terminal_m_<=double(ceiling_ticks_-1)/16.0||terminal_m_>double(ceiling_ticks_)/16.0))return;
         for(const auto& cut:section_cuts_){
+            if(cut.joined_face&&!cut.local_face)return;
             if(cut.local_face&&!((std::abs(cut.nx)==1&&cut.nz==0&&std::floor(cut.x)==cut.x)||(std::abs(cut.nz)==1&&cut.nx==0&&std::floor(cut.z)==cut.z)))return;
             if(!std::isfinite(cut.x)||!std::isfinite(cut.z)||!std::isfinite(cut.nx)||!std::isfinite(cut.nz)||!std::isfinite(cut.left)||!std::isfinite(cut.right)||!std::isfinite(cut.bottom)||
                std::abs(cut.nx*cut.nx+cut.nz*cut.nz-1)>1e-5||cut.left<=0||cut.right<=0)return;
@@ -522,7 +528,8 @@ public:
             if(!parallel||std::abs(a.eval({b.x,0,b.z}))>=epsilon)continue;
             const double l=a.across({b.x+b.left*b.nz,0,b.z-b.left*b.nx});
             const double r=a.across({b.x-b.right*b.nz,0,b.z+b.right*b.nx});
-            if(std::max(-a.left,std::min(l,r))<=std::min(a.right,std::max(l,r))+epsilon)return;
+            const double overlap=std::min(a.right,std::max(l,r))-std::max(-a.left,std::min(l,r));
+            if(a.joined_face&&b.joined_face?overlap>epsilon:overlap>=-epsilon)return;
         }
         cut_areas_.resize(section_cuts_.size(),0.0);
         cut_faces_.resize(section_cuts_.size());

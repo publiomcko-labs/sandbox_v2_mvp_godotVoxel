@@ -286,4 +286,177 @@ static int wet_outlet(double plane){
     std::cout<<"HYD AUTO WET OUTLET CORE PASS plane="<<plane<<" unique_owner=true joint_reedit=true close_reopen=true exact_outlet=true stock_ml="<<stock<<"\n";
     return 0;
 }
-int main(){return focal(false)||focal(true)||displaced_guard()||interior_displacement(false)||interior_displacement(true)||multi(false)||multi(true)||wet_outlet(4.0)||wet_outlet(4.125);}
+// True wet staircase: neither global X nor Z plane is a physical
+// separator. The central segment joins the other two at wet corners.
+static std::vector<std::uint8_t> bent_samples(Root o,Root s,bool edited,double wall=0,bool grow=false,bool squeeze=false){
+    std::vector<std::uint8_t> bytes;
+    for(int z=o[2];z<o[2]+s[2];++z)for(int x=o[0];x<o[0]+s[0];++x)for(int y=o[1];y<o[1]+s[1];++y){
+        double h=std::max(-.5,2.0*(std::max(std::abs(x),std::abs(z))-4)-.5);
+        const bool ridge=(z<=0&&x==0)||(z==0&&x>=0&&x<=2)||(z>=0&&x==2);
+        if(ridge)h=std::max(h,.5);
+        const double excavation=edited&&x<0&&y>=-5&&y<=2?4.0*std::max(0.0,1.-double(std::abs(x+2))/3)*std::max(0.,1.-double(std::abs(z))/4):0.;
+        const double change=x==0&&z>=-3&&z<=-2&&y>=-4&&y<=2?wall:0.;
+        const double extra=grow&&x==-5&&z==-2&&y>=-4&&y<=2?1.25:0.;
+        const double bump=squeeze&&x==3&&z==-2&&y>=-4&&y<=2?.125:0.;
+        const auto raw=static_cast<std::uint16_t>(int(std::lround(64*(y-h+excavation-change+extra-bump))));
+        bytes.push_back(std::uint8_t(raw&255));bytes.push_back(std::uint8_t(raw>>8));
+    }
+    return bytes;
+}
+static int bent_family(){
+    const Root o{-7,-7,-7},sz{15,12,15};
+    const Root po{-6,-6,-5},ps{7,10,11};
+    const auto original=bent_samples(o,sz,false),local=bent_samples(po,ps,true),full=bent_samples(o,sz,true);
+    B parent({o,sz,0,true,original},3,{-2,-.25,0},24);REQUIRE(run(parent,0));
+    ImplicitStorageRevision retained(parent,true);
+    const auto stock=parent.profile()->ml[std::size_t(10-parent.profile()->floor_ticks)];
+    const auto receipt=retained.patch({po,ps,1,true,local},3,{-5,-5,-4},{-1,2,4},nullptr,stock,true,true,true,true,true);
+    std::cerr<<"BENT "<<receipt.status<<" "<<receipt.reason<<" old="<<receipt.old_head<<" new="<<receipt.new_head<<" children="<<receipt.pool_count<<" links="<<retained.network_wet_links().size()<<"\n";
+    REQUIRE(std::string_view(receipt.status)=="PARTITIONED"&&retained.network_children().size()==2&&retained.network_wet_links().size()>=3);
+    auto current=retained.network_children();
+    const auto amounts=retained.network_child_stocks();
+    REQUIRE(amounts[0]+amounts[1]==stock);
+    std::set<std::pair<Root,int>> owned;
+    for(const auto& child:current){
+        B oracle({o,sz,1,true,full},3,child.anchor(),24,B::Limits{},std::nullopt,child.cuts());
+        REQUIRE(run(oracle,1)&&oracle.profile()->ml==child.profile().ml);
+        for(const auto j:child.owned_cuts()){
+            REQUIRE(child.cuts()[j].joined_face&&child.cuts()[j].local_face);
+            REQUIRE(canonical(child.cut_receipts().faces[j])==canonical(oracle.section_cut_faces()[j]));
+        }
+        for(const auto& [root,items]:child.retained_pieces())for(const auto& p:items)REQUIRE(owned.emplace(root,p.part).second);
+    }
+    B oracle_whole({o,sz,1,true,full},3,current[0].anchor(),24);REQUIRE(run(oracle_whole,1)&&oracle_whole.settled().size()==owned.size());
+    for(const auto& id:oracle_whole.settled())REQUIRE(owned.contains(id));
+    const Root qo{-1,-5,-4},qs{3,9,4};
+    std::uint64_t epoch=1;
+    const auto base_receipts=current[0].cut_receipts();
+    const auto base_cuts=current[0].cuts();
+    for(const double wall:{2.0,-.25,0.0}){
+        const auto patch=bent_samples(qo,qs,true,wall);
+        const auto reference=bent_samples(o,sz,true,wall);
+        ImplicitStorageRevision::Receipt revised;
+        std::vector<ImplicitStorageRevision::WetLink> links;
+        auto next=current[0].patch_wet_family({&current[0],&current[1]},amounts,{qo,qs,++epoch,true,patch},3,{0,-4,-3},{0,2,-2},revised,links);
+        std::cerr<<"BENT REEDIT wall="<<wall<<" "<<revised.status<<" "<<revised.reason<<" n="<<next.size()<<"\n";
+        REQUIRE(next.size()==2&&links.size()==retained.network_wet_links().size());
+        for(const auto& child:next){
+            B oracle({o,sz,epoch,true,reference},3,child.anchor(),24,B::Limits{},std::nullopt,child.cuts());
+            REQUIRE(run(oracle,epoch)&&oracle.profile()->ml==child.profile().ml);
+            for(const auto j:child.owned_cuts())REQUIRE(canonical(child.cut_receipts().faces[j])==canonical(oracle.section_cut_faces()[j]));
+        }
+        const auto new_receipts=next[0].cut_receipts();
+        for(const auto& link:links){
+            const auto& c=base_cuts[link.ca];
+            const auto before=base_receipts.areas[link.ca],after=new_receipts.areas[link.ca];
+            if(c.x==0&&std::abs(c.nx)==1&&c.z<0){
+                REQUIRE(wall>0?after<before:wall<0?after>before:std::abs(after-before)<1e-8);
+            }else REQUIRE(std::abs(after-before)<1e-8);
+        }
+        current=std::move(next);
+    }
+    // A previously dry column grows inside the retained observation.
+    // Independent rooted candidates assign it once and preserve the
+    // original seam inventory. Compare both owners to full test oracles.
+    const Root go{-6,-5,-3},gs{3,9,3};
+    for(bool growing:{true,false}){
+        const auto patch=bent_samples(go,gs,true,0,growing);
+        const auto reference=bent_samples(o,sz,true,0,growing);
+        ImplicitStorageRevision::Receipt revised;
+        std::vector<ImplicitStorageRevision::WetLink> links;
+        auto next=current[0].patch_wet_family({&current[0],&current[1]},amounts,{go,gs,++epoch,true,patch},3,{-5,-4,-2},{-5,2,-2},revised,links);
+        std::cerr<<"BENT GROW "<<growing<<" "<<revised.status<<" "<<revised.reason<<"\n";
+        REQUIRE(next.size()==2&&links.size()==retained.network_wet_links().size());
+        std::set<std::pair<Root,int>> geometry;
+        for(const auto& child:next){
+            B oracle({o,sz,epoch,true,reference},3,child.anchor(),24,B::Limits{},std::nullopt,child.cuts());
+            REQUIRE(run(oracle,epoch)&&oracle.profile()->ml==child.profile().ml);
+            for(const auto& [root,items]:child.retained_pieces())for(const auto& p:items)REQUIRE(geometry.emplace(root,p.part).second);
+        }
+        B whole({o,sz,epoch,true,reference},3,next[0].anchor(),24);REQUIRE(run(whole,epoch)&&whole.settled().size()==geometry.size());
+        if(growing)REQUIRE(geometry.size()>owned.size());else REQUIRE(geometry==owned);
+        current=std::move(next);
+    }
+    // The same nonplanar division with a simultaneous interior squeeze.
+    // Physical owner share must be identical to the uncompressed case.
+    const Root co{-6,-6,-5},cs{11,10,11};
+    const auto compressed=bent_samples(co,cs,true,0,false,true);
+    const auto compressed_full=bent_samples(o,sz,true,0,false,true);
+    ImplicitStorageRevision squeeze_model(parent,true);
+    const auto squeezed=squeeze_model.patch({co,cs,1,true,compressed},3,{-5,-5,-4},{3,2,4},nullptr,stock,true,true,true,true,true);
+    std::cerr<<"BENT SQUEEZE "<<squeezed.status<<" "<<squeezed.reason<<"\n";
+    REQUIRE(std::string_view(squeezed.status)=="PARTITIONED"&&squeeze_model.network_child_stocks()==amounts);
+    std::int64_t displacement=0;
+    for(std::size_t k=0;k<2;++k){
+        const auto& child=squeeze_model.network_children()[k];
+        B oracle({o,sz,1,true,compressed_full},3,child.anchor(),24,B::Limits{},std::nullopt,child.cuts());
+        REQUIRE(run(oracle,1)&&oracle.profile()->ml==child.profile().ml);
+        if(child.anchor()[0]>0)displacement=amounts[k]-child.profile().ml[std::size_t(10-child.profile().floor_ticks)];
+    }
+    REQUIRE(displacement>0);
+    std::cout<<"HYD AUTO WET BENT GROW COMPRESSION CORE PASS exact_new_columns=true restored_geometry=true interior_displaced_ml="<<displacement<<" preserved_stock=true\n";
+    std::cout<<"HYD AUTO WET BENT FAMILY CORE PASS children=2 segments="<<retained.network_wet_links().size()<<" stock_ml="<<stock<<" exact_curves=true exhaustive_ownership=true joint_reedit=true no_full_capture=true\n";
+    return 0;
+}
+// A closed contour surrounds the central reservoir. The outside owner
+// is an annulus; no intersection of global half-spaces can describe it.
+static std::vector<std::uint8_t> contour_samples(Root o,Root s,bool edited,double wall=0){
+    std::vector<std::uint8_t> bytes;
+    for(int z=o[2];z<o[2]+s[2];++z)for(int x=o[0];x<o[0]+s[0];++x)for(int y=o[1];y<o[1]+s[1];++y){
+        const int radius=std::max(std::abs(x),std::abs(z));
+        double h=std::max(-.5,2.0*(radius-4)-.5);
+        if(radius==2)h=.5;
+        const double excavation=edited&&radius<2&&y>=-9&&y<=2?8.0:0.;
+        const double change=x==2&&std::abs(z)<=1&&y>=-4&&y<=2?wall:0.;
+        const auto raw=static_cast<std::uint16_t>(int(std::lround(64*(y-h+excavation-change))));
+        bytes.push_back(std::uint8_t(raw&255));bytes.push_back(std::uint8_t(raw>>8));
+    }
+    return bytes;
+}
+static int contour_family(){
+    const Root o{-7,-11,-7},sz{15,16,15},po{-3,-10,-3},ps{7,14,7};
+    const auto original=contour_samples(o,sz,false),local=contour_samples(po,ps,true),full=contour_samples(o,sz,true);
+    B parent({o,sz,0,true,original},3,{0,-.25,0},24);REQUIRE(run(parent,0));
+    ImplicitStorageRevision retained(parent,true);
+    const auto stock=parent.profile()->ml[std::size_t(9-parent.profile()->floor_ticks)];
+    const auto receipt=retained.patch({po,ps,1,true,local},3,{-2,-9,-2},{2,2,2},nullptr,stock,true,true,true,true,true);
+    std::cerr<<"CONTOUR "<<receipt.status<<" "<<receipt.reason<<" old="<<receipt.old_head<<" new="<<receipt.new_head<<" children="<<receipt.pool_count<<" links="<<retained.network_wet_links().size()<<"\n";
+    REQUIRE(std::string_view(receipt.status)=="PARTITIONED"&&retained.network_children().size()==2&&retained.network_wet_links().size()==4);
+    const auto& current=retained.network_children();
+    const auto amounts=retained.network_child_stocks();
+    REQUIRE(amounts[0]+amounts[1]==stock);
+    std::set<std::pair<Root,int>> geometry;
+    for(const auto& child:current){
+        B oracle({o,sz,1,true,full},3,child.anchor(),24,B::Limits{},std::nullopt,child.cuts());
+        REQUIRE(run(oracle,1)&&oracle.profile()->ml==child.profile().ml);
+        for(const auto j:child.owned_cuts())REQUIRE(child.cuts()[j].joined_face&&canonical(child.cut_receipts().faces[j])==canonical(oracle.section_cut_faces()[j]));
+        for(const auto& [root,items]:child.retained_pieces())for(const auto& p:items)REQUIRE(geometry.emplace(root,p.part).second);
+    }
+    B whole({o,sz,1,true,full},3,current[0].anchor(),24);REQUIRE(run(whole,1)&&whole.settled().size()==geometry.size());
+    // Verify the annular owner is a single control on all four sides.
+    implicit_view::WaterModel inner(current[0],current[0].profile(),0),outer(current[1],current[1].profile(),0);
+    REQUIRE(inner.contains({0,-.25,0})&&!outer.contains({0,-.25,0}));
+    for(const auto& at:std::array<B::Point,4>{{{-3,0,0},{3,0,0},{0,0,-3},{0,0,3}}})REQUIRE(outer.contains(at)&&!inner.contains(at));
+    const Root qo{1,-5,-2},qs{3,9,5};
+    const auto patch=contour_samples(qo,qs,true,.25),reference=contour_samples(o,sz,true,.25);
+    ImplicitStorageRevision::Receipt changed;
+    std::vector<ImplicitStorageRevision::WetLink> links;
+    const auto next=current[0].patch_wet_family({&current[0],&current[1]},amounts,{qo,qs,2,true,patch},3,{2,-4,-1},{2,2,1},changed,links);
+    std::cerr<<"CONTOUR REEDIT "<<changed.status<<" "<<changed.reason<<"\n";
+    REQUIRE(next.size()==2&&links.size()==4);
+    for(const auto& child:next){
+        B oracle({o,sz,2,true,reference},3,child.anchor(),24,B::Limits{},std::nullopt,child.cuts());
+        REQUIRE(run(oracle,2)&&oracle.profile()->ml==child.profile().ml);
+        for(const auto j:child.owned_cuts())REQUIRE(canonical(child.cut_receipts().faces[j])==canonical(oracle.section_cut_faces()[j]));
+    }
+    const auto old_sections=current[0].cut_receipts(),new_sections=next[0].cut_receipts();
+    for(const auto& link:links){
+        const auto& c=current[0].cuts()[link.ca];
+        const double before=old_sections.areas[link.ca],after=new_sections.areas[link.ca];
+        if(c.x==2&&std::abs(c.nx)==1)REQUIRE(after<before);
+        else REQUIRE(std::abs(after-before)<1e-8);
+    }
+    std::cout<<"HYD AUTO WET CONTOUR FAMILY CORE PASS children=2 segments=4 stock_ml="<<stock<<" annular_owner=true exact_curves=true joint_reedit=true no_full_capture=true\n";
+    return 0;
+}
+int main(){return focal(false)||focal(true)||displaced_guard()||interior_displacement(false)||interior_displacement(true)||multi(false)||multi(true)||wet_outlet(4.0)||wet_outlet(4.125)||bent_family()||contour_family();}

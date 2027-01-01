@@ -1239,7 +1239,7 @@ func _publish_cap_partition(id: int,candidate: RefCounted,e: Dictionary,receipt:
     var had_cuts:bool=not nodes[id].base
     var wet:Dictionary={}
     var internal:Dictionary={}
-    var generalized:bool=wet_split and split.has("wet_links") and (models.size()>2 or had_cuts)
+    var generalized:bool=wet_split and split.has("wet_links") and (models.size()>2 or split.wet_links.size()>1 or had_cuts)
     if wet_split:
         if generalized:
             wet=_wet_family_proof(models,profiles,split.wet_links,r)
