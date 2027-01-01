@@ -334,6 +334,13 @@ inline std::optional<Certified> make_scout_basin(Twin& tw, Vec3 pit, const std::
             if (!ext.knots.empty()) ref_y = ry;
         }
     }
+    if (body && !extra.empty() && ext.knots.size() >= 2 && body->ext.knots.size() >= 2 && !body->ext.layer_cells.empty() &&
+        body->ext.knots.back().extra_litres > 20000.0 && ext.knots.back().extra_litres < 0.3 * body->ext.knots.back().extra_litres) {
+        // An edit dug through the floor/wall of a big pool and the re-certification only found a tiny cavity around the
+        // hole: that is the pool draining through a breach, not a 13-cell pool holding its whole water.
+        ext.knots.clear();
+        ext.reason = "shrunk";
+    }
     bool provisional = false;
     if ((ext.knots.size() < 2 || ext.layer_cells.empty()) && ext.reason != "max_rise" && ext.reason != "open_terrain") {
         // The scout rested somewhere the certifier cannot bound (huge or unloaded terrain). The water must not
