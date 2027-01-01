@@ -114,7 +114,7 @@ func terrain_edit(bounds: AABB,next_revision: int,command: int) -> bool:
         return false
     var dirty:=AABB(bounds.position.floor(),bounds.end.ceil()-bounds.position.floor()).grow(0.001)
     var hits:=edit_index.hits(dirty)
-    edit_event={"bounds":bounds,"revision":next_revision,"command":command,"started":Time.get_ticks_msec(),"hits":hits,"patches":{},"mouth_hits":{},"blocked":{},"interfaces":{},"staged":{},"before_ml":ledger.input_ml}
+    edit_event={"bounds":bounds,"revision":next_revision,"command":command,"started":Time.get_ticks_msec(),"hits":hits,"patches":{},"mouth_hits":{},"blocked":{},"interfaces":{},"staged":{},"before_ml":ledger.input_ml,"prior_held_edges":ledger.held_edges.duplicate()}
     edit_tasks.clear()
     # Unpublished observations are epoch-bound. Re-arm only the active
     # candidate and failed anchors intersecting this actual edit.
@@ -897,17 +897,57 @@ func _rebind_control(id: int,event: Dictionary) -> bool:
         _queue_retired_owners(id)
     return true
 
-# The initial native child transaction is deliberately scoped to a
-# base basin with no published/provisional mouth, link or cache account.
-# Existing ports require an explicit geometric child attribution contract.
+# Cut-free base geometry can split with active forward incoming links.
+# Published/provisional mouths, outgoing links and aggregate cache
+# still require native cut attribution; never infer a destination.
 func _partition_enabled(id: int,e: Dictionary) -> bool:
     var n:=nodes[id]
-    if not n.base or not n.mouths.is_empty() or not n.sections.is_empty() or not n.routes.is_empty() or e.patches.size()!=1 or not ledger.leaf_partition_allowed(id):
+    if not n.base or not n.mouths.is_empty() or not n.sections.is_empty() or not n.routes.is_empty() or e.patches.size()!=1 or not ledger.leaf_partition_allowed(id,true):
         return false
     for key: Vector2i in ports:
         if key.x==id:
             return false
     return n.model.has_method("network_partition_models")
+
+# Build an explicit map of EVERY incoming edge to a unique current
+# native child using the original physical route endpoint. A dirty route
+# may inherit the ID only while its ordinary repair remains queued/held.
+func _partition_incoming(id: int,models: Array,e: Dictionary) -> Dictionary:
+    var mapped: Dictionary={}
+    var r:=int(e.revision)
+    for j in ledger.links.size():
+        var link: Dictionary=ledger.links[j]
+        if link.b!=id:
+            continue
+        var key:=Vector2i(link.a,link.port)
+        var path: PackedVector3Array=link.receipt.get("route",PackedVector3Array())
+        if path.size()<2 or link.receipt.get("revision",-1)!=r-1 or link.receipt.get("generation",-1)!=generation or ledger.basin_held(link.a) or ledger.profiles[link.a].revision!=r or e.get("prior_held_edges",{}).has(j):
+            return {"ok":false}
+        if not ports.has(key) or ports[key].get("edge",-1)!=j or key.y<0 or key.y>=nodes[key.x].sections.size() or not nodes[id].model.water_contains(r-1,generation,path[-1]):
+            return {"ok":false}
+        var route_hit: bool=Vector3i(EDIT_INDEX.LINK,j,0) in e.hits
+        var held:=ledger.held_edges.has(j)
+        # Check direct intersection as well, so absence of an index
+        # entry cannot accidentally authorize a dirty route.
+        var dirty:=AABB(e.bounds.position.floor(),e.bounds.end.ceil()-e.bounds.position.floor()).grow(0.002)
+        for box in EDIT_INDEX.route_boxes(path,2.0):
+            if box.intersects(dirty):
+                route_hit=true
+        if held:
+            if not route_hit or not route_repairs.has(key) or route_repairs[key].edge!=j or not link.get("route_dirty",[]).has(e.bounds):
+                return {"ok":false}
+        elif route_hit or ports[key].state!="LINKED":
+            return {"ok":false}
+        var owner:=-1
+        for i in models.size():
+            if models[i].water_contains(r,generation,path[-1]):
+                if owner>=0:
+                    return {"ok":false}
+                owner=i
+        if owner<0:
+            return {"ok":false}
+        mapped[j]={"child":owner,"endpoint":path[-1],"revision":r,"generation":generation,"held":held}
+    return {"ok":true,"edges":mapped}
 
 func _publish_cap_partition(id: int,candidate: RefCounted,e: Dictionary,receipt: Dictionary) -> bool:
     if not _partition_enabled(id,e):
@@ -935,7 +975,11 @@ func _publish_cap_partition(id: int,candidate: RefCounted,e: Dictionary,receipt:
                 return false
         profiles.append(p)
         seeds.append(anchor)
-    var ids:=ledger.partition_leaf(id,profiles,amounts,r)
+    var incoming:=_partition_incoming(id,models,e)
+    if not incoming.ok:
+        receipt.reason="CAP_SPLIT_INCOMING_ENDPOINT_UNPROVEN"
+        return false
+    var ids:=ledger.partition_leaf(id,profiles,amounts,r,incoming.edges)
     if ids.is_empty():
         return false
     # Native profiles + fresh native models have already passed disjoint
@@ -957,6 +1001,7 @@ func _publish_cap_partition(id: int,candidate: RefCounted,e: Dictionary,receipt:
         _attach_basin(ids[i],models[i],empty,seeds[i],seeds[i],profiles[i],amounts[i])
         nodes[ids[i]].partition_family=n.partition_family
         _rebind_control(ids[i],e)
+    receipt["incoming_attribution"]=ledger.history[-1].incoming_attribution
     receipt["child_ids"]=ids
     receipt["child_stock_ml"]=amounts
     receipt["stock_total_ml"]=ledger.history[-1].stock_ml

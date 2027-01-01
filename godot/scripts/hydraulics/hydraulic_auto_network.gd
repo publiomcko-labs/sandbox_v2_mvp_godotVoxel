@@ -312,22 +312,27 @@ func add_basin(p: Dictionary,initial: int=0) -> int:
     input_ml+=initial
     return profiles.size()-1
 
-# A cap-disconnected unlinked leaf can be replaced by real child
-# accounts in one ledger transaction. No route/packet/cache identity may
-# be silently reassigned. Later topology work must explicitly attribute it.
-func leaf_partition_allowed(id: int) -> bool:
+# R6B2: active forward arrivals may be attributed by the session's
+# exact native child ownership proof. Outgoing/reciprocal/legacy edges
+# and aggregated crest cache still require separate topology evidence.
+func leaf_partition_allowed(id: int,allow_incoming: bool=false) -> bool:
     if id<0 or id>=profiles.size() or not basin_held(id) or members(id).size()!=1 or flow_cache[id]!=0 or cache_edges.has(id) or not conserved():
         return false
     for edge in links:
-        if edge.a==id or edge.b==id:
+        if edge.a==id:
+            return false
+        if edge.b==id and (not allow_incoming or edge.reciprocal or edge.internal or edge.get("route_retired",false) or edge.has("superseded_by") or edge.has("reverse_edge") or edge.get("reciprocal_pending",false) or edge.port<0):
             return false
     for p in packets:
-        if p.b==id:
+        var j:=int(p.get("edge",-1))
+        if j<0 or j>=links.size():
+            return false
+        if (p.b==id or links[j].b==id) and (not allow_incoming or p.b!=links[j].b or p.get("legacy_forward",false) or p.get("retired_suffix",false) or p.has("anchor_fraction") or int(p.ml)<=0):
             return false
     return true
 
-func partition_leaf(id: int,children: Array[Dictionary],amounts: PackedInt64Array,r: int) -> PackedInt32Array:
-    if not leaf_partition_allowed(id) or children.size()<2 or children.size()>8 or children.size()!=amounts.size():
+func partition_leaf(id: int,children: Array[Dictionary],amounts: PackedInt64Array,r: int,incoming: Dictionary={}) -> PackedInt32Array:
+    if not leaf_partition_allowed(id,not incoming.is_empty()) or children.size()<2 or children.size()>8 or children.size()!=amounts.size():
         return PackedInt32Array()
     var prior: Dictionary=profiles[id]
     if int(prior.revision)+1!=r:
@@ -340,8 +345,41 @@ func partition_leaf(id: int,children: Array[Dictionary],amounts: PackedInt64Arra
         total+=amounts[i]
     if total!=stocks[id]:
         return PackedInt32Array()
-    # All validation happened before editing the arrays. Other IDs and
-    # historical lineage stay stable; new IDs are append-only.
+    # Verify a complete map before modifying a single stock, edge or
+    # packet. Recheck receipt identity, exact endpoint and revision.
+    var reserved:=PackedInt64Array()
+    reserved.resize(children.size())
+    var by_edge: Dictionary={}
+    for packet in packets:
+        if packet.b==id:
+            if not by_edge.has(packet.edge):
+                by_edge[packet.edge]=[]
+            by_edge[packet.edge].append(packet)
+    var expected:=0
+    for j in links.size():
+        var e:=links[j]
+        if e.b!=id:
+            continue
+        expected+=1
+        var proof: Dictionary=incoming.get(j,{})
+        var child:=int(proof.get("child",-1))
+        var path: PackedVector3Array=e.receipt.get("route",PackedVector3Array())
+        if child<0 or child>=children.size() or path.size()<2 or not path[-1].is_finite() or proof.get("endpoint",Vector3.INF)!=path[-1] or proof.get("revision",-1)!=r or proof.get("generation",-1)!=prior.generation or e.receipt.get("revision",-1)!=prior.revision or e.receipt.get("generation",-1)!=prior.generation:
+            return PackedInt32Array()
+        if basin_held(e.a) or profiles[e.a].revision!=r or profiles[e.a].generation!=prior.generation:
+            return PackedInt32Array()
+        # A route invalidated by this edit stays held. A previously
+        # blocked or retired route cannot be reauthorized by partition.
+        if bool(proof.get("held",false))!=held_edges.has(j):
+            return PackedInt32Array()
+        if not streaming_forward:
+            for packet in by_edge.get(j,[]):
+                reserved[child]+=int(packet.ml)
+    if expected!=incoming.size():
+        return PackedInt32Array()
+    for i in children.size():
+        if reserved[i]>int(children[i].capacity_ml)-amounts[i]:
+            return PackedInt32Array()
     var head:=level(id)
     var prior_leaf: Dictionary={"id":id,"profile":prior.duplicate(true),"stock_ml":stocks[id]}
     var ids:=PackedInt32Array([id])
@@ -352,8 +390,29 @@ func partition_leaf(id: int,children: Array[Dictionary],amounts: PackedInt64Arra
         profiles.append(children[i].duplicate(true))
         stocks.append(amounts[i])
         flow_cache.append(0)
+    # Same physical endpoint and route, only native owner ID changes.
+    # Waiting volume is attached to its edge; packet travel clocks and
+    # source debits stay untouched. Record immutable destination lineage.
+    var attributed: Array[Dictionary]=[]
+    for j in incoming:
+        var e:=links[int(j)]
+        var proof: Dictionary=incoming[j]
+        var target:=int(ids[int(proof.child)])
+        var record: Dictionary={"edge":int(j),"from":id,"to":target,"endpoint":proof.endpoint,"revision":r,"tick":tick,"waiting_ml":int(e.waiting_ml),"in_flight_ml":0,"route_held":held_edges.has(j)}
+        for packet in by_edge.get(j,[]):
+            record.in_flight_ml+=int(packet.ml)
+            if target!=id:
+                var lineage: Array=packet.get("receiver_lineage",[])
+                lineage.append({"from":id,"to":target,"revision":r,"endpoint":proof.endpoint})
+                packet.receiver_lineage=lineage
+                packet.b=target
+        e.b=target
+        var history_receivers: Array=e.get("receiver_lineage",[])
+        history_receivers.append(record.duplicate(true))
+        e.receiver_lineage=history_receivers
+        attributed.append(record)
     held_basins.erase(id)
-    history.append({"id":history.size()+1,"kind":"EDIT_CAP_PARTITION","tick":tick,"edge":-1,"members":Array(ids),"leaves":[prior_leaf],"interface":{},"head_m":head,"stock_ml":total,"transit_ml":transit_ml(),"child_stocks_ml":amounts.duplicate(),"revision":r})
+    history.append({"id":history.size()+1,"kind":"EDIT_CAP_PARTITION","tick":tick,"edge":-1,"members":Array(ids),"leaves":[prior_leaf],"interface":{},"head_m":head,"stock_ml":total,"transit_ml":transit_ml(),"child_stocks_ml":amounts.duplicate(),"incoming_attribution":attributed,"revision":r})
     return ids
 
 func add_link(a: int,b: int,port: int,sill: float,delay: int,reciprocal: bool=false,receipt: Dictionary={}) -> int:
