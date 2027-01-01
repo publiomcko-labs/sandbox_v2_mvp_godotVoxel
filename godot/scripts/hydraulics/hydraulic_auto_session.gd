@@ -206,6 +206,16 @@ func terrain_edit(bounds: AABB,next_revision: int,command: int) -> bool:
 # Preserve canonical port/edge identities across a closed aperture.
 func _begin_interface_edit(edge: int,r: int) -> void:
     var link: Dictionary=ledger.links[edge]
+    if link.get("wet_saddle",false):
+        # Supported until another edit changes either retained side.
+        # Freeze both current owners and the common interface; no stale
+        # transfer/merge, no automatic recapture or unsupported reopening.
+        ledger.begin_interface_edit(edge,r)
+        for id in [int(link.a),int(link.b)]:
+            edit_event.blocked[id]="WET_SADDLE_JOINT_EDIT_REQUIRED"
+            edit_event.patches[id]=true
+            _hold_group(id,"WET_SADDLE_JOINT_EDIT_REQUIRED")
+        return
     var a:=Vector2i(link.a,link.port)
     var b:=Vector2i(link.b,int(link.receipt.get("receiver_port",-1)))
     if a.y<0 or b.y<0 or a.y>=nodes[a.x].sections.size() or b.y>=nodes[b.x].sections.size():
@@ -1108,12 +1118,44 @@ func _install_partition_ports(id: int,items: Array,p: Dictionary,model: RefCount
     _rebind_control(id,e)
     _mouth_visuals(id)
 
+# The binary native producer supplies two opposite local-face receipts.
+# Their common positive area and physical floor must agree exactly.
+func _wet_saddle_proof(models:Array,profiles:Array[Dictionary],sill:float,r:int)->Dictionary:
+    if models.size()!=2 or not is_finite(sill):
+        return {}
+    var sides:Array[Dictionary]=[]
+    for i in 2:
+        var model:RefCounted=models[i]
+        if not model.has_method("network_cut_receipts"):
+            return {}
+        var receipt:Dictionary=model.network_cut_receipts(r,generation)
+        if receipt.get("status")!="OBSERVED_NATIVE_CUTS" or receipt.get("revision",-1)!=r or receipt.get("generation",-1)!=generation or receipt.get("sections",[]).size()!=1:
+            return {}
+        var c:Dictionary=receipt.sections[0]
+        var bottom:=float(c.get("bottom_m",NAN))
+        if not c.get("local_face",false) or int(c.get("cut_id",-1))!=0 or not is_finite(bottom) or absf(bottom-sill)>0.0001:
+            return {}
+        var forward:Vector2=c.forward
+        var at:Vector2=c.anchor_xz
+        if not at.is_finite() or not forward.is_finite() or absf(forward.length()-1.0)>0.0001:
+            return {}
+        var rating:=RATING.prepare(c.faces,float(c.area_m2))
+        if rating.is_empty() or rating.area_m2<=0.0 or absf(float(rating.floor_m)-sill)>0.0001:
+            return {}
+        sides.append({"anchor":Vector3(at.x,sill,at.y),"forward":forward,"normal":Vector2(-forward.y,forward.x),"control_m":sill,"sill_m":sill,"level_m":STORAGE.cap_m(profiles[i]),"native_faces":c.faces,"native_rating":rating,"revision":r,"generation":generation})
+    if INTERFACE.shared(sides[0],sides[1]).is_empty():
+        return {}
+    return {"a":sides[0],"b":sides[1],"sill_m":sill}
+
 func _publish_cap_partition(id: int,candidate: RefCounted,e: Dictionary,receipt: Dictionary) -> bool:
     if not _partition_enabled(id,e):
         return false
     var r:=int(e.revision)
     var split: Dictionary=candidate.network_partition_models(r,generation)
-    if split.get("status")!="OBSERVED_CAP_CHILDREN":
+    var wet_split:bool=split.get("status")=="OBSERVED_WET_CHILDREN"
+    if split.get("status")!="OBSERVED_CAP_CHILDREN" and not wet_split:
+        return false
+    if wet_split and (not nodes[id].base or receipt.get("reason")!="WET_SADDLE_CHILDREN"):
         return false
     var models: Array=split.get("models",[])
     var amounts: PackedInt64Array=split.get("stock_ml",PackedInt64Array())
@@ -1143,7 +1185,13 @@ func _publish_cap_partition(id: int,candidate: RefCounted,e: Dictionary,receipt:
         receipt.reason="CAP_SPLIT_OUTLET_PROOF_UNAVAILABLE"
         return false
     var had_cuts: bool=not nodes[id].base
-    var ids:=ledger.partition_leaf(id,profiles,amounts,r,incoming.edges,outlets.edges)
+    var wet:Dictionary={}
+    if wet_split:
+        wet=_wet_saddle_proof(models,profiles,float(split.get("sill_m",NAN)),r)
+        if wet.is_empty() or float(wet.sill_m)!=float(receipt.get("split_sill",NAN)):
+            receipt.reason="WET_SADDLE_INTERFACE_UNPROVEN"
+            return false
+    var ids:=ledger.partition_leaf(id,profiles,amounts,r,incoming.edges,outlets.edges,wet)
     if ids.is_empty():
         return false
     # Native profiles + fresh native models have already passed disjoint
@@ -1166,7 +1214,7 @@ func _publish_cap_partition(id: int,candidate: RefCounted,e: Dictionary,receipt:
     n.render_head=NAN
     n.fault=""
     var empty: Array[Dictionary]=[]
-    if had_cuts:
+    if had_cuts or wet_split:
         _install_partition_ports(id,outlets.ports[0],profiles[0],models[0],seeds[0],amounts[0],e)
     else:
         n.control=VARIABLE.new()
@@ -1176,10 +1224,17 @@ func _publish_cap_partition(id: int,candidate: RefCounted,e: Dictionary,receipt:
     for i in range(1,ids.size()):
         _attach_basin(ids[i],models[i],empty,seeds[i],seeds[i],profiles[i],amounts[i])
         nodes[ids[i]].partition_family=n.partition_family
-        if had_cuts:
+        if had_cuts or wet_split:
             _install_partition_ports(ids[i],outlets.ports[i],profiles[i],models[i],seeds[i],amounts[i],e)
         else:
             _rebind_control(ids[i],e)
+    if wet_split:
+        for child in ids:
+            nodes[child].erase("partition_family")
+            nodes[child].partition_cap_locked=true
+            nodes[child].wet_saddle_edge=ledger.links.size()-1
+        receipt["saddle_edge"]=ledger.links.size()-1
+        print("HYD_LAB AUTO_EDIT_WET_PARTITION PASS parent=",id+1," children=",ids," stock_ml=",amounts," sill_m=",wet.sill_m," revision=",r," conserved=",ledger.conserved())
     if had_cuts:
         _interface_checked.clear()
     receipt["outgoing_attribution"]=ledger.history[-1].outgoing_attribution
@@ -1187,7 +1242,8 @@ func _publish_cap_partition(id: int,candidate: RefCounted,e: Dictionary,receipt:
     receipt["child_ids"]=ids
     receipt["child_stock_ml"]=amounts
     receipt["stock_total_ml"]=ledger.history[-1].stock_ml
-    print("HYD_LAB AUTO_EDIT_CAP_PARTITION PASS parent=",id+1," children=",ids," stock_ml=",amounts," revision=",r," conserved=",ledger.conserved())
+    if not wet_split:
+        print("HYD_LAB AUTO_EDIT_CAP_PARTITION PASS parent=",id+1," children=",ids," stock_ml=",amounts," revision=",r," conserved=",ledger.conserved())
     return ledger.conserved()
 
 # A cap rejoin is a family transaction, before per-child edit copies.
@@ -2539,7 +2595,7 @@ func _reciprocal_links() -> void:
     # do not require the returning port to still be UNSEEN.
     for i in ledger.links.size():
         var e: Dictionary=ledger.links[i]
-        if ledger.edge_held(i) or e.has("superseded_by"):
+        if ledger.edge_held(i) or e.has("superseded_by") or e.get("wet_saddle",false):
             continue
         var a: Dictionary=nodes[e.a].sections[e.port]
         var b:=nodes[e.b]
@@ -2668,7 +2724,7 @@ func step() -> bool:
     for edge in ledger.links.size():
         var e:=ledger.links[edge]
         var recovery_only: bool=e.get("recovery_only",false)
-        var s: Dictionary={} if recovery_only else nodes[e.a].sections[e.port]
+        var s: Dictionary={} if recovery_only else e.receipt.shared_section if e.get("wet_saddle",false) else nodes[e.a].sections[e.port]
         var a:=ledger.level(e.a)
         var b:=ledger.level(e.b)
         var q:=0.0
@@ -2710,7 +2766,12 @@ func step() -> bool:
         var e:=ledger.links[i]
         if int(e.delivered_ml)>0 and not _first_deliveries.has(i):
             _first_deliveries[i]=true
-            print("HYD_LAB AUTO_FIRST_DELIVERY PASS edge=",i+1," from=",e.a+1," to=",e.b+1," delivered_ml=",e.delivered_ml," receiver_stock_ml=",ledger.stocks[e.b]," tick=",ledger.tick)
+            if e.get("wet_saddle",false):
+                var reverse:bool=rates[i]<0.0
+                var dest:int=e.a if reverse else e.b
+                print("HYD_LAB AUTO_WET_SADDLE_FIRST_SPILL PASS edge=",i+1," from=",(e.b if reverse else e.a)+1," to=",dest+1," delivered_ml=",e.delivered_ml," receiver_stock_ml=",ledger.stocks[dest]," tick=",ledger.tick)
+            else:
+                print("HYD_LAB AUTO_FIRST_DELIVERY PASS edge=",i+1," from=",e.a+1," to=",e.b+1," delivered_ml=",e.delivered_ml," receiver_stock_ml=",ledger.stocks[e.b]," tick=",ledger.tick)
     if not _cascade_reported:
         var chain:=ledger.cascade_chain()
         if not chain.is_empty():

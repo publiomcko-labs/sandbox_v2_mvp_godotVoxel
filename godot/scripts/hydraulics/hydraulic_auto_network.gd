@@ -340,7 +340,7 @@ func leaf_partition_allowed(id: int,allow_incoming: bool=false,allow_outgoing: b
                 return false
     return true
 
-func partition_leaf(id: int,children: Array[Dictionary],amounts: PackedInt64Array,r: int,incoming: Dictionary={},outgoing: Dictionary={}) -> PackedInt32Array:
+func partition_leaf(id: int,children: Array[Dictionary],amounts: PackedInt64Array,r: int,incoming: Dictionary={},outgoing: Dictionary={},wet: Dictionary={}) -> PackedInt32Array:
     if not leaf_partition_allowed(id,not incoming.is_empty(),not outgoing.is_empty()) or children.size()<2 or children.size()>8 or children.size()!=amounts.size():
         return PackedInt32Array()
     var prior: Dictionary=profiles[id]
@@ -354,6 +354,20 @@ func partition_leaf(id: int,children: Array[Dictionary],amounts: PackedInt64Arra
         total+=amounts[i]
     if total!=stocks[id]:
         return PackedInt32Array()
+    # A wet split adds one newly witnessed bidirectional local aperture
+    # atomically with the two accounts. This is not a new Scout route.
+    var saddle: Dictionary={}
+    if not wet.is_empty():
+        if children.size()!=2 or not outgoing.is_empty() or not children[0].get("partitioned_control",false) or not children[1].get("partitioned_control",false):
+            return PackedInt32Array()
+        var sill:=float(wet.get("sill_m",NAN))
+        saddle=INTERFACE.shared(wet.get("a",{}),wet.get("b",{}))
+        if saddle.is_empty() or not is_finite(sill) or absf(sill-float(saddle.control_m))>0.0001 or saddle.revision!=r or saddle.generation!=prior.generation:
+            return PackedInt32Array()
+        if float(saddle.level_m)!=STORAGE.cap_m(children[0]) or float(saddle.level_m)!=STORAGE.cap_m(children[1]) or absf(float(saddle.native_rating.floor_m)-sill)>0.0001:
+            return PackedInt32Array()
+        if minf(CURVE.level_at(children[0],amounts[0]),CURVE.level_at(children[1],amounts[1]))>=sill:
+            return PackedInt32Array()
     # Verify a complete map before modifying a single stock, edge or
     # packet. Recheck receipt identity, exact endpoint and revision.
     var reserved:=PackedInt64Array()
@@ -475,7 +489,14 @@ func partition_leaf(id: int,children: Array[Dictionary],amounts: PackedInt64Arra
             e.receipt.revision=r
         sources.append(record)
     held_basins.erase(id)
-    history.append({"id":history.size()+1,"kind":"EDIT_CAP_PARTITION","tick":tick,"edge":-1,"members":Array(ids),"leaves":[prior_leaf],"interface":{},"head_m":head,"stock_ml":total,"transit_ml":transit_ml(),"child_stocks_ml":amounts.duplicate(),"incoming_attribution":attributed,"outgoing_attribution":sources,"revision":r})
+    var saddle_edge:=-1
+    if not saddle.is_empty():
+        saddle_edge=links.size()
+        var proof: Dictionary={"revision":r,"generation":prior.generation,"section":wet.a.duplicate(true),"reciprocal_section":wet.b.duplicate(true),"shared_section":saddle}
+        # No separate mouth or external trajectory: the actual two-sided
+        # native aperture is the rate authority for both directions.
+        links.append({"a":ids[0],"b":ids[1],"port":0,"sill":wet.sill_m,"delay":0,"reciprocal":true,"internal":false,"wet_saddle":true,"q_lps":0.0,"sent_ml":0,"delivered_ml":0,"remainder":0.0,"waiting_ml":0,"cache_sent_ml":0,"receipt":proof})
+    history.append({"id":history.size()+1,"kind":"EDIT_CAP_PARTITION" if saddle_edge<0 else "EDIT_WET_PARTITION","tick":tick,"edge":saddle_edge,"members":Array(ids),"leaves":[prior_leaf],"interface":{} if saddle_edge<0 else links[saddle_edge].duplicate(true),"head_m":head,"stock_ml":total,"transit_ml":transit_ml(),"child_stocks_ml":amounts.duplicate(),"incoming_attribution":attributed,"outgoing_attribution":sources,"revision":r})
     return ids
 
 # Atomic inverse of cap partition, only with current native union proof.
@@ -1030,6 +1051,35 @@ func _guard_dynamic_pairs(source: int,dose_lps: float) -> void:
             _event("SPLIT",j,ids,before,h)
             e.erase("dynamic_merge")
 
+# Quiet equalization is permitted only while both pockets are submerged
+# and no new load asks the finite saddle to carry instantaneous flow.
+# Release the approximation before a fresh arrival/dose/other demand.
+func _guard_wet_pairs(source:int,dose_lps:float,rates:PackedFloat64Array)->void:
+    for j in links.size():
+        var e:=links[j]
+        if not e.get("wet_saddle",false) or not e.internal or edge_held(j):
+            continue
+        var ids:=members(e.a)
+        var forced:bool=ids.has(source) and dose_lps>0.0
+        for packet in packets:
+            if ids.has(int(packet.b)) and packet.due<=tick and packet_receivable(packet):
+                forced=true
+        for k in links.size():
+            if k==j:
+                continue
+            var other:=links[k]
+            if ids.has(int(other.b)) and other.waiting_ml>0 and waiting_receivable(k):
+                forced=true
+            if not edge_held(k) and (ids.has(int(other.a)) or ids.has(int(other.b))) and rates[k]!=0.0:
+                forced=true
+        if forced:
+            var before:=stocks.duplicate()
+            var head:=_head(ids,_sum(ids))
+            e.internal=false
+            e.dynamic_reject_tick=tick
+            e.wet_release_tick=tick
+            _event("SPLIT",j,ids,before,head)
+
 func try_merge(edge: int,before_step: PackedInt64Array=PackedInt64Array()) -> bool:
     var e:=links[edge]
     if edge_held(edge) or e.internal or not e.reciprocal or e.delay!=0 or e.get("dynamic_reject_tick",-1)==tick:
@@ -1062,6 +1112,8 @@ func try_merge(edge: int,before_step: PackedInt64Array=PackedInt64Array()) -> bo
         external_a=stocks[e.a]-before_step[e.a]+moved
         external_b=stocks[e.b]-before_step[e.b]-moved
         dynamic=external_a!=0 or external_b!=0
+    if e.get("wet_saddle",false) and dynamic:
+        return false
     if absf(ha-hb)>HEAD_EPS and not dynamic:
         return false
     # A released approximation cannot reconnect merely because splitting
@@ -1148,6 +1200,7 @@ func step(source: int,dose_lps: float,rates: PackedFloat64Array) -> bool:
         if not is_finite(rates[i]) or absf(rates[i])>1000000.0 or (rates[i]<0.0 and not links[i].reciprocal):
             return false
     tick+=1
+    _guard_wet_pairs(source,dose_lps,rates)
     _guard_dynamic_pairs(source,dose_lps)
     var before_step:=stocks.duplicate()
     var fresh:=PackedInt64Array()
@@ -1187,15 +1240,22 @@ func step(source: int,dose_lps: float,rates: PackedFloat64Array) -> bool:
             continue
         if e.internal or e.has("superseded_by") or rates[i]==0.0:
             continue
-        var a: int=e.a if rates[i]>0 else e.b
-        var b: int=e.b if rates[i]>0 else e.a
+        var requested_rate:=float(rates[i])
+        if e.get("wet_saddle",false):
+            var native_rate:=INTERFACE.local_rate(e.receipt.shared_section,level(e.a),level(e.b))
+            if signf(native_rate)!=signf(requested_rate) or not is_finite(native_rate):
+                e.flow_limit="WET_SADDLE_HEAD"
+                continue
+            requested_rate=signf(native_rate)*minf(absf(native_rate),absf(requested_rate))
+        var a: int=e.a if requested_rate>0 else e.b
+        var b: int=e.b if requested_rate>0 else e.a
         var ids:=members(a)
         var key:=ids[0]
         if ids.has(b):
             continue
         var available:=_sum(ids)-int(staged_out.get(key,0))
         var floor_m:=maxf(float(e.sill),_split_floor(ids))
-        var requested:=absf(rates[i])*100.0+float(e.remainder)
+        var requested:=absf(requested_rate)*100.0+float(e.remainder)
         var take:=mini(floori(requested),maxi(0,available-_vol(ids,floor_m)))
         e.flow_limit="SOURCE_STOCK_ABOVE_SILL" if take<floori(requested) else "RATING"
         var dest:=members(b)
@@ -1236,7 +1296,7 @@ func step(source: int,dose_lps: float,rates: PackedFloat64Array) -> bool:
         staged_in[destkey]=int(staged_in.get(destkey,0))+take+extra
         moves.append({"edge":i,"b":b,"ml":take+extra})
         e.sent_ml+=take+extra
-        e.q_lps=float(take+extra)/100.0*signf(rates[i])
+        e.q_lps=float(take+extra)/100.0*signf(requested_rate)
     for key in staged_out:
         var ids:=members(key)
         _distribute(ids,_sum(ids)-int(staged_out[key]))

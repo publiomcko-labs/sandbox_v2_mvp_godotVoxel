@@ -1,0 +1,87 @@
+#include "clean_hydraulics/implicit_storage_revision.hpp"
+#include <iostream>
+using namespace sandbox::clean_hydraulics;
+using B=ImplicitBasin;
+using Root=B::Root;
+#define REQUIRE(x) do{if(!(x)){std::cerr<<"WET SADDLE FAIL line="<<__LINE__<<" " #x "\n";return 1;}}while(false)
+static std::vector<std::uint8_t> samples(Root o,Root s,int depth,bool transpose){
+    std::vector<std::uint8_t> b;
+    for(int z=o[2];z<o[2]+s[2];++z)for(int x=o[0];x<o[0]+s[0];++x)for(int y=o[1];y<o[1]+s[1];++y){
+        const int u=transpose?z:x,v=transpose?x:z;
+        const double h=-.5+double(std::min((u+2)*(u+2),(u-2)*(u-2))+v*v)/4;
+        const double d=(y>=-4&&y<=2)?double(depth==-9?4:depth)*std::max(0.,1.-double(std::abs(u+2))/2)*std::max(0.,1.-double(std::abs(v))/3)-
+            (depth==-9&&u==0&&std::abs(v)<=1?.5:0.):0.;
+        auto raw=static_cast<std::uint16_t>(int(std::lround(64*(y-h+d))));
+        b.push_back(std::uint8_t(raw&255));b.push_back(std::uint8_t(raw>>8));
+    }
+    return b;
+}
+static bool run(B& b,std::uint64_t r){
+    for(int k=0;k<10000&&b.state()==B::State::Pending;++k)b.advance(r,3,true,512,2000);
+    return b.state()==B::State::Ready;
+}
+static auto canonical(const std::vector<double>& faces){
+    std::vector<std::array<double,7>> out;
+    for(std::size_t i=0;i<faces.size();i+=7){
+        std::array<std::array<double,2>,3> tri{{{faces[i],faces[i+1]},{faces[i+2],faces[i+3]},{faces[i+4],faces[i+5]}}};
+        std::sort(tri.begin(),tri.end());out.push_back({tri[0][0],tri[0][1],tri[1][0],tri[1][1],tri[2][0],tri[2][1],faces[i+6]});
+    }
+    std::sort(out.begin(),out.end());return out;
+}
+static int focal(bool transpose){
+    const Root o{-8,-5,-8},sz{17,10,17};
+    const Root po=transpose?Root{-3,-5,-4}:Root{-4,-5,-3},ps=transpose?Root{7,9,5}:Root{5,9,7};
+    const Root lo=transpose?Root{-2,-4,-3}:Root{-3,-4,-2},hi=transpose?Root{2,2,-1}:Root{-1,2,2};
+    const auto old=samples(o,sz,0,transpose),patch=samples(po,ps,4,transpose),updated=samples(o,sz,4,transpose);
+    const B::Point seed=transpose?B::Point{0,-.25,-2}:B::Point{-2,-.25,0};
+    B parent({o,sz,0,true,old},3,seed,24);
+    REQUIRE(run(parent,0));ImplicitStorageRevision retained(parent,true);
+    const auto stock=parent.profile()->ml[std::size_t(10-parent.profile()->floor_ticks)];
+    auto r=retained.patch({po,ps,1,true,patch},3,lo,hi,nullptr,stock,true,true,true,true,true);
+    std::cerr<<"wet saddle result "<<r.status<<" "<<r.reason<<" old="<<r.old_head<<" new="<<r.new_head<<" sill="<<r.split_sill<<" reused="<<r.reused<<" inserted="<<r.inserted<<"\n";
+    REQUIRE(std::string_view(r.status)=="PARTITIONED"&&std::string_view(r.reason)=="WET_SADDLE_CHILDREN");
+    REQUIRE(retained.network_children().size()==2&&retained.network_wet_sill()&&std::abs(*retained.network_wet_sill()-.5)<1e-9&&r.reused>0);
+    const auto& amounts=retained.network_child_stocks();
+    REQUIRE(amounts[0]>0&&amounts[1]>0&&amounts[0]+amounts[1]==stock);
+    const auto& children=retained.network_children();
+    std::set<std::pair<Root,int>> ids;
+    for(std::size_t k=0;k<2;++k){
+        const auto& child=children[k];
+        const auto& cut=child.cuts().front();
+        REQUIRE(cut.local_face&&child.owned_cuts().size()==1);
+        B oracle({o,sz,1,true,updated},3,child.anchor(),24,B::Limits{},std::nullopt,{cut});
+        REQUIRE(run(oracle,1)&&oracle.profile()->ml==child.profile().ml);
+        const auto receipts=child.cut_receipts();
+        REQUIRE(receipts.areas[0]>0&&std::abs(receipts.areas[0]-oracle.section_cut_areas()[0])<1e-8);
+        REQUIRE(canonical(receipts.faces[0])==canonical(oracle.section_cut_faces()[0]));
+        for(const auto& [root,pieces]:child.retained_pieces())for(const auto& piece:pieces)
+            REQUIRE(ids.emplace(root,piece.part).second);
+        implicit_view::WaterModel water(child,child.profile(),0);
+        REQUIRE(water.contains(child.anchor())&&!water.contains(children[1-k].anchor()));
+        auto copy=child;
+        auto guard=copy.patch({po,ps,2,true,patch},3,lo,hi,nullptr,amounts[k],true,true,true,true,true);
+        REQUIRE(std::string_view(guard.reason)=="WET_SADDLE_JOINT_EDIT_REQUIRED"&&copy.revision()==1);
+        REQUIRE(std::string_view(copy.disjoint({90,0,90},{91,1,91},2,3).status)=="PATCHED");
+    }
+    implicit_view::WaterModel a(children[0],children[0].profile(),0),b(children[1],children[1].profile(),0);
+    REQUIRE(!a.overlaps(b));
+    B oracle({o,sz,1,true,updated},3,children[0].anchor(),24);REQUIRE(run(oracle,1));
+    REQUIRE(ids.size()==oracle.settled().size());
+    for(const auto& id:oracle.settled())REQUIRE(ids.contains(id));
+    std::cout<<"HYD AUTO WET SADDLE CORE PASS transpose="<<transpose<<" stock_ml="<<stock<<" split="<<amounts[0]<<","<<amounts[1]<<" sill="<<r.split_sill<<" exact_curves=true exact_faces=true dry_ownership=true no_full_capture=true joint_edit_guard=true\n";
+    return 0;
+}
+static int displaced_guard(){
+    const Root o{-8,-5,-8},sz{17,10,17},po{-4,-5,-3},ps{6,9,7};
+    const auto original=samples(o,sz,0,false),raised=samples(po,ps,-9,false);
+    B parent({o,sz,0,true,original},3,{-2,-.25,0},24);REQUIRE(run(parent,0));
+    ImplicitStorageRevision retained(parent,true);
+    const auto prior=retained.profile().ml;
+    const auto stock=parent.profile()->ml[std::size_t(10-parent.profile()->floor_ticks)];
+    const auto r=retained.patch({po,ps,1,true,raised},3,{-3,-4,-2},{0,2,2},nullptr,stock,true,true,true,true,true);
+    std::cerr<<"displaced guard "<<r.reason<<" old="<<r.old_head<<" new="<<r.new_head<<"\n";
+    REQUIRE(std::string_view(r.reason)=="WET_SADDLE_DISPLACED_STOCK_UNPROVEN"&&retained.revision()==0&&retained.profile().ml==prior&&retained.network_children().empty());
+    std::cout<<"HYD AUTO WET SADDLE DISPLACED GUARD PASS no_partial_commit=true\n";
+    return 0;
+}
+int main(){return focal(false)||focal(true)||displaced_guard();}

@@ -279,7 +279,10 @@ Dictionary DomainSnapshotProbe::network_partition_models(int64_t revision,int64_
             model->water_origin_=Vector3i(o[0],o[1],o[2]);model->water_size_=Vector3i(s[0],s[1],s[2]);
             models.append(model);amounts.push_back(stocks[i]);
         }
-        out["status"]="OBSERVED_CAP_CHILDREN";out["models"]=models;out["stock_ml"]=amounts;
+        if(const auto& sill=editable_storage_->network_wet_sill();sill){
+            out["status"]="OBSERVED_WET_CHILDREN";out["sill_m"]=*sill;
+        }else out["status"]="OBSERVED_CAP_CHILDREN";
+        out["models"]=models;out["stock_ml"]=amounts;
         return out;
     }catch(const std::exception&){out["status"]="RESOURCE_LIMIT";return out;}
 }
