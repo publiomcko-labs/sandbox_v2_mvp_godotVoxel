@@ -491,7 +491,8 @@ inline std::optional<Certified> make_scout_basin(Twin& tw, Vec3 pit, const std::
         std::ostringstream o;
         o << id << '|' << static_cast<int>(ext.state) << '|' << ext.reason << "|floor=" << ext.floor_y
           << "|top=" << ext.knots.back().level_y << "|V=" << ext.knots.back().extra_litres << "|cells=" << ext.cells
-          << "|landing=" << pit.x << ',' << pit.y << ',' << pit.z << "|NEW_SCOUT_BASIN";
+          << "|landing=" << pit.x << ',' << pit.y << ',' << pit.z << "|grp=" << landings.size() << "|body=" << (body ? 1 : 0)
+          << "|reuse=" << (reuse ? 1 : 0) << "|abs=" << (absorbed_ext ? 1 : 0) << "|extra=" << extra.size() << "|NEW_SCOUT_BASIN";
         tw.pit_log.push_back("t=?|" + o.str());
         if (tw.pit_log.size() > 64) tw.pit_log.erase(tw.pit_log.begin());
     }
@@ -1037,7 +1038,7 @@ inline bool absorb_submerged_edits(Twin& tw, sandbox::fluids::SdfAuthority& auth
         const Twin::Body& bd = tw.bodies[j.body];
         if (bd.ext.knots.size() < 2 || bd.ext.layer_cells.empty()) { tw.fast_why = 8; return false; }
         auto ex = absorb_edit_boxes(tw.terrain->view(), bd.ext, bd.ref_y, j.boxes, pp);
-        if (!ex || ex->knots.size() < 2 || ex->state != bd.ext.state || std::abs(ex->spill_y - bd.ext.spill_y) > 1e-9) { tw.fast_why = 100 + (ex ? 99 : g_absorb_fail); return false; }
+        if (!ex || ex->knots.size() < 2 || ex->state != bd.ext.state || std::abs(ex->spill_y - bd.ext.spill_y) > 1e-9) { tw.fast_why = 100 + (ex ? 99 : g_absorb_fail); tw.fast_info = g_absorb_info; return false; }
         out.push_back(std::move(ex));
     }
     for (std::size_t i = 0; i < jobs.size(); ++i) {

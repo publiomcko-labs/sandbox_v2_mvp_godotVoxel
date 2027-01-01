@@ -351,9 +351,11 @@ inline PitExtension certify_basin(const TerrainView& t, const std::vector<Vec3>&
 struct EditBoxIn {
     Vec3 lo, hi;
 };
+inline thread_local std::string g_absorb_info;  // where the last refusal happened
 inline thread_local int g_absorb_fail = 0;  // which condition refused the last absorb_edit_boxes call
 inline std::optional<PitExtension> absorb_edit_boxes(const TerrainView& t, const PitExtension& old, double ref_y,
                                                      const std::vector<EditBoxIn>& boxes, const PitParams& p = {}) {
+    g_absorb_info.clear();
     if (old.knots.size() < 2 || old.layer_cells.empty() || boxes.empty()) { g_absorb_fail = 1; return std::nullopt; }
     const double c = p.cell_m;
     const auto pack = [](std::int64_t x, std::int64_t y, std::int64_t z) {
@@ -425,7 +427,7 @@ inline std::optional<PitExtension> absorb_edit_boxes(const TerrainView& t, const
     while (!stack.empty()) {
         const auto q = stack.back();
         stack.pop_back();
-        if (q[1] >= top - 1 && flood_cells.count(pack(q[0], q[1], q[2]))) { g_absorb_fail = 12; return std::nullopt; }  // outside space reaching the rim height: opens to the outside
+        if (q[1] >= top - 1 && flood_cells.count(pack(q[0], q[1], q[2]))) { const Vec3 w = centre(q[0], q[1], q[2]); g_absorb_info = "c=" + std::to_string(w.x) + "," + std::to_string(w.y) + "," + std::to_string(w.z) + " top_y=" + std::to_string(ref_y + static_cast<double>(top) * c) + " flooded=" + std::to_string(flooded) + " boxes=" + std::to_string(boxes.size()); g_absorb_fail = 12; return std::nullopt; }  // outside space reaching the rim height: opens to the outside
         add_list.push_back(q);
         lowest = std::min(lowest, q[1]);
         for (const auto& d : D) {
