@@ -26,13 +26,29 @@ static bool oracle(const std::vector<R>& children,const Root& o,const Root& sz,s
     std::set<std::pair<Root,int>> owned;
     for(const auto& child:children){
         B ref({o,sz,rev,true,samples(o,sz,walls,deep)},3,child.anchor(),36);
-        if(!run(ref,rev)||child.profile().ml!=ref.profile()->ml||child.parts()!=ref.settled().size())return false;
+        if(!run(ref,rev))return false;
+        const auto reference=ref.profile();
+        if(!reference||child.profile().floor_ticks!=reference->floor_ticks||child.profile().ceiling_ticks!=reference->ceiling_ticks||child.parts()!=ref.settled().size())return false;
+        if(child.profile().ml!=reference->ml){
+            for(std::size_t i=0;i<std::min(child.profile().ml.size(),reference->ml.size());++i)
+                if(child.profile().ml[i]!=reference->ml[i])
+                    std::cerr<<"CAP FAMILY CURVE MISMATCH tick="<<reference->floor_ticks+std::int64_t(i)<<" retained_ml="<<child.profile().ml[i]<<" reference_ml="<<reference->ml[i]<<"\n";
+            return false;
+        }
         for(const auto& [root,parts]:child.retained_pieces())for(const auto& p:parts)
             if(!owned.emplace(root,p.part).second||std::find(ref.settled().begin(),ref.settled().end(),std::pair{root,p.part})==ref.settled().end())return false;
     }
     return true;
 }
 int main(){
+    // Same half-mL publication on double (MSVC) and extended precision.
+    // Values outside the roundoff band still round normally; no allowed
+    // difference between retained and independently discovered curves.
+    REQUIRE(implicit_volume_ml((227812.5L-1e-9L)/1000000.0L)==227813);
+    REQUIRE(implicit_volume_ml((415937.5L+1e-9L)/1000000.0L)==415938);
+    REQUIRE(implicit_volume_ml(227812.49L/1000000.0L)==227812);
+    REQUIRE(implicit_volume_ml(227812.51L/1000000.0L)==227813);
+    std::cout<<"HYD IMPLICIT CAPACITY ROUNDING GUARDS PASS half_up=true outside_roundoff_band=true\n";
     Root o{-11,-2,-5},sz{23,9,11};
     B base({o,sz,0,true,samples(o,sz,0)},3,{-6,.25,0},36);REQUIRE(run(base,0));
     R parent(base,true);
@@ -97,6 +113,14 @@ int main(){
     REQUIRE(expanded.models.size()==4&&expanded.stocks==stock);
     o[1]=-5;sz[1]+=3;deep=true;++rev;
     REQUIRE(oracle(expanded.models,o,sz,rev,walls,deep));
+    bool deep_curve=false;
+    for(const auto& model:expanded.models){
+        const auto& p=model.profile();
+        if(p.floor_ticks!=-40)continue;
+        REQUIRE(p.ml[18]==227813&&p.ml[22]==415938);
+        deep_curve=true;
+    }
+    REQUIRE(deep_curve);
     current=std::move(expanded.models);
 
     // Concurrent openings of the outer two seams produce two separate

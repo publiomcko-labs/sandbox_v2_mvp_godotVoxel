@@ -260,7 +260,7 @@ private:
         for(auto h=floor;h<=ceiling;++h){
             if(it!=d.end()&&it->first==h){total+=it->second;++it;}
             if(!std::isfinite(total)||total< -1e-9L||total>static_cast<long double>(implicit_root_limit))return fail("PROFILE_VOLUME_INVALID");
-            const auto ml=std::llround(std::max(total,0.0L)*1000000);
+            const auto ml=implicit_volume_ml(std::max(total,0.0L));
             if(!p.ml.empty()&&ml<p.ml.back())return fail("PROFILE_NOT_MONOTONE");
             p.ml.push_back(ml);
         }

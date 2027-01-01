@@ -197,7 +197,7 @@ public:
         for(auto d:delta){
             total+=d;
             if(!std::isfinite(total)||total<0||total>static_cast<long double>(implicit_root_limit))return {};
-            const auto ml=std::llround(total*1000000.0L);
+            const auto ml=implicit_volume_ml(total);
             if(!result.profile_.ml.empty()&&ml<result.profile_.ml.back())return {};
             result.profile_.ml.push_back(ml);
         }

@@ -6,6 +6,19 @@
 #include <tuple>
 
 namespace sandbox::clean_hydraulics {
+// All connected-volume producers publish one nearest-integer mL curve.
+// Convex volumes are double-precision; MSVC long double is also double.
+// At a half-mL boundary, accumulation order can put an analytically
+// identical volume on either side. Canonicalize only that roundoff band,
+// never accept a +/-1 mL discrepancy between published curves. The band
+// is below one millionth of a mL for volumes under ~70 m3.
+inline std::int64_t implicit_volume_ml(long double cubic_metres){
+    const long double ml=cubic_metres*1000000.0L;
+    const long double half=std::floor(ml)+0.5L;
+    const long double band=std::max(1e-7L,64.0L*std::numeric_limits<double>::epsilon()*std::abs(ml));
+    return std::llround(std::abs(ml-half)<=band?half:ml);
+}
+
 // Provisional CSG subtraction on a conforming native-root affine SDF.
 // Empty/solid native roots do not produce a microvoxel grid. Mixed roots
 // contain at most six convex clipped tetrahedra. No production authority.
@@ -669,7 +682,7 @@ public:
         for(auto d:delta){
             total+=d;
             if(!std::isfinite(total)||total<0||total>static_cast<long double>(implicit_root_limit))return fail("PROFILE_VOLUME_INVALID_OR_ROOT_LIMIT");
-            const auto ml=std::llround(total*1000000.0L);
+            const auto ml=implicit_volume_ml(total);
             if(!out.ml.empty()&&ml<out.ml.back())return fail("PROFILE_NOT_MONOTONE");
             out.ml.push_back(ml);
         }

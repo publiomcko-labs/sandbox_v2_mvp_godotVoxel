@@ -72,7 +72,7 @@ class Solver {
         return nodes_[root].cached_volume;
     }
     std::int64_t capacity(std::size_t i,double h){
-        return std::llround(std::max(0.0L,volume_at(i,h))*1000000.0L);
+        return implicit_volume_ml(std::max(0.0L,volume_at(i,h)));
     }
     bool publish_pool(State& out,std::size_t root,std::int64_t stock,double lo,double hi){
         if(!stock)return true;

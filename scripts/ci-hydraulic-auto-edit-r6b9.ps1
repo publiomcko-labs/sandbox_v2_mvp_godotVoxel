@@ -63,15 +63,14 @@ try {
         & (Join-Path $vs 'Common7/Tools/Launch-VsDevShell.ps1') -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
     }
 
-    # Only the modified storage header, binding and new focused test may differ.
-    # Basin-only variable/seed suites do not depend on the changed storage header.
+    # Recovery changes the implicit connected-volume quantizer shared by
+    # discovery, retained edits, views and wet partition room. Rebuild every
+    # existing directly dependent hydraulic Core suite, including the
+    # historical profile/merge oracles; never reuse a changed dependency.
     $changed=@(git diff --name-only $prior HEAD -- native tests/clean_hydraulics third_party)
-    $allowed=@('native/src/clean_hydraulics/implicit_storage_revision.hpp','native/src/domain_snapshot_probe.cpp','native/src/domain_snapshot_probe.hpp','tests/clean_hydraulics/test_hydraulic_auto_cap_family.cpp')
+    $allowed=@('native/src/clean_hydraulics/implicit_storage_revision.hpp','native/src/clean_hydraulics/implicit_basin.hpp','native/src/clean_hydraulics/implicit_basin_view.hpp','native/src/clean_hydraulics/implicit_wet_partition.hpp','native/src/domain_snapshot_probe.cpp','native/src/domain_snapshot_probe.hpp','tests/clean_hydraulics/test_hydraulic_auto_cap_family.cpp')
     foreach ($path in $changed) { if ($allowed -notcontains $path) { throw "Unexpected Core/native scope: $path" } }
-    foreach ($test in @('test_hydraulic_variable_discharge','test_hydraulic_geometric_seed')) {
-        Copy-Item -LiteralPath "$reuse/$test.log" -Destination "$out/$test.log"
-    }
-    foreach ($test in @('test_hydraulic_auto_cap_family','test_hydraulic_auto_wet_saddle','test_hydraulic_auto_cap_rejoin','test_hydraulic_auto_cap_outlets','test_hydraulic_auto_cap_partition','test_hydraulic_auto_edit','test_hydraulic_auto_edit_mouth','test_hydraulic_storage_revision')) {
+    foreach ($test in @('test_hydraulic_auto_cap_family','test_hydraulic_auto_wet_saddle','test_hydraulic_auto_cap_rejoin','test_hydraulic_auto_cap_outlets','test_hydraulic_auto_cap_partition','test_hydraulic_auto_edit','test_hydraulic_auto_edit_mouth','test_hydraulic_storage_revision','test_hydraulic_variable_discharge','test_hydraulic_geometric_seed','test_hydraulic_dynamic_geometry','test_hydraulic_expanded_shoreline','test_hydraulic_implicit_basin','test_hydraulic_implicit_hierarchy','test_hydraulic_implicit_large_profile','test_hydraulic_implicit_merge','test_hydraulic_implicit_quantized_merge','test_hydraulic_implicit_view','test_hydraulic_network_merge','test_hydraulic_network_multilink')) {
         $swCore=[Diagnostics.Stopwatch]::StartNew()
         & cl.exe /nologo /Dsmall=char /std:c++20 /EHsc /O2 /W4 /WX /I native/src "tests/clean_hydraulics/$test.cpp" "/Fo$out/$test.obj" "/Fe$out/$test.exe" *> "$out/$test.build.log"
         if ($LASTEXITCODE -ne 0) { Get-Content "$out/$test.build.log"; throw "Core build failed: $test" }
@@ -109,7 +108,18 @@ try {
     Check-Marker "$out/test_hydraulic_auto_wet_saddle.log" '^HYD AUTO WET BENT FAMILY CORE PASS children=2 segments=3 .*exact_curves=true exhaustive_ownership=true joint_reedit=true no_full_capture=true'
     Check-Marker "$out/test_hydraulic_auto_wet_saddle.log" '^HYD AUTO WET CONTOUR FAMILY CORE PASS children=2 segments=4 .*annular_owner=true exact_curves=true joint_reedit=true no_full_capture=true'
     Check-Marker "$out/test_hydraulic_auto_cap_family.log" '^HYD AUTO CAP FAMILY CORE PASS .*nested_split=true lower_extension=true partial_rejoin=true independent_rejoins=true parallel_rejoins=true full_rejoin=true exact_curves=true lineage_guard=true low_saddle_guard=true slab_guard=true current_stocks=true no_full_capture=true'
-    'HYD AUTO EDIT R6B9 CORE PASS affected=8 reused=2 prior_artifact=18418454383'     | Tee-Object -FilePath "$out/core_verdict.txt"
+    Check-Marker "$out/test_hydraulic_auto_cap_family.log" '^HYD IMPLICIT CAPACITY ROUNDING GUARDS PASS half_up=true outside_roundoff_band=true'
+    Check-Marker "$out/test_hydraulic_dynamic_geometry.log" '^HYD DYNAMIC GEOMETRY CORE PASS'
+    Check-Marker "$out/test_hydraulic_expanded_shoreline.log" '^HYD SHORELINE CORE PASS'
+    Check-Marker "$out/test_hydraulic_implicit_basin.log" '^HYD IMPLICIT CORE PASS'
+    Check-Marker "$out/test_hydraulic_implicit_hierarchy.log" '^HYD HIERARCHY CORE PASS'
+    Check-Marker "$out/test_hydraulic_implicit_large_profile.log" '^HYD LARGE PROFILE CORE PASS'
+    Check-Marker "$out/test_hydraulic_implicit_merge.log" '^HYD MERGE CORE PASS'
+    Check-Marker "$out/test_hydraulic_implicit_quantized_merge.log" '^HYD QUANTIZED MERGE CORE PASS'
+    Check-Marker "$out/test_hydraulic_implicit_view.log" '^HYD IMPLICIT VIEW CORE PASS'
+    Check-Marker "$out/test_hydraulic_network_merge.log" '^HYD NETWORK MERGE CORE PASS'
+    Check-Marker "$out/test_hydraulic_network_multilink.log" '^HYD NETWORK MULTILINK CORE PASS'
+    'HYD AUTO EDIT R6B9 CORE PASS affected=20 reused=0 prior_artifact=18418454383 canonical_half_ml=true'      | Tee-Object -FilePath "$out/core_verdict.txt"
 
     # Dependencies are the owner's existing build inputs, read-only.
     # Never compile or edit within the owner checkout or rebuild the engine.
