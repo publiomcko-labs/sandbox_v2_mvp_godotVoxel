@@ -969,12 +969,13 @@ inline bool absorb_submerged_edits(Twin& tw, sandbox::fluids::SdfAuthority& auth
         int owner = -1;
         std::string oid;
         const Vec3 ec{(e->lo.x + e->hi.x) * 0.5, (e->lo.y + e->hi.y) * 0.5, (e->lo.z + e->hi.z) * 0.5};
-        const auto contains = [&](const Twin::Body& bd) {  // is the edit centre inside this body's certified cells?
+        const auto contains = [&](const Twin::Body& bd) {  // does the edit box overlap or touch this body's certified cells?
             const double cell = 0.5;
-            const std::int64_t li = static_cast<std::int64_t>(std::floor((ec.y - bd.ext.origin_y) / cell)) - bd.ext.layer_min;
-            if (li < 0 || li >= static_cast<std::int64_t>(bd.ext.layer_cells.size())) return false;
-            for (const auto& [x, z] : bd.ext.layer_cells[static_cast<std::size_t>(li)])
-                if (std::abs(x - ec.x) <= cell && std::abs(z - ec.z) <= cell) return true;
+            const std::int64_t l0 = static_cast<std::int64_t>(std::floor((e->lo.y - cell - bd.ext.origin_y) / cell)) - bd.ext.layer_min;
+            const std::int64_t l1 = static_cast<std::int64_t>(std::floor((e->hi.y + cell - bd.ext.origin_y) / cell)) - bd.ext.layer_min;
+            for (std::int64_t li = std::max<std::int64_t>(0, l0); li <= l1 && li < static_cast<std::int64_t>(bd.ext.layer_cells.size()); ++li)
+                for (const auto& [x, z] : bd.ext.layer_cells[static_cast<std::size_t>(li)])
+                    if (x >= e->lo.x - cell && x <= e->hi.x + cell && z >= e->lo.z - cell && z <= e->hi.z + cell) return true;
             return false;
         };
         for (const auto& [id, pt] : tw.scout_points) {
