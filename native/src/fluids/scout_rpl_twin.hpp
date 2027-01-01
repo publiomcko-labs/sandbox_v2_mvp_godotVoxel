@@ -968,14 +968,23 @@ inline bool absorb_submerged_edits(Twin& tw, sandbox::fluids::SdfAuthority& auth
     for (const auto* e : fresh) {
         int owner = -1;
         std::string oid;
+        const Vec3 ec{(e->lo.x + e->hi.x) * 0.5, (e->lo.y + e->hi.y) * 0.5, (e->lo.z + e->hi.z) * 0.5};
+        const auto contains = [&](const Twin::Body& bd) {  // is the edit centre inside this body's certified cells?
+            const double cell = 0.5;
+            const std::int64_t li = static_cast<std::int64_t>(std::floor((ec.y - bd.ext.origin_y) / cell)) - bd.ext.layer_min;
+            if (li < 0 || li >= static_cast<std::int64_t>(bd.ext.layer_cells.size())) return false;
+            for (const auto& [x, z] : bd.ext.layer_cells[static_cast<std::size_t>(li)])
+                if (std::abs(x - ec.x) <= cell && std::abs(z - ec.z) <= cell) return true;
+            return false;
+        };
         for (const auto& [id, pt] : tw.scout_points) {
             if (!tw.graph->has_basin(id) || !tw.pits.count(id)) continue;
             for (std::size_t bi = 0; bi < tw.bodies.size(); ++bi) {
                 const auto& bd = tw.bodies[bi];
                 bool mine = false;
                 for (const Vec3& q : bd.landings) mine = mine || (std::abs(q.x - pt.x) < 1.0 && std::abs(q.z - pt.z) < 1.0 && std::abs(q.y - pt.y) < 1.0);
-                if (!mine || !box_hit(e->lo, e->hi, bd.lo, bd.hi, 0.0)) continue;
-                if (owner >= 0 && static_cast<std::size_t>(owner) != bi) { tw.fast_why = 3; return false; }  // two bodies: let the full rebuild decide
+                if (!mine || !box_hit(e->lo, e->hi, bd.lo, bd.hi, 0.0) || !contains(bd)) continue;
+                if (owner >= 0 && static_cast<std::size_t>(owner) != bi) { tw.fast_why = 3; return false; }  // two bodies
                 owner = static_cast<int>(bi);
                 oid = id;
             }
@@ -983,7 +992,7 @@ inline bool absorb_submerged_edits(Twin& tw, sandbox::fluids::SdfAuthority& auth
         if (owner < 0) { tw.fast_why = 4; return false; }
         const Basin& b = tw.graph->basin(oid);
         const double surf = b.surface_y();
-        if (b.fixed || e->hi.y >= surf - 0.15 || b.total() < 50) { tw.fast_why = 5; tw.fast_info = oid + ":hi=" + std::to_string(e->hi.y) + ":surf=" + std::to_string(surf) + ":L=" + std::to_string(static_cast<long long>(b.total())); return false; }  // not fully under water
+        if (b.fixed || ec.y >= surf - 0.15 || b.total() < 50) { tw.fast_why = 5; tw.fast_info = oid + ":hi=" + std::to_string(e->hi.y) + ":surf=" + std::to_string(surf) + ":L=" + std::to_string(static_cast<long long>(b.total())); return false; }  // not fully under water
         const Vec3 m{0.75, 0.75, 0.75};
         const Vec3 lo{e->lo.x - m.x, e->lo.y - m.y, e->lo.z - m.z}, hi{e->hi.x + m.x, e->hi.y + m.y, e->hi.z + m.z};
         for (const auto& [mid, mo] : tw.graph->mouths())
