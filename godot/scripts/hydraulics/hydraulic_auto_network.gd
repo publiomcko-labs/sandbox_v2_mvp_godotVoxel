@@ -1216,23 +1216,30 @@ func _guard_dynamic_pairs(source: int,dose_lps: float) -> void:
             _event("SPLIT",j,ids,before,h)
             e.erase("dynamic_merge")
 
-# Quiet equalization is permitted only while both pockets are submerged
-# and no new load asks the finite saddle to carry instantaneous flow.
-# Release the approximation before a fresh arrival/dose/other demand.
+# A multi-owner common pool is a quiet approximation, not a shortcut
+# around finite saddle ratings. All members of the component release at
+# once before any external load; cycles cannot retain a hidden bypass.
 func _guard_wet_pairs(source:int,dose_lps:float,rates:PackedFloat64Array)->void:
+    var visited:Dictionary={}
     for j in links.size():
         var e:=links[j]
-        if not e.get("wet_saddle",false) or not e.internal or edge_held(j):
+        if not e.get("wet_saddle",false) or not e.internal or visited.has(int(e.a)):
             continue
         var ids:=members(e.a)
+        for id in ids:
+            visited[id]=true
         var forced:bool=ids.has(source) and dose_lps>0.0
         for packet in packets:
             if ids.has(int(packet.b)) and packet.due<=tick and packet_receivable(packet):
                 forced=true
+        var seams:Array[int]=[]
         for k in links.size():
-            if k==j:
-                continue
             var other:=links[k]
+            if ids.has(int(other.a)) and ids.has(int(other.b)) and other.internal and other.get("wet_saddle",false):
+                seams.append(k)
+                if edge_held(k) or (other.get("wet_family_size",0)>2 and not _quiet_wet_aperture(k)):
+                    forced=true
+                continue
             if ids.has(int(other.b)) and other.waiting_ml>0 and waiting_receivable(k):
                 forced=true
             if not edge_held(k) and (ids.has(int(other.a)) or ids.has(int(other.b))) and rates[k]!=0.0:
@@ -1240,15 +1247,136 @@ func _guard_wet_pairs(source:int,dose_lps:float,rates:PackedFloat64Array)->void:
         if forced:
             var before:=stocks.duplicate()
             var head:=_head(ids,_sum(ids))
-            e.internal=false
-            e.dynamic_reject_tick=tick
-            e.wet_release_tick=tick
-            _event("SPLIT",j,ids,before,head)
+            for k in seams:
+                var edge:=links[k]
+                edge.internal=false
+                edge.dynamic_reject_tick=tick
+                edge.wet_release_tick=tick
+                _event("SPLIT",k,ids,before,head)
+
+# Actual two-sided native receipt, current owners, submerged positive
+# aperture, no old forward cohorts. Do not infer compatibility from
+# equal waterlines or from merely sharing a family id.
+func _quiet_wet_aperture(j:int)->bool:
+    var e:=links[j]
+    if edge_held(j) or not e.get("wet_saddle",false) or int(e.get("wet_family_size",0))<=2 or not e.reciprocal or e.delay!=0 or e.waiting_ml!=0 or e.has("reverse_edge") or e.has("superseded_by") or e.get("dynamic_reject_tick",-1)==tick:
+        return false
+    var joint:Dictionary=e.receipt.get("shared_section",{})
+    var rating:Dictionary=joint.get("native_rating",{})
+    var cap:=float(joint.get("level_m",NAN))
+    var sill:=float(e.sill)
+    if joint.is_empty() or rating.is_empty() or joint.get("native_faces",PackedFloat64Array()).is_empty() or not is_finite(cap) or not is_finite(sill) or absf(float(rating.get("floor_m",INF))-sill)>0.0001:
+        return false
+    for id in [int(e.a),int(e.b)]:
+        var p:=profiles[id]
+        if p.get("revision",-1)!=joint.get("revision",-2) or p.get("generation",-1)!=joint.get("generation",-2) or not p.get("partitioned_control",false) or p.get("partitioned_water",false) or flow_cache[id]!=0 or cache_edges.has(id):
+            return false
+        var h:=CURVE.level_at(p,stocks[id])
+        if h<=sill+HEAD_EPS or h>cap:
+            return false
+    for packet in packets:
+        if packet.edge==j:
+            return false
+    return true
+
+# Snapshot load before transfers so coincident arrival and withdrawal
+# cannot masquerade as quiet merely because the net stock stayed fixed.
+func _quiet_wet_load(source:int,dose_lps:float)->Dictionary:
+    var busy:Dictionary={}
+    if dose_lps>0.0:
+        busy[source]=true
+    for packet in packets:
+        if packet.due<=tick and packet_receivable(packet):
+            busy[int(packet.b)]=true
+    for j in links.size():
+        if links[j].waiting_ml>0 and waiting_receivable(j):
+            busy[int(links[j].b)]=true
+    return busy
+
+# Form complete connected quiet components from the current edge graph.
+# Reuniting a chain or a cycle is a single ledger transaction: prove the
+# overall head envelope, every aperture and common cap before altering
+# any stock or edge. Independent finite exchange remains authoritative
+# whenever any member or seam fails the quiet proof.
+func _merge_quiet_wet_groups(before_step:PackedInt64Array,rates:PackedFloat64Array,busy:Dictionary)->void:
+    var adjacency:Dictionary={}
+    for j in links.size():
+        if not _quiet_wet_aperture(j):
+            continue
+        var e:=links[j]
+        if absf(CURVE.level_at(profiles[e.a],stocks[e.a])-CURVE.level_at(profiles[e.b],stocks[e.b]))>HEAD_EPS:
+            continue
+        for id in [int(e.a),int(e.b)]:
+            if not adjacency.has(id):
+                adjacency[id]=[]
+            adjacency[id].append(j)
+    var visited:Dictionary={}
+    for seed in adjacency:
+        if visited.has(seed):
+            continue
+        var ids:Array[int]=[int(seed)]
+        var edges:Dictionary={}
+        visited[seed]=true
+        var cursor:=0
+        while cursor<ids.size():
+            var id:=ids[cursor]
+            cursor+=1
+            for j in adjacency[id]:
+                edges[j]=true
+                var e:=links[int(j)]
+                var peer:=int(e.b if e.a==id else e.a)
+                if not visited.has(peer):
+                    visited[peer]=true
+                    ids.append(peer)
+        ids.sort()
+        var cap:=INF
+        var low:=INF
+        var high:=-INF
+        var sill:=-INF
+        var ready:=true
+        var new_edges:Array[int]=[]
+        for id in ids:
+            if busy.has(id) or before_step[id]!=stocks[id] or flow_cache[id]!=0 or cache_edges.has(id):
+                ready=false
+            for member in members(id):
+                if not ids.has(member):
+                    ready=false
+            var h:=CURVE.level_at(profiles[id],stocks[id])
+            low=minf(low,h)
+            high=maxf(high,h)
+            cap=minf(cap,STORAGE.cap_m(profiles[id]))
+        for j in links.size():
+            var e:=links[j]
+            if not ids.has(int(e.a)) and not ids.has(int(e.b)):
+                continue
+            if edges.has(j):
+                sill=maxf(sill,float(e.sill))
+                cap=minf(cap,float(e.receipt.shared_section.level_m))
+                if not e.internal:
+                    new_edges.append(j)
+            elif e.internal or (not edge_held(j) and rates[j]!=0.0):
+                ready=false
+        var total:=_sum(ids)
+        if not ready or new_edges.is_empty() or high-low>HEAD_EPS or low<=sill+HEAD_EPS or high>cap or total+_reserved(ids)>_vol(ids,cap):
+            continue
+        var old:=stocks.duplicate()
+        for j in new_edges:
+            links[j].internal=true
+        var head:=_head(ids,total)
+        if head<=sill+HEAD_EPS or head>cap or not _distribute(ids,total) or not conserved():
+            stocks=old
+            for j in new_edges:
+                links[j].internal=false
+            continue
+        for j in new_edges:
+            links[j].q_lps=0.0
+            links[j].remainder=0.0
+            _event("MERGE",j,ids,old,head)
 
 func try_merge(edge: int,before_step: PackedInt64Array=PackedInt64Array()) -> bool:
     var e:=links[edge]
     if e.get("wet_family_size",0)>2:
-        return false # finite multi-link exchange, no unproved instantaneous group
+        return false # multi-owner groups use the atomic graph transaction below
     if edge_held(edge) or e.internal or not e.reciprocal or e.delay!=0 or e.get("dynamic_reject_tick",-1)==tick:
         return false
     var reverse:=int(e.get("reverse_edge",-1))
@@ -1370,6 +1498,7 @@ func step(source: int,dose_lps: float,rates: PackedFloat64Array) -> bool:
     _guard_wet_pairs(source,dose_lps,rates)
     _guard_dynamic_pairs(source,dose_lps)
     var before_step:=stocks.duplicate()
+    var quiet_load:=_quiet_wet_load(source,dose_lps)
     var fresh:=PackedInt64Array()
     fresh.resize(profiles.size())
     if streaming_forward:
@@ -1492,6 +1621,7 @@ func step(source: int,dose_lps: float,rates: PackedFloat64Array) -> bool:
     blocked_ml+=floori(ask)-dose-accepted_cache
     for i in links.size():
         try_merge(i,before_step)
+    _merge_quiet_wet_groups(before_step,rates,quiet_load)
     return conserved()
 
 func replace_profile(i: int,p: Dictionary) -> bool:

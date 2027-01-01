@@ -803,13 +803,33 @@ private:
                       const Sdf16Capture& f,std::int64_t stock) {
         r.reason="WET_SADDLE_OWNERSHIP_UNPROVEN";
         if(stock<=0||partition_||split_family_||wet_saddle_child_)return r;
+        // In an uncut monotone affine tetrahedron the intersection is
+        // exactly the smaller free set. Do not reclip coincident faces:
+        // floating-point signs on an already clipped face can otherwise
+        // count a cap twice. Mixed addition/excavation inside one tetra
+        // is not sufficient proof of a uniquely displaced stock.
+        bool mixed_compression=false;
+        const auto wet_overlap=[&](const Piece& prior,const Piece& next,double h){
+            if(&prior==&next)return prior.below(h);
+            if(!retained_cuts_.empty()||prior.full||next.full||prior.part!=next.part)
+                return overlap_volume(prior,next,h);
+            bool up=false,down=false;
+            for(const auto& vertex:implicit_geometry::tetra(prior.tetra_part())){
+                const double diff=next.sdf(vertex)-prior.sdf(vertex);
+                up|=diff>0;down|=diff<0;
+            }
+            if(!down)return prior.below(h);
+            if(!up)return next.below(h);
+            mixed_compression=true;
+            return overlap_volume(prior,next,h);
+        };
         std::vector<const Piece*> parts;
         std::vector<long double> weights;
         for(std::size_t i=0;i<after.pieces.size();++i)if(std::isfinite(nd[i])){
             const auto& piece=after.pieces[i];long double weight=0;
             const auto found=pieces_.find(piece.root);
             if(found!=pieces_.end())for(const auto& prior:found->second)
-                if(prior.activation<r.old_head)weight+=overlap_volume(prior,piece,r.old_head);
+                if(prior.activation<r.old_head)weight+=wet_overlap(prior,piece,r.old_head);
             parts.push_back(&piece);weights.push_back(weight);
         }
         for(const auto& [piece,node]:exterior)if(std::isfinite(nd[node])){
@@ -820,9 +840,47 @@ private:
         for(const auto& [root,items]:pieces_){(void)root;for(const auto& piece:items)
             if(piece.activation<r.old_head)prior_wet+=piece.below(r.old_head);}
         const auto surviving=std::accumulate(weights.begin(),weights.end(),0.0L);
-        if(prior_wet<=0||std::abs(prior_wet-surviving)>1e-8L*std::max(1.0L,prior_wet)){
+        const auto wet_tolerance=1e-8L*std::max(1.0L,prior_wet);
+        if(prior_wet<=0||surviving<=0||surviving>prior_wet+wet_tolerance){
             r.reason="WET_SADDLE_DISPLACED_STOCK_UNPROVEN";return r;
         }
+        const bool displaced=prior_wet-surviving>wet_tolerance;
+        if(displaced){
+            r.reason="WET_SADDLE_DISPLACED_STOCK_UNPROVEN";
+            if(mixed_compression||!retained_cuts_.empty())return r;
+        }
+        // For a local compression, preserve the old wet ownership rather
+        // than distributing only in proportion to the surviving pores.
+        // A lost wet piece must retain one uniquely connected survivor
+        // in the same interior lattice root, away from every separator.
+        // No vanished root, severed wet fragment or seam displacement is
+        // assigned by proximity or assumed equalization.
+        struct Compression {const Piece* prior;std::size_t survivor;long double lost;};
+        std::vector<Compression> compression;
+        if(displaced){
+            std::map<Root,std::vector<std::size_t>> by_root;
+            for(std::size_t i=0;i<parts.size();++i)by_root[parts[i]->root].push_back(i);
+            long double accounted=0;
+            for(const auto& [root,items]:pieces_)for(const auto& prior:items){
+                if(prior.activation>=r.old_head)continue;
+                const long double old_wet=prior.below(r.old_head);
+                if(old_wet<=implicit_geometry::epsilon)continue;
+                const auto at=by_root.find(root);
+                long double retained=0;std::size_t match=parts.size(),matches=0;
+                if(at!=by_root.end())for(const auto i:at->second){
+                    const auto overlap_wet=wet_overlap(prior,*parts[i],r.old_head);
+                    retained+=overlap_wet;
+                    if(overlap_wet>implicit_geometry::epsilon){match=i;++matches;}
+                }
+                const auto loss=old_wet-retained;
+                if(loss < -wet_tolerance)return r;
+                if(loss<=implicit_geometry::epsilon)continue;
+                if(matches!=1||match>=parts.size()||retained<=implicit_geometry::epsilon)return r;
+                compression.push_back({&prior,match,loss});accounted+=loss;
+            }
+            if(compression.empty()||std::abs(accounted-(prior_wet-surviving))>wet_tolerance)return r;
+        }
+        const auto allocation_weight=displaced?prior_wet:surviving;
         using Id=std::pair<Root,int>;
         using Port=std::pair<std::size_t,const B::Portal*>;
         std::map<std::pair<Face,std::uint32_t>,std::vector<Port>> portals;
@@ -893,6 +951,14 @@ private:
                 const auto k=owner[i];++counts[k];wet[k]+=weights[i];
                 if(seeds[k]==parts.size()||std::tuple{low(*parts[i]),parts[i]->root,parts[i]->part}<
                     std::tuple{low(*parts[seeds[k]]),parts[seeds[k]]->root,parts[seeds[k]]->part})seeds[k]=i;
+            }
+            // Separators may not intersect compression roots or their
+            // immediate faces. Both the lost and surviving wet geometry
+            // are therefore attributed to the very same child.
+            for(const auto& c:compression){
+                for(const auto& [axis,plane]:planes)
+                    if(c.prior->root[axis]>=plane-1&&c.prior->root[axis]<=plane)return {};
+                wet[owner[c.survivor]]+=c.lost;
             }
             Graph graph_local;graph_local.edges.resize(parts.size());
             for(const auto& edge:edges)if(owner[edge.a]==owner[edge.b])graph_local.connect(edge.a,edge.b,edge.h);
@@ -972,7 +1038,7 @@ private:
                 const auto c=child.curve(child.delta_,std::int64_t(std::floor(low(*parts[seeds[k]])*16)),ceiling_,origin_,size_);
                 if(!c||child.parts_!=counts[k])return {};
                 child.profile_=*c;cumulative+=wet[k];
-                const auto end=k+1==n?stock:std::clamp<std::int64_t>(std::llround(static_cast<long double>(stock)*cumulative/surviving),allocated,stock);
+                const auto end=k+1==n?stock:std::clamp<std::int64_t>(std::llround(static_cast<long double>(stock)*cumulative/allocation_weight),allocated,stock);
                 const auto portion=end-allocated;allocated=end;
                 if(portion<=0||portion>c->ml.back())return {};
                 result.stocks.push_back(portion);heads[k]=level_for(*c,portion);
@@ -990,6 +1056,15 @@ private:
                 }
                 for(std::size_t i=0;i<parts.size();++i)if(owner[i]==k&&weights[i]>implicit_geometry::epsilon&&
                     labels[i]>=heads[k]-1e-9&&parts[i]->below(std::min(r.old_head,labels[i]))>implicit_geometry::epsilon)return {};
+            }
+            for(const auto& c:compression){
+                const auto k=owner[c.survivor];
+                const double h=std::min(r.old_head,heads[k]);
+                // Positive intersection must remain wet and reachable
+                // at the resulting independent head, not just at the old
+                // common surface. This is the local squeeze witness.
+                if(labels[c.survivor]>=h-1e-9||c.prior->activation>=h-1e-9||
+                   wet_overlap(*c.prior,*parts[c.survivor],h)<=implicit_geometry::epsilon)return {};
             }
             for(const auto j:owned_cuts_)if(old_owners[j]<0)return {};
             for(const auto& link:result.links){

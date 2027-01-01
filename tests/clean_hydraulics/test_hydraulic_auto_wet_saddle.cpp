@@ -4,14 +4,15 @@ using namespace sandbox::clean_hydraulics;
 using B=ImplicitBasin;
 using Root=B::Root;
 #define REQUIRE(x) do{if(!(x)){std::cerr<<"WET SADDLE FAIL line="<<__LINE__<<" " #x "\n";return 1;}}while(false)
-static std::vector<std::uint8_t> samples(Root o,Root s,int depth,bool transpose,double wall=0){
+static std::vector<std::uint8_t> samples(Root o,Root s,int depth,bool transpose,double wall=0,bool compression=false){
     std::vector<std::uint8_t> b;
     for(int z=o[2];z<o[2]+s[2];++z)for(int x=o[0];x<o[0]+s[0];++x)for(int y=o[1];y<o[1]+s[1];++y){
         const int u=transpose?z:x,v=transpose?x:z;
         const double h=-.5+double(std::min((u+2)*(u+2),(u-2)*(u-2))+v*v)/4;
         const double d=(y>=-4&&y<=2)?double(depth==-9?4:depth)*std::max(0.,1.-double(std::abs(u+2))/2)*std::max(0.,1.-double(std::abs(v))/3)-
             (depth==-9&&u==0&&std::abs(v)<=1?.5:0.):0.;
-        auto raw=static_cast<std::uint16_t>(int(std::lround(64*(y-h+d-((y>=-4&&y<=2&&u==0&&std::abs(v)<=2)?wall:0)))));
+        const double bump=compression&&y>=-4&&y<=2&&u==2&&v==0?.125:0.;
+        auto raw=static_cast<std::uint16_t>(int(std::lround(64*(y-h+d-bump-((y>=-4&&y<=2&&u==0&&std::abs(v)<=2)?wall:0)))));
         b.push_back(std::uint8_t(raw&255));b.push_back(std::uint8_t(raw>>8));
     }
     return b;
@@ -114,6 +115,44 @@ static int displaced_guard(){
     std::cout<<"HYD AUTO WET SADDLE DISPLACED GUARD PASS no_partial_commit=true\n";
     return 0;
 }
+// Simultaneous excavation of the left well and a small interior
+// compression of the right well. Allocation must include the displaced
+// old water, not scale only the surviving geometric overlaps.
+static int interior_displacement(bool transpose){
+    const Root o{-8,-5,-8},sz{17,10,17};
+    const Root po=transpose?Root{-3,-5,-4}:Root{-4,-5,-3},ps=transpose?Root{7,9,9}:Root{9,9,7};
+    const Root lo=transpose?Root{-2,-4,-3}:Root{-3,-4,-2},hi=transpose?Root{2,2,3}:Root{3,2,2};
+    const auto original=samples(o,sz,0,transpose);
+    const auto local=samples(po,ps,4,transpose,0,true);
+    const auto full=samples(o,sz,4,transpose,0,true);
+    const B::Point seed=transpose?B::Point{0,-.25,-2}:B::Point{-2,-.25,0};
+    B parent({o,sz,0,true,original},3,seed,24);REQUIRE(run(parent,0));
+    ImplicitStorageRevision retained(parent,true);
+    const auto stock=parent.profile()->ml[std::size_t(10-parent.profile()->floor_ticks)];
+    const auto r=retained.patch({po,ps,1,true,local},3,lo,hi,nullptr,stock,true,true,true,true,true);
+    std::cerr<<"interior displacement transpose="<<transpose<<" "<<r.status<<" "<<r.reason<<" old="<<r.old_head<<" new="<<r.new_head<<"\n";
+    REQUIRE(std::string_view(r.status)=="PARTITIONED"&&retained.network_children().size()==2);
+    const auto& shares=retained.network_child_stocks();
+    REQUIRE(shares[0]+shares[1]==stock&&std::abs(shares[0]-shares[1])<=1);
+    const auto& children=retained.network_children();
+    std::int64_t displaced_ml=0;
+    for(std::size_t i=0;i<children.size();++i){
+        const auto& child=children[i];
+        B oracle({o,sz,1,true,full},3,child.anchor(),24,B::Limits{},std::nullopt,child.cuts());
+        REQUIRE(run(oracle,1)&&oracle.profile()->ml==child.profile().ml);
+        for(const auto j:child.owned_cuts())REQUIRE(canonical(child.cut_receipts().faces[j])==canonical(oracle.section_cut_faces()[j]));
+        if(child.anchor()[transpose?2:0]>0){
+            // The old right-hand stock is strictly greater than the
+            // surviving right-hand volume at the old head, proving that
+            // the compressed volume was retained rather than discarded.
+            displaced_ml=shares[i]-child.profile().ml[std::size_t(10-child.profile().floor_ticks)];
+            REQUIRE(displaced_ml>0);
+        }
+    }
+    REQUIRE(displaced_ml>0);
+    std::cout<<"HYD AUTO WET INTERIOR DISPLACEMENT CORE PASS transpose="<<transpose<<" stock_ml="<<stock<<" shares="<<shares[0]<<","<<shares[1]<<" displaced_ml="<<displaced_ml<<" old_ownership=true exact_curves=true no_full_capture=true\n";
+    return 0;
+}
 // Several basins on flat and orthogonal native seams, with irregular
 // affine floor slopes and dry inter-seam banks. Patch all wells, not the
 // entire retained terrain; compare every child against an independent oracle.
@@ -186,6 +225,27 @@ static int multi(bool grid){
         REQUIRE(current[0].patch_wet_family(siblings,amounts,{qo,qs,epoch,true,patch},3,qlo,qhi,edit_receipt,links).empty());
         current=std::move(next);
     }
+    // Re-edit with every reservoir actually submerged at 1.25 m,
+    // as used by the Godot common-pool lifecycle (not the low-stock
+    // independent fixture). The close must preserve room and exact
+    // child controls, allowing a quiet component below the 1.5 m cap.
+    std::vector<std::int64_t> submerged;
+    std::vector<const ImplicitStorageRevision*> siblings;
+    for(const auto& child:current){
+        siblings.push_back(&child);
+        submerged.push_back(child.profile().ml[std::size_t(20-child.profile().floor_ticks)]);
+    }
+    const auto sealed=multi_samples(qo,qs,8,grid,2.0);
+    ImplicitStorageRevision::Receipt high_receipt;
+    std::vector<ImplicitStorageRevision::WetLink> high_links;
+    auto high=current[0].patch_wet_family(siblings,submerged,{qo,qs,++epoch,true,sealed},3,qlo,qhi,high_receipt,high_links);
+    std::cerr<<"submerged reedit "<<grid<<" "<<high_receipt.status<<" "<<high_receipt.reason<<"\n";
+    REQUIRE(high.size()==current.size()&&high_links.size()==r.network_wet_links().size());
+    for(std::size_t k=0;k<high.size();++k){
+        const auto& p=high[k].profile();
+        REQUIRE(submerged[k]<p.ml[std::size_t(23-p.floor_ticks)]);
+    }
+    std::cout<<"HYD AUTO WET MULTI SUBMERGED CORE PASS grid="<<grid<<" stable_owners=true stock_room=true\n";
     std::cout<<"HYD AUTO WET MULTI LIFECYCLE CORE PASS grid="<<grid<<" selective_close_reopen=true exact_curves=true stock_preserved=true incomplete_family_guard=true\n";
     std::cout<<"HYD AUTO WET MULTI CORE PASS grid="<<grid<<" children="<<children.size()<<" saddles="<<r.network_wet_links().size()<<" stock_ml="<<stock<<" exact_curves=true dry_ownership=true full_capture=false\n";
     return 0;
@@ -226,4 +286,4 @@ static int wet_outlet(double plane){
     std::cout<<"HYD AUTO WET OUTLET CORE PASS plane="<<plane<<" unique_owner=true joint_reedit=true close_reopen=true exact_outlet=true stock_ml="<<stock<<"\n";
     return 0;
 }
-int main(){return focal(false)||focal(true)||displaced_guard()||multi(false)||multi(true)||wet_outlet(4.0)||wet_outlet(4.125);}
+int main(){return focal(false)||focal(true)||displaced_guard()||interior_displacement(false)||interior_displacement(true)||multi(false)||multi(true)||wet_outlet(4.0)||wet_outlet(4.125);}

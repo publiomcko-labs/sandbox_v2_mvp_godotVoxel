@@ -37,6 +37,17 @@ class FamilyGeo extends Geo:
                     i+=2
         return {"available":true,"origin":o,"size":s,"revision":revision,"generation":1,"bytes":bytes}
 
+class CompressionGeo extends WetGeo:
+    func capture_field(o:Vector3i,s:Vector3i)->Dictionary:
+        var f:=super.capture_field(o,s)
+        if revision>=1 and 2>=o.x and 2<o.x+s.x and 0>=o.z and 0<o.z+s.z:
+            var bytes:PackedByteArray=f.bytes
+            for y in range(maxi(o.y,-4),mini(o.y+s.y,3)):
+                var at:=2*((-o.z*s.x+2-o.x)*s.y+y-o.y)
+                bytes.encode_s16(at,bytes.decode_s16(at)-8)
+            f.bytes=bytes
+        return f
+
 class FamilyMock extends Mock:
     var grid:=false
     var external:=false
@@ -116,7 +127,7 @@ class FamilyMock extends Mock:
         var results:Array=[]
         for k in count():
             var m:=factory(k+1,r)
-            m.wall=[.25,2.0,-.25][r-2] if external else [2.0,-.25,0.0][r-2]
+            m.wall=[.25,2.0,-.25][r-2] if external else [2.0,-.25,0.0][(r-2)%3]
             results.append(m)
         return {"status":"WET_FAMILY_PATCHED","reason":"WET_FAMILY_APERTURES_PROVEN","models":results,"stock_ml":stocks,"wet_links":results[0].wet_links()}
     func network_cut_receipts(r:int,g:int)->Dictionary:
@@ -162,6 +173,46 @@ func _native_family(g:FamilyGeo,kind:int=0)->RefCounted:
             print("native family initial failure ",w)
             return null
     return null
+
+# Isolate two ordinary transport loads on an already merged graph.
+# Use existing ledger accounts and preaccepted packet identity; no new
+# model/Scout is required for this ledger-only causal check.
+func _quiet_transport(l:RefCounted,count:int)->bool:
+    for incoming in [true,false]:
+        var n:=NETWORK.new()
+        n.streaming_forward=true
+        n.profiles=l.profiles.duplicate(true)
+        n.stocks=l.stocks.duplicate()
+        n.links=l.links.duplicate(true)
+        n.flow_cache=l.flow_cache.duplicate()
+        n.input_ml=l.input_ml
+        n.tick=l.tick
+        var peer:=n.add_basin(n.profiles[0])
+        var setup_rates:=PackedFloat64Array()
+        setup_rates.resize(n.links.size())
+        if peer<0 or (incoming and not n.step(peer,20.0,setup_rates)):
+            return false
+        var leaf:=count-1
+        var j:=n.add_link(peer if incoming else leaf,leaf if incoming else peer,0,0.0,2)
+        if j<0 or n.groups()!=2:
+            return false
+        var rates:=PackedFloat64Array()
+        rates.resize(n.links.size())
+        if incoming:
+            n.stocks[peer]-=1000
+            n.links[j].sent_ml=1000
+            n.packets.append({"edge":j,"b":leaf,"ml":1000,"due":n.tick+1,"travel_start":n.tick,"travel_ticks":1,"start_fraction":0.0})
+        else:
+            rates[j]=10.0
+        var before:=n.stocks.duplicate()
+        if not n.step(0,0.0,rates) or n.groups()!=count+1 or not n.conserved():
+            return false
+        for id in count:
+            if n.stocks[id]!=before[id]+((1000 if incoming else -1000) if id==leaf else 0):
+                return false
+        if (incoming and (n.links[j].delivered_ml!=1000 or n.transit_ml()!=0)) or (not incoming and (n.links[j].sent_ml!=1000 or n.transit_ml()!=1000)):
+            return false
+    return true
 
 func _family_case(terrain:Node3D,use_native:bool,grid:bool,bad:bool=false)->bool:
     var g:=FamilyGeo.new()
@@ -233,6 +284,89 @@ func _family_case(terrain:Node3D,use_native:bool,grid:bool,bad:bool=false)->bool
     if l.links[0].delivered_ml<=0 or l.groups()!=count or not l.conserved() or g.full_reads!=reads or s.prelaunches!=0:
         return false
     print("HYD AUTO WET FAMILY ","NATIVE" if use_native else "FOCAL"," PASS grid=",grid," children=",count," saddles=",seams," stock_ml=",stock," selective_close_reopen=true stable_ids=true rated_flow=true no_scout=true full_recaptures=0 conserved=true")
+    # Establish a quiet, witnessed common head using only accepted
+    # external doses. No stock is assigned by a merge until the whole
+    # component's native aperture envelope is verified.
+    var zero:=PackedFloat64Array()
+    zero.resize(seams)
+    for id in count:
+        var target:=CURVE.volume_at(l.profiles[id],1.1)
+        var extra:int=target-l.stocks[id]
+        if extra<0 or not l.step(id,float(extra)/100.0+0.000001,zero) or l.stocks[id]!=target:
+            return false
+    if not l.step(0,0.0,zero) or l.groups()!=1 or not l.conserved():
+        print("quiet common head failed ",l.stocks," links=",l.links)
+        return false
+    for link in l.links:
+        if not link.internal:
+            return false
+    if not _quiet_transport(l,count):
+        print("quiet ordinary transport forcing failure")
+        return false
+    var before_force:PackedInt64Array=l.stocks.duplicate()
+    # A fresh local dose must release ALL internal edges, even a cycle,
+    # before the dose. The other leaf accounts must not move.
+    if not l.step(count-1,5.0,zero) or l.groups()!=count:
+        return false
+    for id in count:
+        if l.stocks[id]!=before_force[id]+(500 if id==count-1 else 0):
+            return false
+    for link in l.links:
+        if link.internal:
+            return false
+    for id in count:
+        var target:=CURVE.volume_at(l.profiles[id],1.25)
+        var extra:int=target-l.stocks[id]
+        if extra<0 or not l.step(id,float(extra)/100.0+0.000001,zero):
+            return false
+    if not l.step(0,0.0,zero) or l.groups()!=1 or not l.conserved():
+        return false
+    var before_edit:PackedInt64Array=l.stocks.duplicate()
+    var close_box:=AABB(Vector3(0 if grid else -2,-4,-4 if grid else -2),Vector3(.01,6,4))
+    g.wall=2.0
+    if not _edit(s,g,5,close_box) or l.groups()!=count or l.stocks!=before_edit or not l.held_basins.is_empty() or not l.conserved():
+        print("merged edit failed ",s.edit_receipts," stocks=",l.stocks)
+        return false
+    var closed_edge:=-1
+    for j in seams:
+        var link:Dictionary=l.links[j]
+        if link.internal or ids[j]!=[link.a,link.b,link.wet_cut_a,link.wet_cut_b]:
+            return false
+        if l.edge_held(j):
+            if closed_edge>=0:
+                return false
+            closed_edge=j
+    if closed_edge<0:
+        return false
+    # Restore equal sub-cap heads after changing the storage curves.
+    # A chain has two quiet components; a square retains the alternate
+    # physical connection but the sealed seam must stay non-internal.
+    for id in count:
+        var target:=CURVE.volume_at(l.profiles[id],1.45)
+        var extra:int=target-l.stocks[id]
+        if extra<0 or not l.step(id,float(extra)/100.0+0.000001,zero):
+            return false
+    if not l.step(0,0.0,zero) or l.groups()!=(1 if grid else 2) or l.links[closed_edge].internal or not l.conserved():
+        print("closed quiet components failed grid=",grid," stocks=",l.stocks)
+        return false
+    # Reopening restores the proof, not a stale merge. Revisions release
+    # all members while preserving exact per-leaf stock and IDs.
+    var before_reopen:PackedInt64Array=l.stocks.duplicate()
+    g.wall=-.25
+    if not _edit(s,g,6,close_box) or l.groups()!=count or l.stocks!=before_reopen or not l.held_basins.is_empty() or not l.held_edges.is_empty() or not l.conserved() or g.full_reads!=reads or s.prelaunches!=0:
+        return false
+    for id in count:
+        var target:=CURVE.volume_at(l.profiles[id],1.48)
+        var extra:int=target-l.stocks[id]
+        if extra<0 or not l.step(id,float(extra)/100.0+0.000001,zero):
+            return false
+    if not l.step(0,0.0,zero) or l.groups()!=1 or not l.conserved():
+        return false
+    for j in seams:
+        var link:Dictionary=l.links[j]
+        if not link.internal or ids[j]!=[link.a,link.b,link.wet_cut_a,link.wet_cut_b]:
+            return false
+    print("HYD AUTO WET FAMILY QUIET ","NATIVE" if use_native else "FOCAL"," PASS grid=",grid," whole_merge=true forcing_release=true transport_release=true edited_split=true closed_components=true reopen=true remerged=true stable_ids=true conserved=true")
     s.close()
     return true
 
@@ -353,6 +487,41 @@ func _external_case(terrain:Node3D,use_native:bool)->bool:
     s.close()
     return true
 
+# Real native geometry only: exact old-water allocation versus the
+# smaller new pore volume, including finite overflow of displaced stock.
+func _compression_case(terrain:Node3D)->bool:
+    var g:=CompressionGeo.new()
+    var s:=SESSION.new(g,terrain,0,1)
+    var l:RefCounted=s.ledger
+    l.streaming_forward=true
+    var model:=_native_wet(g)
+    var empty:Array[Dictionary]=[]
+    if not is_instance_valid(model) or s.admit(model,empty,Vector3(-2,-.25,0))!=0:
+        return false
+    var stock:=CURVE.volume_at(l.profiles[0],.625)
+    l.stocks[0]=stock
+    l.input_ml=stock
+    var reads:=g.full_reads
+    if not _edit(s,g,1,AABB(Vector3(-3,-4,-2),Vector3(6,6,4))) or s.nodes.size()!=2 or l.links.size()!=1 or not l.held_basins.is_empty() or not l.conserved():
+        print("compression publication failure ",s.edit_receipts)
+        return false
+    var right:=s.receiver_at(Vector3(2,-.25,0))
+    if right<0 or right>1 or absi(l.stocks[0]-l.stocks[1])>1 or l.stocks[0]+l.stocks[1]!=stock:
+        return false
+    var displaced:int=l.stocks[right]-CURVE.volume_at(l.profiles[right],.625)
+    if displaced<=0 or l.level(right)<=.625 or l.level(1-right)>=.5 or not s.draw():
+        return false
+    var before:PackedInt64Array=l.stocks.duplicate()
+    for k in 100:
+        if not s.step():
+            return false
+    var delivered:int=l.links[0].delivered_ml
+    if delivered<=0 or l.stocks[right]!=before[right]-delivered or l.stocks[1-right]!=before[1-right]+delivered or not l.conserved() or g.full_reads!=reads or s.prelaunches!=0:
+        return false
+    print("HYD AUTO WET INTERIOR DISPLACEMENT NATIVE PASS stock_ml=",stock," displaced_ml=",displaced," delivered_ml=",delivered," old_ownership=true rated_flow=true no_scout=true full_recaptures=0 conserved=true")
+    s.close()
+    return true
+
 func _run()->void:
     var terrain:=Node3D.new()
     root.add_child(terrain)
@@ -364,6 +533,7 @@ func _run()->void:
     ok=ok and _external_case(terrain,false)
     if ClassDB.class_exists("DomainSnapshotProbe"):
         ok=ok and _external_case(terrain,true)
+        ok=ok and _compression_case(terrain)
     if not ok:
         push_error("HYD AUTO WET FAMILY FAIL")
         quit(1)
