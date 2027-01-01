@@ -897,17 +897,31 @@ func _rebind_control(id: int,event: Dictionary) -> bool:
         _queue_retired_owners(id)
     return true
 
-# Cut-free base geometry can split with active forward incoming links.
-# Published/provisional mouths, outgoing links and aggregate cache
-# still require native cut attribution; never infer a destination.
+# Cap split opt-in: a fully published native mouth inventory may
+# transfer only canonical cuts and ordinary forward route dependencies.
+# Provisional/alias/reciprocal/cache ownership remains held.
 func _partition_enabled(id: int,e: Dictionary) -> bool:
     var n:=nodes[id]
-    if not n.base or not n.mouths.is_empty() or not n.sections.is_empty() or not n.routes.is_empty() or e.patches.size()!=1 or not ledger.leaf_partition_allowed(id,true):
+    if e.patches.size()!=1 or not n.model.has_method("network_partition_models") or not ledger.leaf_partition_allowed(id,true,not n.base):
         return false
-    for key: Vector2i in ports:
-        if key.x==id:
+    if n.base:
+        if not n.mouths.is_empty() or not n.sections.is_empty() or not n.routes.is_empty():
             return false
-    return n.model.has_method("network_partition_models")
+        for key: Vector2i in ports:
+            if key.x==id:
+                return false
+        return true
+    var c: RefCounted=n.control
+    if n.sections.is_empty() or n.sections.size()!=n.routes.size() or n.sections.size()!=n.mouths.size() or n.sections.size()!=c.jobs.size() or not c.outlet_aliases.is_empty() or not c._extension_deferred.is_empty() or not c._subband_deferred.is_empty() or not n.model.has_method("network_cut_receipts"):
+        return false
+    for j in n.sections.size():
+        var key:=Vector2i(id,j)
+        if n.sections[j].has("alias_of") or not ports.has(key) or ports[key].state not in ["LINKED","UNSEEN","EDIT_ROUTE_PENDING"]:
+            return false
+    for key: Vector2i in ports:
+        if key.x==id and (key.y<0 or key.y>=n.sections.size()):
+            return false
+    return true
 
 # Build an explicit map of EVERY incoming edge to a unique current
 # native child using the original physical route endpoint. A dirty route
@@ -949,6 +963,151 @@ func _partition_incoming(id: int,models: Array,e: Dictionary) -> Dictionary:
         mapped[j]={"child":owner,"endpoint":path[-1],"revision":r,"generation":generation,"held":held}
     return {"ok":true,"edges":mapped}
 
+# Complete cut-to-child proof. Native IDs are mask coordinates, stable
+# across a split; adapter port identity is separate from the new dense
+# child-local array slot. No new launch/cut is invented here.
+func _partition_outlets(id: int,models: Array,e: Dictionary)->Dictionary:
+    var n:=nodes[id]
+    var r:=int(e.revision)
+    var per_child: Array=[]
+    for i in models.size():
+        per_child.append([])
+    if n.base:
+        return {"ok":true,"ports":per_child,"edges":{}}
+    var before: Dictionary=n.model.network_cut_receipts(r-1,generation)
+    if before.get("status")!="OBSERVED_NATIVE_CUTS" or before.sections.size()!=n.sections.size():
+        return {"ok":false}
+    var by_cut: Dictionary={}
+    for i in models.size():
+        var receipt: Dictionary=models[i].network_cut_receipts(r,generation)
+        if receipt.get("status")!="OBSERVED_NATIVE_CUTS":
+            return {"ok":false}
+        for cut: Dictionary in receipt.sections:
+            var cut_id:=int(cut.get("cut_id",-1))
+            if cut_id<0 or by_cut.has(cut_id) or float(cut.area_m2)<=0.0:
+                return {"ok":false}
+            by_cut[cut_id]={"child":i,"cut":cut}
+    if by_cut.size()!=before.sections.size():
+        return {"ok":false}
+    var mapped: Dictionary={}
+    var seen: Dictionary={}
+    var identities: Dictionary={}
+    for j in n.sections.size():
+        var old: Dictionary=n.sections[j]
+        var old_cut: Dictionary={}
+        for cut: Dictionary in before.sections:
+            var anchor: Vector3=old.anchor
+            if Vector2(anchor.x,anchor.z).distance_to(cut.anchor_xz)<=0.00001 and Vector2(old.forward).distance_to(cut.forward)<=0.00001:
+                if not old_cut.is_empty():
+                    return {"ok":false}
+                old_cut=cut
+        var cut_id:=int(old_cut.get("cut_id",-1))
+        if not by_cut.has(cut_id) or seen.has(cut_id):
+            return {"ok":false}
+        seen[cut_id]=true
+        var owner: Dictionary=by_cut[cut_id]
+        var native: Dictionary=owner.cut
+        var child:=int(owner.child)
+        var key:=Vector2i(id,j)
+        var state: Dictionary=ports[key]
+        if native.anchor_xz!=old_cut.anchor_xz or native.forward!=old_cut.forward or native.left_m!=old_cut.left_m or native.right_m!=old_cut.right_m or absf(float(native.area_m2)-float(old_cut.area_m2))>0.00001 or absf(float(old.get("native_rating",{}).get("area_m2",-1.0))-float(old_cut.area_m2))>0.00005:
+            return {"ok":false}
+        var rating:=RATING.prepare(native.faces,native.area_m2)
+        if rating.is_empty():
+            return {"ok":false}
+        var stable: Vector2i=old.get("port_identity",key)
+        if identities.has(stable):
+            return {"ok":false}
+        identities[stable]=true
+        var section:=old.duplicate(true)
+        section.native_faces=native.faces.duplicate()
+        section.native_rating=rating
+        section.native_cut_id=cut_id
+        section.port_identity=stable
+        section.revision=r
+        var slot:=int(per_child[child].size())
+        var repair: Dictionary=route_repairs.get(key,{})
+        var edge:=int(state.get("edge",-1))
+        if edge>=0:
+            if edge>=ledger.links.size() or mapped.has(edge):
+                return {"ok":false}
+            var link: Dictionary=ledger.links[edge]
+            var path: PackedVector3Array=link.receipt.get("route",PackedVector3Array())
+            if link.a!=id or link.port!=j or path.size()<2 or ledger.basin_held(link.b) or ledger.profiles[link.b].revision!=r or e.get("prior_held_edges",{}).has(edge):
+                return {"ok":false}
+            var launch: Vector3=path[0]
+            var offset:=Vector2(launch.x-section.anchor.x,launch.z-section.anchor.z)
+            if not launch.is_finite() or absf(offset.dot(section.forward))>0.0001 or not RATING.supports(section.native_faces,offset.dot(section.normal),launch.y,float(section.level_m)):
+                return {"ok":false}
+            var held:=ledger.held_edges.has(edge)
+            var dirty:=AABB(e.bounds.position.floor(),e.bounds.end.ceil()-e.bounds.position.floor()).grow(0.002)
+            var hit:=false
+            for box in EDIT_INDEX.route_boxes(path,2.0):
+                hit=hit or box.intersects(dirty)
+            if held:
+                if repair.is_empty() or repair.get("edge",-1)!=edge or not link.get("route_dirty",[]).has(e.bounds) or state.state!="EDIT_ROUTE_PENDING":
+                    return {"ok":false}
+            elif hit or not repair.is_empty() or state.state!="LINKED" or section.get("edit_route_pending",false):
+                return {"ok":false}
+            mapped[edge]={"child":child,"port":slot,"old_port":j,"identity":stable,"launch":launch,"section":section,"revision":r,"generation":generation,"held":held}
+        elif state.state!="UNSEEN" or not repair.is_empty():
+            return {"ok":false}
+        per_child[child].append({"old":key,"section":section,"mouth":n.mouths[j].duplicate(true),"path":n.routes[j],"job":n.control.jobs[j],"port_state":state.duplicate(true),"repair":repair})
+    return {"ok":true,"ports":per_child,"edges":mapped}
+
+# Adopt the already certified child controls without requesting a new
+# capture or launching a mouth job. Keep growth at the observed cap
+# until split-family rejoin / extension topology has its own proof.
+func _install_partition_ports(id: int,items: Array,p: Dictionary,model: RefCounted,seed: Vector3,stock: int,e: Dictionary)->void:
+    var n:=nodes[id]
+    var c:=VARIABLE.new()
+    n.control=c
+    n.base=items.is_empty()
+    n.partition_cap_locked=true
+    n.sections=[]
+    n.mouths=[]
+    n.routes=[]
+    n.edit_route_pending={}
+    n.survey={}
+    n.ready_count=1
+    c.geo=geo
+    c._base=p.duplicate(true)
+    c.profile=p.duplicate(true)
+    c.base_model=model
+    c.model=model
+    c._seed=seed
+    c.revision=int(e.revision)
+    c.model_revision=c.revision
+    c.generation=generation
+    c.limit_ticks=p.ceiling_ticks
+    c._requested=c.limit_ticks
+    c.origin=p.origin
+    c.upper=Vector3i(p.origin)+Vector3i(p.size)-Vector3i.ONE
+    c.stock_ml=stock
+    c.initial_ml=stock
+    c.input_ml=stock
+    c.ready_count=n.ready_count
+    c.status="BASE_ONLY" if n.base else "READY"
+    for item in items:
+        var j: int=n.sections.size()
+        var key:=Vector2i(id,j)
+        n.sections.append(item.section)
+        n.mouths.append(item.mouth)
+        n.routes.append(item.path)
+        c.sections.append(item.section.duplicate(true))
+        c._mouths.append(item.mouth.duplicate(true))
+        c.routes.append(item.path)
+        c.jobs.append(item.job)
+        ports[key]=item.port_state
+        if not item.repair.is_empty():
+            route_repairs[key]=item.repair
+            n.edit_route_pending[j]=true
+    c.port_ml.resize(items.size())
+    c.actual_lps.resize(items.size())
+    c._remainder.resize(items.size())
+    _rebind_control(id,e)
+    _mouth_visuals(id)
+
 func _publish_cap_partition(id: int,candidate: RefCounted,e: Dictionary,receipt: Dictionary) -> bool:
     if not _partition_enabled(id,e):
         return false
@@ -979,12 +1138,26 @@ func _publish_cap_partition(id: int,candidate: RefCounted,e: Dictionary,receipt:
     if not incoming.ok:
         receipt.reason="CAP_SPLIT_INCOMING_ENDPOINT_UNPROVEN"
         return false
-    var ids:=ledger.partition_leaf(id,profiles,amounts,r,incoming.edges)
+    var outlets:=_partition_outlets(id,models,e)
+    if not outlets.ok:
+        receipt.reason="CAP_SPLIT_OUTLET_PROOF_UNAVAILABLE"
+        return false
+    var had_cuts: bool=not nodes[id].base
+    var ids:=ledger.partition_leaf(id,profiles,amounts,r,incoming.edges,outlets.edges)
     if ids.is_empty():
         return false
     # Native profiles + fresh native models have already passed disjoint
     # validation. Do not run admission again (it would debit/seed stock).
     var n:=nodes[id]
+    if had_cuts:
+        for j in n.sections.size():
+            var old_key:=Vector2i(id,j)
+            ports.erase(old_key)
+            route_repairs.erase(old_key)
+            edit_index.remove(Vector3i(EDIT_INDEX.MOUTH,id,j))
+    if is_instance_valid(n.preview) and not n.preview.is_queued_for_deletion():
+        n.preview.queue_free()
+        n.preview=null
     n.model=models[0]
     n.history_models.append(models[0])
     n.control_seed=seeds[0]
@@ -992,15 +1165,24 @@ func _publish_cap_partition(id: int,candidate: RefCounted,e: Dictionary,receipt:
     n.label.position=seeds[0]+Vector3.UP
     n.render_head=NAN
     n.fault=""
-    n.control=VARIABLE.new()
     var empty: Array[Dictionary]=[]
-    n.control.open(geo,profiles[0],empty,seeds[0],amounts[0],models[0],3,true)
-    _rebind_control(id,e)
+    if had_cuts:
+        _install_partition_ports(id,outlets.ports[0],profiles[0],models[0],seeds[0],amounts[0],e)
+    else:
+        n.control=VARIABLE.new()
+        n.control.open(geo,profiles[0],empty,seeds[0],amounts[0],models[0],3,true)
+        _rebind_control(id,e)
     n.partition_family=Vector2i(id,r)
     for i in range(1,ids.size()):
         _attach_basin(ids[i],models[i],empty,seeds[i],seeds[i],profiles[i],amounts[i])
         nodes[ids[i]].partition_family=n.partition_family
-        _rebind_control(ids[i],e)
+        if had_cuts:
+            _install_partition_ports(ids[i],outlets.ports[i],profiles[i],models[i],seeds[i],amounts[i],e)
+        else:
+            _rebind_control(ids[i],e)
+    if had_cuts:
+        _interface_checked.clear()
+    receipt["outgoing_attribution"]=ledger.history[-1].outgoing_attribution
     receipt["incoming_attribution"]=ledger.history[-1].incoming_attribution
     receipt["child_ids"]=ids
     receipt["child_stock_ml"]=amounts
@@ -1671,7 +1853,7 @@ func work(active_source: int=-1) -> int:
         var i:=(_cursor+k)%nodes.size()
         var n:=nodes[i]
         var c: RefCounted=n.control
-        if ledger.basin_held(i) or not n.get("edit_route_pending",{}).is_empty() or n.extension_failed or (active_source>=0 and (i==active_source or n.base or early.has(i) or retained_doms.has(i))):
+        if ledger.basin_held(i) or not n.get("edit_route_pending",{}).is_empty() or n.extension_failed or n.get("partition_cap_locked",false) or (active_source>=0 and (i==active_source or n.base or early.has(i) or retained_doms.has(i))):
             continue
         c.stock_ml=ledger.stocks[i]
         if c.status in ["PORTS","ROUTE","GEOMETRY","OUTLET_SCAN"]:

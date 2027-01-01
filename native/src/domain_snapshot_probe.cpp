@@ -273,7 +273,7 @@ Dictionary DomainSnapshotProbe::network_partition_models(int64_t revision,int64_
             Ref<DomainSnapshotProbe> model;model.instantiate();
             model->editable_storage_=std::make_unique<sandbox::clean_hydraulics::ImplicitStorageRevision>(child);
             model->water_model_=std::make_unique<sandbox::clean_hydraulics::implicit_view::WaterModel>(child,child.profile(),0);
-            model->implicit_revision_=revision;model->implicit_generation_=generation;
+            model->implicit_revision_=revision;model->implicit_generation_=generation;model->implicit_partitioned_=!child.cuts().empty();
             const auto& o=child.origin();const auto& s=child.size();
             model->water_origin_=Vector3i(o[0],o[1],o[2]);model->water_size_=Vector3i(s[0],s[1],s[2]);
             models.append(model);amounts.push_back(stocks[i]);
@@ -303,10 +303,10 @@ Dictionary DomainSnapshotProbe::network_cut_receipts(int64_t revision,int64_t ge
         const auto cuts=editable_storage_->cut_receipts();
         Array sections;
         const auto& definitions=editable_storage_->cuts();
-        for(std::size_t i=0;i<definitions.size();++i){
+        for(const auto i:editable_storage_->owned_cuts()){
             const auto& c=definitions[i];
             Dictionary receipt;receipt["anchor_xz"]=Vector2(real_t(c.x),real_t(c.z));receipt["forward"]=Vector2(real_t(c.nx),real_t(c.nz));
-            receipt["left_m"]=c.left;receipt["right_m"]=c.right;receipt["bottom_m"]=c.bottom;receipt["local_face"]=c.local_face;
+            receipt["cut_id"]=int64_t(i);receipt["left_m"]=c.left;receipt["right_m"]=c.right;receipt["bottom_m"]=c.bottom;receipt["local_face"]=c.local_face;
             PackedFloat64Array faces;for(const auto v:cuts.faces[i])faces.push_back(v);
             receipt["area_m2"]=cuts.areas[i];receipt["faces"]=faces;sections.push_back(receipt);
         }
@@ -366,7 +366,7 @@ Dictionary DomainSnapshotProbe::storage_patch(const PackedByteArray& bytes,Vecto
 Dictionary DomainSnapshotProbe::network_storage_patch(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3i dirty_lo,Vector3i dirty_hi,int64_t stock_ml){
     auto out=implicit_observation(revision,generation);
     if(!editable_storage_||revision<0||generation<=0||stock_ml<0)return out;
-    try{return storage_receipt(out,editable_storage_->patch(implicit_capture(bytes,origin,size,revision),uint64_t(generation),{dirty_lo.x,dirty_lo.y,dirty_lo.z},{dirty_hi.x,dirty_hi.y,dirty_hi.z},nullptr,stock_ml,true,false,false,false,true));}
+    try{return storage_receipt(out,editable_storage_->patch(implicit_capture(bytes,origin,size,revision),uint64_t(generation),{dirty_lo.x,dirty_lo.y,dirty_lo.z},{dirty_hi.x,dirty_hi.y,dirty_hi.z},nullptr,stock_ml,true,true,true,true,true));}
     catch(const std::exception&){out["status"]="RESOURCE_LIMIT";return out;}
 }
 Dictionary DomainSnapshotProbe::storage_patch_extended(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3i dirty_lo,Vector3i dirty_hi,const PackedByteArray& slab_bytes,Vector3i slab_origin,Vector3i slab_size,int64_t stock_ml,bool resolve_partition){

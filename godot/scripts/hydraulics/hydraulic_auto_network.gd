@@ -312,27 +312,28 @@ func add_basin(p: Dictionary,initial: int=0) -> int:
     input_ml+=initial
     return profiles.size()-1
 
-# R6B2: active forward arrivals may be attributed by the session's
-# exact native child ownership proof. Outgoing/reciprocal/legacy edges
-# and aggregated crest cache still require separate topology evidence.
-func leaf_partition_allowed(id: int,allow_incoming: bool=false) -> bool:
+# Active forward routes may inherit a uniquely observed native
+# child at either endpoint. Legacy/reciprocal/cache dependencies require
+# a different ownership transaction.
+func leaf_partition_allowed(id: int,allow_incoming: bool=false,allow_outgoing: bool=false) -> bool:
     if id<0 or id>=profiles.size() or not basin_held(id) or members(id).size()!=1 or flow_cache[id]!=0 or cache_edges.has(id) or not conserved():
         return false
     for edge in links:
-        if edge.a==id:
-            return false
-        if edge.b==id and (not allow_incoming or edge.reciprocal or edge.internal or edge.get("route_retired",false) or edge.has("superseded_by") or edge.has("reverse_edge") or edge.get("reciprocal_pending",false) or edge.port<0):
+        if edge.a!=id and edge.b!=id:
+            continue
+        if (edge.a==id and not allow_outgoing) or (edge.b==id and not allow_incoming) or edge.reciprocal or edge.internal or edge.get("route_retired",false) or edge.has("superseded_by") or edge.has("reverse_edge") or edge.get("reciprocal_pending",false) or edge.port<0:
             return false
     for p in packets:
         var j:=int(p.get("edge",-1))
         if j<0 or j>=links.size():
             return false
-        if (p.b==id or links[j].b==id) and (not allow_incoming or p.b!=links[j].b or p.get("legacy_forward",false) or p.get("retired_suffix",false) or p.has("anchor_fraction") or int(p.ml)<=0):
-            return false
+        if p.b==id or links[j].b==id or links[j].a==id:
+            if p.b!=links[j].b or p.get("legacy_forward",false) or p.get("retired_suffix",false) or p.has("anchor_fraction") or int(p.ml)<=0:
+                return false
     return true
 
-func partition_leaf(id: int,children: Array[Dictionary],amounts: PackedInt64Array,r: int,incoming: Dictionary={}) -> PackedInt32Array:
-    if not leaf_partition_allowed(id,not incoming.is_empty()) or children.size()<2 or children.size()>8 or children.size()!=amounts.size():
+func partition_leaf(id: int,children: Array[Dictionary],amounts: PackedInt64Array,r: int,incoming: Dictionary={},outgoing: Dictionary={}) -> PackedInt32Array:
+    if not leaf_partition_allowed(id,not incoming.is_empty(),not outgoing.is_empty()) or children.size()<2 or children.size()>8 or children.size()!=amounts.size():
         return PackedInt32Array()
     var prior: Dictionary=profiles[id]
     if int(prior.revision)+1!=r:
@@ -351,7 +352,7 @@ func partition_leaf(id: int,children: Array[Dictionary],amounts: PackedInt64Arra
     reserved.resize(children.size())
     var by_edge: Dictionary={}
     for packet in packets:
-        if packet.b==id:
+        if packet.b==id or links[int(packet.edge)].a==id:
             if not by_edge.has(packet.edge):
                 by_edge[packet.edge]=[]
             by_edge[packet.edge].append(packet)
@@ -376,6 +377,32 @@ func partition_leaf(id: int,children: Array[Dictionary],amounts: PackedInt64Arra
             for packet in by_edge.get(j,[]):
                 reserved[child]+=int(packet.ml)
     if expected!=incoming.size():
+        return PackedInt32Array()
+    # Exact outgoing cut proof is supplied by the session/native model.
+    # Validate complete edge mapping, uniqueness of the new port slot,
+    # current destination and unchanged physical launch.
+    var out_count:=0
+    var used_ports: Dictionary={}
+    for j in links.size():
+        var e:=links[j]
+        if e.a!=id:
+            continue
+        out_count+=1
+        var proof: Dictionary=outgoing.get(j,{})
+        var child:=int(proof.get("child",-1))
+        var port:=int(proof.get("port",-1))
+        var key:=Vector2i(child,port)
+        var path: PackedVector3Array=e.receipt.get("route",PackedVector3Array())
+        var section: Dictionary=proof.get("section",{})
+        var stable: Vector2i=proof.get("identity",Vector2i(-1,-1))
+        if child<0 or child>=children.size() or port<0 or used_ports.has(key) or path.size()<2 or not path[0].is_finite() or proof.get("launch",Vector3.INF)!=path[0] or proof.get("old_port",-1)!=e.port or stable.x<0 or stable.y<0 or proof.get("revision",-1)!=r or proof.get("generation",-1)!=prior.generation:
+            return PackedInt32Array()
+        if e.receipt.get("revision",-1)!=prior.revision or e.receipt.get("generation",-1)!=prior.generation or e.get("source_port_identity",Vector2i(id,e.port))!=stable or section.get("revision",-1)!=r or section.get("generation",-1)!=prior.generation or section.get("port_identity")!=stable:
+            return PackedInt32Array()
+        if basin_held(e.b) or profiles[e.b].revision!=r or profiles[e.b].generation!=prior.generation or bool(proof.get("held",false))!=held_edges.has(j):
+            return PackedInt32Array()
+        used_ports[key]=true
+    if out_count!=outgoing.size():
         return PackedInt32Array()
     for i in children.size():
         if reserved[i]>int(children[i].capacity_ml)-amounts[i]:
@@ -411,8 +438,36 @@ func partition_leaf(id: int,children: Array[Dictionary],amounts: PackedInt64Arra
         history_receivers.append(record.duplicate(true))
         e.receiver_lineage=history_receivers
         attributed.append(record)
+    var sources: Array[Dictionary]=[]
+    for j in outgoing:
+        var e:=links[int(j)]
+        var proof: Dictionary=outgoing[j]
+        var target:=int(ids[int(proof.child)])
+        var record: Dictionary={"edge":int(j),"from":id,"to":target,"old_port":e.port,"port":proof.port,"identity":proof.identity,"launch":proof.launch,"revision":r,"tick":tick,"sent_ml":e.sent_ml,"delivered_ml":e.delivered_ml,"waiting_ml":e.waiting_ml,"in_flight_ml":0,"route_held":held_edges.has(j)}
+        for packet in by_edge.get(j,[]):
+            record.in_flight_ml+=int(packet.ml)
+            # The original donor has already paid for this packet.
+            # Retain provenance without changing destination or clock.
+            var lineage: Array=packet.get("source_lineage",[])
+            lineage.append({"from":id,"to":target,"old_port":e.port,"port":proof.port,"identity":proof.identity,"revision":r})
+            packet.source_lineage=lineage
+        var line: Array=e.get("source_lineage",[])
+        line.append(record.duplicate(true))
+        e.source_lineage=line
+        e.source_port_identity=proof.identity
+        e.a=target
+        e.port=proof.port
+        if not held_edges.has(j):
+            # Geometry and path are unchanged; only the certified native
+            # rating/activation and owner are current. Keep prior receipt.
+            var old: Array=e.get("route_history",[])
+            old.append({"receipt":e.receipt.duplicate(true),"sill":e.sill,"delay":e.delay,"receiver":e.b,"tick":tick,"source":id})
+            e.route_history=old
+            e.receipt.section=proof.section.duplicate(true)
+            e.receipt.revision=r
+        sources.append(record)
     held_basins.erase(id)
-    history.append({"id":history.size()+1,"kind":"EDIT_CAP_PARTITION","tick":tick,"edge":-1,"members":Array(ids),"leaves":[prior_leaf],"interface":{},"head_m":head,"stock_ml":total,"transit_ml":transit_ml(),"child_stocks_ml":amounts.duplicate(),"incoming_attribution":attributed,"revision":r})
+    history.append({"id":history.size()+1,"kind":"EDIT_CAP_PARTITION","tick":tick,"edge":-1,"members":Array(ids),"leaves":[prior_leaf],"interface":{},"head_m":head,"stock_ml":total,"transit_ml":transit_ml(),"child_stocks_ml":amounts.duplicate(),"incoming_attribution":attributed,"outgoing_attribution":sources,"revision":r})
     return ids
 
 func add_link(a: int,b: int,port: int,sill: float,delay: int,reciprocal: bool=false,receipt: Dictionary={}) -> int:
@@ -422,6 +477,8 @@ func add_link(a: int,b: int,port: int,sill: float,delay: int,reciprocal: bool=fa
         if e.a==a and e.port==port and not e.get("route_retired",false):
             return -1
     links.append({"a":a,"b":b,"port":port,"sill":sill,"delay":delay,"reciprocal":reciprocal,"internal":false,"q_lps":0.0,"sent_ml":0,"delivered_ml":0,"remainder":0.0,"waiting_ml":0,"cache_sent_ml":0,"receipt":receipt.duplicate(true)})
+    if receipt.get("section",{}).has("port_identity"):
+        links[-1].source_port_identity=receipt.section.port_identity
     return links.size()-1
 
 # A repaired route keeps the same edge/packet IDs if the receiver is
@@ -463,6 +520,8 @@ func repair_forward_link(edge: int,b: int,sill: float,delay: int,receipt: Dictio
     e.q_lps=0.0
     e.erase("reciprocal_pending")
     links[replacement].previous_route_edge=edge
+    if e.has("source_port_identity"):
+        links[replacement].source_port_identity=e.source_port_identity
     cache_edges.erase(int(e.a))
     return replacement
 
