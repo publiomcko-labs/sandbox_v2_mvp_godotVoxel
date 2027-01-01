@@ -167,10 +167,10 @@ static int multi(bool grid){
         ++epoch;
         std::vector<const ImplicitStorageRevision*> siblings;
         for(const auto& child:current)siblings.push_back(&child);
-        ImplicitStorageRevision::Receipt receipt;
+        ImplicitStorageRevision::Receipt edit_receipt;
         std::vector<ImplicitStorageRevision::WetLink> links;
-        auto next=current[0].patch_wet_family(siblings,amounts,{qo,qs,epoch,true,patch},3,qlo,qhi,receipt,links);
-        std::cerr<<"multi edit grid="<<grid<<" wall="<<wall<<" "<<receipt.status<<" "<<receipt.reason<<" children="<<next.size()<<"\n";
+        auto next=current[0].patch_wet_family(siblings,amounts,{qo,qs,epoch,true,patch},3,qlo,qhi,edit_receipt,links);
+        std::cerr<<"multi edit grid="<<grid<<" wall="<<wall<<" "<<edit_receipt.status<<" "<<edit_receipt.reason<<" children="<<next.size()<<"\n";
         REQUIRE(next.size()==current.size()&&links.size()==r.network_wet_links().size());
         int closed=0,lowered=0;
         for(const auto& link:links){closed+=link.closed;lowered+=!link.closed&&link.sill<.5-1e-9;}
@@ -183,7 +183,7 @@ static int multi(bool grid){
         }
         // A subset must never revise a family independently.
         siblings.pop_back();
-        REQUIRE(current[0].patch_wet_family(siblings,amounts,{qo,qs,epoch,true,patch},3,qlo,qhi,receipt,links).empty());
+        REQUIRE(current[0].patch_wet_family(siblings,amounts,{qo,qs,epoch,true,patch},3,qlo,qhi,edit_receipt,links).empty());
         current=std::move(next);
     }
     std::cout<<"HYD AUTO WET MULTI LIFECYCLE CORE PASS grid="<<grid<<" selective_close_reopen=true exact_curves=true stock_preserved=true incomplete_family_guard=true\n";

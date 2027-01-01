@@ -264,3 +264,5 @@ try {
     'HYD AUTO EDIT R6B6 WET FAMILY FOCALS PASS native_multi_lattice_face=true selective_joint_local_edit=true close_reopen=true exact_dry_ownership=true stock_conserved=true rated_reciprocal=true binary_quiet_merge=true external_transport_ownership=true joint_edit_guard=true generalized_nonplanar_pending=true natural_edited_cascade_pending=true' | Tee-Object -FilePath "$out/verdict.txt"
 } finally { Timing 'total' $clock.ElapsedMilliseconds }
 
+
+# Recovery 53149061927: test-only MSVC variable-shadow fix; preserve all gates.
