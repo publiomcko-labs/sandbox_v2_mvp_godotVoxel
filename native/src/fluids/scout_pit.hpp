@@ -422,12 +422,12 @@ inline std::optional<PitExtension> absorb_edit_boxes(const TerrainView& t, const
                 break;
             }
     std::vector<std::array<std::int64_t, 3>> add_list;
-    std::size_t flooded = 0;
+    std::size_t flooded = 0, rim_cells = 0;  // a handful of rim-layer cells is grid noise along the shore; a real opening is wide
     std::unordered_set<std::uint64_t> flood_cells;  // cells reached through space outside the edit boxes
     while (!stack.empty()) {
         const auto q = stack.back();
         stack.pop_back();
-        if (q[1] >= top - 1 && flood_cells.count(pack(q[0], q[1], q[2]))) { const Vec3 w = centre(q[0], q[1], q[2]); g_absorb_info = "c=" + std::to_string(w.x) + "," + std::to_string(w.y) + "," + std::to_string(w.z) + " top_y=" + std::to_string(ref_y + static_cast<double>(top) * c) + " flooded=" + std::to_string(flooded) + " boxes=" + std::to_string(boxes.size()); g_absorb_fail = 12; return std::nullopt; }  // outside space reaching the rim height: opens to the outside
+        if (q[1] >= top - 1 && flood_cells.count(pack(q[0], q[1], q[2])) && ++rim_cells > 24) { const Vec3 w = centre(q[0], q[1], q[2]); g_absorb_info = "c=" + std::to_string(w.x) + "," + std::to_string(w.y) + "," + std::to_string(w.z) + " top_y=" + std::to_string(ref_y + static_cast<double>(top) * c) + " flooded=" + std::to_string(flooded) + " boxes=" + std::to_string(boxes.size()); g_absorb_fail = 12; return std::nullopt; }  // outside space reaching the rim height: opens to the outside
         add_list.push_back(q);
         lowest = std::min(lowest, q[1]);
         for (const auto& d : D) {
