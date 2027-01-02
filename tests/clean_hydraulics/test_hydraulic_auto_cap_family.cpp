@@ -6,11 +6,12 @@ using B=ImplicitBasin;
 using R=ImplicitStorageRevision;
 using Root=B::Root;
 #define REQUIRE(x) do{if(!(x)){std::cerr<<"CAP FAMILY FAIL line="<<__LINE__<<" " #x "\n";return 1;}}while(false)
-static std::vector<std::uint8_t> samples(Root o,Root s,unsigned walls,bool deep=false){
+static std::vector<std::uint8_t> samples(Root o,Root s,unsigned walls,bool deep=false,bool outlets=false){
     std::vector<std::uint8_t> out;
     for(int z=o[2];z<o[2]+s[2];++z)for(int x=o[0];x<o[0]+s[0];++x)for(int y=o[1];y<o[1]+s[1];++y){
         double h=5;
         if(std::abs(x)<=8&&std::abs(z)<=2)h=0;
+        if(outlets&&std::abs(x)>=9&&std::abs(x)<=11&&std::abs(z)<=1)h=std::abs(x)==9?1.0:0.0;
         for(int k=0;k<3;++k)if(x==4*(k-1)&&std::abs(z)<=2)h=(walls&(1u<<k))&&y>=-1&&y<=4?3.0:.5;
         if(deep&&x==-6&&z==0&&y>=-4&&y<=1)h-=2.5;
         const auto raw=static_cast<std::uint16_t>(int(std::lround(64*(double(y)-h))));
@@ -40,6 +41,93 @@ static bool oracle(const std::vector<R>& children,const Root& o,const Root& sz,s
     }
     return true;
 }
+
+static int outlet_family(double plane){
+    const Root o{-13,-2,-5},sz{27,9,11};
+    const std::vector<B::SectionCut> cuts{{-plane,0,-1,0,2.5,2.5,.5},{plane,0,1,0,2.5,2.5,.5}};
+    const auto bytes=samples(o,sz,0,false,true);
+    B base({o,sz,0,true,bytes},3,{-6,.25,0},36,B::Limits{},std::nullopt,cuts);
+    REQUIRE(run(base,0));
+    R parent(base,true);
+    const auto stock=base.profile()->ml[std::size_t(25-base.profile()->floor_ticks)];
+    const auto original=parent.cut_receipts();
+    const Root po{-1,-2,-3},ps{7,8,7};
+    const auto split=parent.patch({po,ps,1,true,samples(po,ps,6,false,true)},3,{0,-1,-2},{4,4,2},nullptr,stock,true,true,true,true,true);
+    std::cerr<<"CUT INITIAL "<<split.status<<" "<<split.reason<<"\n";
+    REQUIRE(std::string_view(split.status)=="PARTITIONED"&&parent.network_children().size()==3);
+    auto current=parent.network_children();auto amounts=parent.network_child_stocks();
+    auto oracle_cuts=[&](const std::vector<R>& result,std::uint64_t rev,unsigned walls){
+        std::set<std::pair<Root,int>> owners;
+        std::set<std::size_t> apertures;
+        for(const auto& c:result){
+            const auto field=samples(o,sz,walls,false,true);
+            B ref({o,sz,rev,true,field},3,c.anchor(),36,B::Limits{},std::nullopt,cuts);
+            if(!run(ref,rev)||c.profile().ml!=ref.profile()->ml||c.parts()!=ref.settled().size())return false;
+            for(const auto& [root,parts]:c.retained_pieces())for(const auto& q:parts)
+                if(!owners.emplace(root,q.part).second||std::find(ref.settled().begin(),ref.settled().end(),std::pair{root,q.part})==ref.settled().end())return false;
+            const auto receipt=c.cut_receipts();
+            for(const auto j:c.owned_cuts()){
+                if(!apertures.insert(j).second||std::abs(receipt.areas[j]-original.areas[j])>1e-8||receipt.faces[j].size()!=ref.section_cut_faces()[j].size())return false;
+                // Compare triangle coordinates and activation to independent fresh geometry.
+                auto triangles=[](const std::vector<double>& f){
+                    std::vector<std::array<double,7>> t;
+                    for(std::size_t k=0;k<f.size();k+=7){
+                        std::array<std::array<double,2>,3> v{{{f[k],f[k+1]},{f[k+2],f[k+3]},{f[k+4],f[k+5]}}};
+                        std::sort(v.begin(),v.end());t.push_back({v[0][0],v[0][1],v[1][0],v[1][1],v[2][0],v[2][1],f[k+6]});
+                    }
+                    std::sort(t.begin(),t.end());return t;
+                };
+                if(triangles(receipt.faces[j])!=triangles(ref.section_cut_faces()[j]))return false;
+            }
+        }
+        return apertures.size()==2;
+    };
+    REQUIRE(oracle_cuts(current,1,6));
+    std::uint64_t rev=1;
+    amounts[0]+=1000;amounts.back()-=500;
+    const auto total=std::accumulate(amounts.begin(),amounts.end(),std::int64_t{0});
+    auto edit=[&](int x,unsigned walls,std::size_t count){
+        const Root a{x-1,-2,-3},ss{3,8,7};
+        const auto field=samples(a,ss,walls,false,true);
+        std::vector<const R*> siblings;for(const auto& c:current)siblings.push_back(&c);
+        R::Receipt r;
+        auto next=current[0].reconcile_cap_family(siblings,amounts,{a,ss,rev+1,true,field},3,{x,-1,-2},{x,4,2},r);
+        std::cerr<<"CUT FAMILY x="<<x<<" "<<r.status<<" "<<r.reason<<" count="<<next.models.size()<<"\n";
+        if(next.models.size()!=count||!oracle_cuts(next.models,rev+1,walls)||std::accumulate(next.stocks.begin(),next.stocks.end(),std::int64_t{0})!=total)return false;
+        current=std::move(next.models);amounts=std::move(next.stocks);++rev;return true;
+    };
+    REQUIRE(edit(-4,7,4));
+    // Two independent unions in ONE revision, with both external cut
+    // receipts preserved and the sealed center remaining independent.
+    {
+        const Root a{-5,-2,-3},ss{11,8,7};
+        const auto simultaneous=samples(a,ss,2,false,true);
+        std::vector<const R*> family;for(const auto& c:current)family.push_back(&c);
+        R::Receipt r;
+        const auto next=current[0].reconcile_cap_family(family,amounts,{a,ss,rev+1,true,simultaneous},3,{-4,-1,-2},{4,4,2},r);
+        REQUIRE(next.models.size()==2&&next.parents[0].size()==2&&next.parents[1].size()==2);
+        REQUIRE(oracle_cuts(next.models,rev+1,2));
+        for(std::size_t i=0;i<2;++i){
+            REQUIRE(next.models[i].owned_cuts().size()==1);
+            std::int64_t sum=0;for(const auto j:next.parents[i])sum+=amounts[j];
+            REQUIRE(sum==next.stocks[i]);
+        }
+    }
+    // A footprint touching an external aperture cannot be mistaken for
+    // unchanged-cut topology. Neither its stock nor owner may publish.
+    const Root touch_o{7,-2,-3},touch_s{5,8,7};const auto touch=samples(touch_o,touch_s,7,false,true);
+    std::vector<const R*> siblings;for(const auto& c:current)siblings.push_back(&c);
+    R::Receipt guard;
+    REQUIRE(current[0].reconcile_cap_family(siblings,amounts,{touch_o,touch_s,rev+1,true,touch},3,{8,-1,-2},{10,4,2},guard).models.empty());
+    REQUIRE(std::string_view(guard.reason)=="CAP_FAMILY_CUT_TOUCHED");
+    REQUIRE(edit(4,3,3));
+    REQUIRE(edit(-4,2,2));
+    REQUIRE(edit(0,0,1));
+    REQUIRE(current[0].owned_cuts().size()==2);
+    std::cout<<"HYD AUTO CAP FAMILY OUTLET CORE PASS plane="<<plane<<" stock_ml="<<total<<" nested_split=true partial_rejoin=true full_rejoin=true unique_apertures=true exact_curves=true exact_faces=true parallel_rejoins=true cut_edit_guard=true conserved=true\n";
+    return 0;
+}
+
 int main(){
     // Same half-mL publication on double (MSVC) and extended precision.
     // Values outside the roundoff band still round normally; no allowed
@@ -150,5 +238,6 @@ int main(){
     REQUIRE(edit(0,0,1,1,0));
     REQUIRE(walls==0&&current.size()==1);
     std::cout<<"HYD AUTO CAP FAMILY CORE PASS stock_ml="<<total<<" nested_split=true lower_extension=true partial_rejoin=true independent_rejoins=true parallel_rejoins=true full_rejoin=true exact_curves=true lineage_guard=true low_saddle_guard=true slab_guard=true current_stocks=true no_full_capture=true\n";
+    if(outlet_family(9.0)||outlet_family(9.125))return 1;
     return 0;
 }

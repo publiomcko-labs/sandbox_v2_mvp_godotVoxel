@@ -528,21 +528,24 @@ func partition_leaf(id: int,children: Array[Dictionary],amounts: PackedInt64Arra
 # Repartition a complete cap-disconnected family in one ledger commit.
 # Every output has either a single parent (retained/split) or a set of
 # parents (physical reunion). Ordinary incoming cohorts follow the proved
-# endpoint; no outgoing/reciprocal/cache ownership is accepted here.
-func reconcile_cap_family(ids:PackedInt32Array,children:Array[Dictionary],amounts:PackedInt64Array,parents:Array,incoming:Dictionary,r:int)->PackedInt32Array:
+# endpoint; ordinary outgoing cohorts retain the original launch and port.
+# Reciprocal/legacy/cache ownership is still governed by its own proof.
+func reconcile_cap_family(ids:PackedInt32Array,children:Array[Dictionary],amounts:PackedInt64Array,parents:Array,incoming:Dictionary,r:int,outgoing:Dictionary={})->PackedInt32Array:
     var empty:=PackedInt32Array()
     if ids.size()<2 or ids.size()>8 or children.is_empty() or children.size()>8 or children.size()!=amounts.size() or children.size()!=parents.size() or not conserved():
         return empty
     var old:Dictionary={}
     var leaves:Array[Dictionary]=[]
     var g:=-1
+    var cut_family:bool=false
     for id in ids:
-        if old.has(id) or retired_basins.has(id) or not leaf_partition_allowed(id,true,false) or int(profiles[id].revision)!=r-1:
+        if old.has(id) or retired_basins.has(id) or not leaf_partition_allowed(id,true,true) or int(profiles[id].revision)!=r-1:
             return empty
         if g<0:
             g=int(profiles[id].generation)
         if int(profiles[id].generation)!=g:
             return empty
+        cut_family=cut_family or bool(profiles[id].get("partitioned_control",false))
         old[id]=stocks[id]
         leaves.append({"id":id,"profile":profiles[id].duplicate(true),"stock_ml":stocks[id]})
     var assigned:=PackedInt64Array()
@@ -557,7 +560,7 @@ func reconcile_cap_family(ids:PackedInt32Array,children:Array[Dictionary],amount
     for k in children.size():
         var p:=children[k]
         var group:PackedInt32Array=parents[k]
-        if group.is_empty() or not valid_curve(p) or int(p.revision)!=r or int(p.generation)!=g or p.get("partitioned_water",false) or p.get("partitioned_control",false) or amounts[k]<0 or amounts[k]>int(p.capacity_ml):
+        if group.is_empty() or not valid_curve(p) or int(p.revision)!=r or int(p.generation)!=g or p.get("partitioned_water",false) or bool(p.get("partitioned_control",false))!=cut_family or amounts[k]<0 or amounts[k]>int(p.capacity_ml):
             return empty
         var prior:=-1
         var sum:=0
@@ -604,13 +607,38 @@ func reconcile_cap_family(ids:PackedInt32Array,children:Array[Dictionary],amount
         var proof:Dictionary=incoming.get(j,{})
         var k:=int(proof.get("child",-1))
         var path:PackedVector3Array=link.receipt.get("route",PackedVector3Array())
-        if k<0 or k>=children.size() or not parents[k].has(ids.find(link.b)) or path.size()<2 or not path[-1].is_finite() or proof.get("endpoint",Vector3.INF)!=path[-1] or proof.get("revision",-1)!=r or proof.get("generation",-1)!=g or link.receipt.get("revision",-1)!=r-1 or link.receipt.get("generation",-1)!=g or proof.get("held",false)!=held_edges.has(j) or basin_held(link.a) or int(profiles[link.a].revision)!=r or int(profiles[link.a].generation)!=g:
+        if old.has(link.a) or k<0 or k>=children.size() or not parents[k].has(ids.find(link.b)) or path.size()<2 or not path[-1].is_finite() or proof.get("endpoint",Vector3.INF)!=path[-1] or proof.get("revision",-1)!=r or proof.get("generation",-1)!=g or link.receipt.get("revision",-1)!=r-1 or link.receipt.get("generation",-1)!=g or proof.get("held",false)!=held_edges.has(j) or basin_held(link.a) or int(profiles[link.a].revision)!=r or int(profiles[link.a].generation)!=g:
             return empty
         if not streaming_forward:
             for packet in packets:
                 if int(packet.edge)==j:
                     reserved[k]+=int(packet.ml)
     if expected!=incoming.size():
+        return empty
+    # Reuse the same stable outgoing launch/port contract as partition_leaf.
+    # The session proves native cut ownership and supplies one complete map.
+    var out_count:=0
+    var used_ports:Dictionary={}
+    var identities:Dictionary={}
+    for j in links.size():
+        var link:=links[j]
+        if not old.has(link.a):
+            continue
+        out_count+=1
+        var proof:Dictionary=outgoing.get(j,{})
+        var k:=int(proof.get("child",-1))
+        var port:=int(proof.get("port",-1))
+        var key:=Vector2i(k,port)
+        var path:PackedVector3Array=link.receipt.get("route",PackedVector3Array())
+        var section:Dictionary=proof.get("section",{})
+        var stable:Vector2i=proof.get("identity",Vector2i(-1,-1))
+        if old.has(link.b) or not cut_family or k<0 or k>=children.size() or not parents[k].has(ids.find(link.a)) or port<0 or used_ports.has(key) or identities.has(stable) or path.size()<2 or not path[0].is_finite() or proof.get("launch",Vector3.INF)!=path[0] or proof.get("old_port",-1)!=link.port or stable.x<0 or stable.y<0 or proof.get("revision",-1)!=r or proof.get("generation",-1)!=g:
+            return empty
+        if link.receipt.get("revision",-1)!=r-1 or link.receipt.get("generation",-1)!=g or link.get("source_port_identity",Vector2i(link.a,link.port))!=stable or section.get("revision",-1)!=r or section.get("generation",-1)!=g or section.get("port_identity")!=stable or basin_held(link.b) or profiles[link.b].revision!=r or profiles[link.b].generation!=g or bool(proof.get("held",false))!=held_edges.has(j):
+            return empty
+        used_ports[key]=true
+        identities[stable]=true
+    if out_count!=outgoing.size():
         return empty
     for k in children.size():
         if reserved[k]>int(children[k].capacity_ml)-amounts[k]:
@@ -636,6 +664,33 @@ func reconcile_cap_family(ids:PackedInt32Array,children:Array[Dictionary],amount
         link.receiver_lineage=lineage
         link.b=target
         attribution.append(record)
+    var sources:Array[Dictionary]=[]
+    for j in outgoing:
+        var link:=links[int(j)]
+        var proof:Dictionary=outgoing[j]
+        var target:=int(output[int(proof.child)])
+        var source:int=link.a
+        var record:Dictionary={"edge":int(j),"from":source,"to":target,"old_port":link.port,"port":proof.port,"identity":proof.identity,"launch":proof.launch,"revision":r,"tick":tick,"sent_ml":link.sent_ml,"delivered_ml":link.delivered_ml,"waiting_ml":link.waiting_ml,"in_flight_ml":0,"route_held":held_edges.has(j)}
+        for packet in packets:
+            if int(packet.edge)!=int(j):
+                continue
+            record.in_flight_ml+=int(packet.ml)
+            var lineage:Array=packet.get("source_lineage",[])
+            lineage.append({"from":source,"to":target,"old_port":link.port,"port":proof.port,"identity":proof.identity,"revision":r})
+            packet.source_lineage=lineage
+        var line:Array=link.get("source_lineage",[])
+        line.append(record.duplicate(true))
+        link.source_lineage=line
+        link.source_port_identity=proof.identity
+        link.a=target
+        link.port=proof.port
+        if not held_edges.has(j):
+            var history_routes:Array=link.get("route_history",[])
+            history_routes.append({"receipt":link.receipt.duplicate(true),"sill":link.sill,"delay":link.delay,"receiver":link.b,"tick":tick,"source":source})
+            link.route_history=history_routes
+            link.receipt.section=proof.section.duplicate(true)
+            link.receipt.revision=r
+        sources.append(record)
     for k in output.size():
         var id:=int(output[k])
         if id==profiles.size():
@@ -650,7 +705,7 @@ func reconcile_cap_family(ids:PackedInt32Array,children:Array[Dictionary],amount
         if aliases.has(id):
             stocks[id]=0
             retired_basins[id]=aliases[id]
-    history.append({"id":history.size()+1,"kind":"EDIT_CAP_FAMILY_RECONCILE","tick":tick,"edge":-1,"members":Array(output),"leaves":leaves,"parents":parents.duplicate(true),"child_stocks_ml":amounts.duplicate(),"attribution":attribution,"retired":aliases,"revision":r})
+    history.append({"id":history.size()+1,"kind":"EDIT_CAP_FAMILY_RECONCILE","tick":tick,"edge":-1,"members":Array(output),"leaves":leaves,"parents":parents.duplicate(true),"child_stocks_ml":amounts.duplicate(),"attribution":attribution,"outgoing_attribution":sources,"retired":aliases,"revision":r})
     return output
 
 # Atomic inverse of cap partition, only with current native union proof.

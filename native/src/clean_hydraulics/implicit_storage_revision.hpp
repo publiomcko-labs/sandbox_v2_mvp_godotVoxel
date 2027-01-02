@@ -203,6 +203,29 @@ private:
         for(std::size_t i=0;i<f.size();i+=7)floor=std::min(floor,std::max(std::min({f[i+1],f[i+3],f[i+5]}),f[i+6]));
         return floor;
     }
+    static bool same_cut_definition(const B::SectionCut& a,const B::SectionCut& b){
+        return std::tie(a.x,a.z,a.nx,a.nz,a.left,a.right,a.bottom,a.local_face,a.joined_face)==
+               std::tie(b.x,b.z,b.nx,b.nz,b.left,b.right,b.bottom,b.local_face,b.joined_face);
+    }
+    using CutTriangle=std::array<double,6>;
+    static std::vector<CutTriangle> cut_triangles(const std::vector<double>& packed){
+            std::vector<CutTriangle> result;
+            for(std::size_t j=0;j<packed.size();j+=7){
+                std::array<std::array<double,2>,3> v{{{packed[j],packed[j+1]},{packed[j+2],packed[j+3]},{packed[j+4],packed[j+5]}}};
+                std::sort(v.begin(),v.end());
+                result.push_back({v[0][0],v[0][1],v[1][0],v[1][1],v[2][0],v[2][1]});
+            }
+            std::sort(result.begin(),result.end());return result;
+    }
+    // Joint union may reorder vertices/triangles without changing aperture.
+    static bool same_cut_aperture(const CutRecord& a,const CutRecord& b,std::size_t j){
+        if(std::abs(a.areas[j]-b.areas[j])>1e-8)return false;
+        const auto x=cut_triangles(a.faces[j]),y=cut_triangles(b.faces[j]);
+        if(x.size()!=y.size())return false;
+        for(std::size_t k=0;k<x.size();++k)for(std::size_t v=0;v<6;++v)
+            if(std::abs(x[k][v]-y[k][v])>1e-8)return false;
+        return true;
+    }
     static bool same_cut_geometry(const CutRecord& a,const CutRecord& b,std::size_t j){
         if(std::abs(a.areas[j]-b.areas[j])>1e-8||a.faces[j].size()!=b.faces[j].size())return false;
         for(std::size_t i=0;i<a.faces[j].size();++i)if(i%7!=6&&std::abs(a.faces[j][i]-b.faces[j][i])>1e-8)return false;
@@ -1369,22 +1392,8 @@ private:
         std::set<std::size_t> slots,cuts;
         std::vector<double> heads;
         std::int64_t total=0;
-        using Triangle=std::array<double,6>;
-        const auto triangles=[](const std::vector<double>& packed){
-            std::vector<Triangle> result;
-            for(std::size_t j=0;j<packed.size();j+=7){
-                std::array<std::array<double,2>,3> v{{{packed[j],packed[j+1]},{packed[j+2],packed[j+3]},{packed[j+4],packed[j+5]}}};
-                std::sort(v.begin(),v.end());
-                result.push_back({v[0][0],v[0][1],v[1][0],v[1][1],v[2][0],v[2][1]});
-            }
-            std::sort(result.begin(),result.end());return result;
-        };
         std::vector<double> cut_areas(retained_cuts_.size(),0.0);
-        std::vector<std::vector<Triangle>> cut_geometry(retained_cuts_.size());
-        auto same_cut=[](const B::SectionCut& a,const B::SectionCut& b){
-            return std::tie(a.x,a.z,a.nx,a.nz,a.left,a.right,a.bottom,a.local_face,a.joined_face)==
-                   std::tie(b.x,b.z,b.nx,b.nz,b.left,b.right,b.bottom,b.local_face,b.joined_face);
-        };
+        std::vector<std::vector<CutTriangle>> cut_geometry(retained_cuts_.size());
         for(std::size_t i=0;i<children.size();++i){
             const auto* c=children[i];
             if(!c||c->split_family_!=split_family_||!slots.insert(c->split_slot_).second||
@@ -1392,19 +1401,19 @@ private:
                c->ceiling_!=ceiling_||c->cap()!=cap()||c->bytes_!=bytes_||c->partition_||!c->network_children_.empty()||
                c->retained_cuts_.size()!=retained_cuts_.size()||stocks[i]<0||stocks[i]>c->profile_.ml.back()||
                total>std::numeric_limits<std::int64_t>::max()-stocks[i])return {};
-            for(std::size_t j=0;j<retained_cuts_.size();++j)if(!same_cut(c->retained_cuts_[j],retained_cuts_[j]))return {};
+            for(std::size_t j=0;j<retained_cuts_.size();++j)if(!same_cut_definition(c->retained_cuts_[j],retained_cuts_[j]))return {};
             total+=stocks[i];r.old_ml+=c->profile_.ml.back();heads.push_back(level_for(c->profile_,stocks[i]));
             const auto faces=c->cut_receipts();
             for(const auto j:c->owned_cuts_){
                 if(j>=retained_cuts_.size()||!cuts.insert(j).second||faces.areas[j]<=implicit_geometry::epsilon)return {};
-                cut_areas[j]=faces.areas[j];cut_geometry[j]=triangles(faces.faces[j]);
+                cut_areas[j]=faces.areas[j];cut_geometry[j]=cut_triangles(faces.faces[j]);
             }
             for(const auto& [root,parts]:c->pieces_)for(const auto& p:parts){
                 if(!owners.emplace(Id{root,p.part},i).second||++out->parts_>max_exterior_parts){r.reason="REJOIN_DUPLICATE_OR_BUDGET";return {};}
                 out->pieces_[root].push_back(p);
             }
         }
-        if(cuts.size()!=retained_cuts_.size())return {};
+        if(!subset&&cuts.size()!=retained_cuts_.size())return {};
         out->owned_cuts_.assign(cuts.begin(),cuts.end());
         // No envelope growth, new cut, changed halo, or deposition in
         // this transaction. Ordinary child patches remain a fallback.
@@ -1561,7 +1570,7 @@ private:
         if(worker){
             const auto actual=out->cut_receipts();
             for(std::size_t j=0;j<retained_cuts_.size();++j){
-                const auto faces=triangles(actual.faces[j]);
+                const auto faces=cut_triangles(actual.faces[j]);
                 if(std::abs(actual.areas[j]-cut_areas[j])>1e-8||faces.size()!=cut_geometry[j].size()){r.reason="REJOIN_CUT_CHANGED";return {};}
                 for(std::size_t k=0;k<faces.size();++k)for(std::size_t a=0;a<6;++a)
                     if(std::abs(faces[k][a]-cut_geometry[j][k][a])>1e-8){r.reason="REJOIN_CUT_CHANGED";return {};}
@@ -1581,7 +1590,7 @@ private:
         return out;
     }
 public:
-    // Atomically reconcile all live members of an uncut CAP family.
+    // Atomically reconcile all live members of a CAP family, including unchanged inherited external cuts.
     // A subset candidate is never exposed alone: every other physical owner
     // must independently reconcile the same edit, then exact piece ownership
     // and all current integer stocks are checked before issuing new lineage.
@@ -1598,21 +1607,45 @@ public:
         const auto n=siblings.size();
         if(!split_family_||split_slot_!=0||n<2||n>8||n!=split_family_->count||n!=stocks.size()||
            siblings.front()!=this||gen!=generation_||f.revision!=revision_+1||!f.available||
-           !retained_cuts_.empty()||(f.origin==origin_&&f.size==size_))return {};
+           (f.origin==origin_&&f.size==size_))return {};
         using Id=std::pair<Root,int>;
         std::set<Id> old_owned;
         std::set<std::size_t> original_slots;
+        // Every original plane is retained by every child; every actual
+        // aperture is owned by exactly one current child. Unowned planes
+        // are metadata only and must have no positive geometry.
+        const auto cut_count=retained_cuts_.size();
+        std::vector<std::size_t> prior_cut_owner(cut_count,n);
+        std::vector<CutRecord> prior_cut_receipts;
+        if(cut_count!=0){
+            if(slab||f.origin[1]<origin_[1]){r.reason="CAP_FAMILY_CUT_EXTENSION_UNPROVEN";return {};}
+            for(const auto& cut:retained_cuts_)if(plane_hits(cut,{f.origin[0]-1,f.origin[1],f.origin[2]-1},{f.size[0]+2,f.size[1],f.size[2]+2})){
+                r.reason="CAP_FAMILY_CUT_TOUCHED";return {};
+            }
+        }
         std::int64_t total=0;
         for(std::size_t i=0;i<n;++i){
             const auto* c=siblings[i];
             if(!c||c->split_family_!=split_family_||c->split_slot_>=n||!original_slots.insert(c->split_slot_).second||c->partition_||c->wet_saddle_child_||
-               !c->network_children_.empty()||!c->retained_cuts_.empty()||c->origin_!=origin_||c->size_!=size_||
+               !c->network_children_.empty()||c->retained_cuts_.size()!=cut_count||c->cap()!=cap()||c->origin_!=origin_||c->size_!=size_||
                c->bytes_!=bytes_||c->revision_!=revision_||c->generation_!=gen||c->ceiling_!=ceiling_||
                stocks[i]<0||stocks[i]>c->profile_.ml.back()||total>std::numeric_limits<std::int64_t>::max()-stocks[i])return {};
             total+=stocks[i];
+            for(std::size_t j=0;j<cut_count;++j)if(!same_cut_definition(c->retained_cuts_[j],retained_cuts_[j]))return {};
+            if(cut_count){
+                const auto faces=c->cut_receipts();
+                std::set<std::size_t> local;
+                for(const auto j:c->owned_cuts_){
+                    if(j>=cut_count||prior_cut_owner[j]!=n||!local.insert(j).second||faces.areas[j]<=implicit_geometry::epsilon)return {};
+                    prior_cut_owner[j]=i;
+                }
+                for(std::size_t j=0;j<cut_count;++j)if(!local.contains(j)&&(faces.areas[j]>implicit_geometry::epsilon||!faces.faces[j].empty()))return {};
+                prior_cut_receipts.push_back(faces);
+            }
             for(const auto& [root,parts]:c->pieces_)for(const auto& p:parts)
                 if(!old_owned.emplace(root,p.part).second)return {};
         }
+        if(std::find(prior_cut_owner.begin(),prior_cut_owner.end(),n)!=prior_cut_owner.end())return {};
         // Each option has exact current parents and all of their resulting
         // children. Singletons may stay independent or split again.
         struct Option { unsigned mask=0; CapFamilyResult value; Receipt proof; };
@@ -1631,10 +1664,20 @@ public:
         };
         for(std::size_t i=0;i<n;++i){
             auto child=*siblings[i];
-            auto q=child.patch(f,gen,lo,hi,slab,stocks[i],true,true,false,false,true);
+            auto q=child.patch_impl(f,gen,lo,hi,slab,stocks[i],true,true,false,false,true,false,true);
             Option opt;opt.mask=1u<<i;opt.proof=q;
             if(std::string_view(q.status)=="PATCHED"&&!child.partition_){
                 if(stocks[i]>child.profile_.ml.back())continue;
+                // A cut-preserving rooted patch may relabel retained exterior
+                // activations. Refresh only native cut receipts from owned
+                // pieces, as in the existing wet-family transaction.
+                if(cut_count){
+                    B worker(child.retained_cuts_,child.ceiling_,child.terminal_m_);
+                    CutRecords records;bool valid=true;
+                    for(const auto& [root,parts]:child.pieces_)if(!record_root(worker,root,parts,records)){valid=false;break;}
+                    if(!valid)continue;
+                    child.cut_records_=std::move(records);
+                }
                 opt.value.models.push_back(std::move(child));opt.value.stocks.push_back(stocks[i]);opt.value.parents.push_back({i});
             }else if(std::string_view(q.status)=="PARTITIONED"&&std::string_view(q.reason)=="CAP_DISCONNECTED_CHILDREN"){
                 opt.value.models=std::move(child.network_children_);
@@ -1672,6 +1715,7 @@ public:
             };
             if(!walk(walk,0))return {};
             CapFamilyResult result;Receipt proof;std::int64_t assigned=0;
+            std::set<std::size_t> current_cuts;
             for(const auto* opt:chosen){
                 proof.roots+=opt->proof.roots;proof.reused+=opt->proof.reused;proof.inserted+=opt->proof.inserted;
                 proof.removed+=opt->proof.removed;proof.changed_samples=std::max(proof.changed_samples,opt->proof.changed_samples);
@@ -1682,10 +1726,22 @@ public:
                     if(c.revision_!=f.revision||c.generation_!=gen||c.partition_||c.wet_saddle_child_||
                        v<0||v>c.profile_.ml.back()||assigned>total-v)return {};
                     if(!result.models.empty()&&(c.origin_!=result.models.front().origin_||c.size_!=result.models.front().size_||c.bytes_!=result.models.front().bytes_))return {};
+                    if(c.retained_cuts_.size()!=cut_count)return {};
+                    for(std::size_t j=0;j<cut_count;++j)if(!same_cut_definition(c.retained_cuts_[j],retained_cuts_[j]))return {};
+                    if(cut_count){
+                        const auto faces=c.cut_receipts();
+                        std::set<std::size_t> local;
+                        for(const auto j:c.owned_cuts_){
+                            if(j>=cut_count||!local.insert(j).second||!current_cuts.insert(j).second||
+                               !(opt->mask&(1u<<prior_cut_owner[j]))||faces.areas[j]<=implicit_geometry::epsilon||
+                               !same_cut_aperture(prior_cut_receipts[prior_cut_owner[j]],faces,j))return {};
+                        }
+                        for(std::size_t j=0;j<cut_count;++j)if(!local.contains(j)&&(faces.areas[j]>implicit_geometry::epsilon||!faces.faces[j].empty()))return {};
+                    }
                     assigned+=v;result.models.push_back(c);result.stocks.push_back(v);result.parents.push_back(opt->value.parents[k]);
                 }
             }
-            if(assigned!=total||result.models.empty()||result.models.size()>8)return {};
+            if(assigned!=total||current_cuts.size()!=cut_count||result.models.empty()||result.models.size()>8)return {};
             const auto family=result.models.size()>1?std::make_shared<const SplitFamily>(SplitFamily{result.models.size()}):nullptr;
             for(std::size_t i=0;i<result.models.size();++i){
                 auto& c=result.models[i];c.split_family_=family;c.split_slot_=i;proof.new_ml+=c.profile_.ml.back();
@@ -1740,7 +1796,7 @@ public:
         return patch_impl(f,gen,dirty_lo,dirty_hi,slab,stock_ml,resolve_partition,reconcile_cuts,reconcile_banks,reconcile_outlets,network_partition,false);
     }
 private:
-    Receipt patch_impl(const Sdf16Capture& f,std::uint64_t gen,const Root& dirty_lo,const Root& dirty_hi,const Sdf16Capture* slab,std::int64_t stock_ml,bool resolve_partition,bool reconcile_cuts,bool reconcile_banks,bool reconcile_outlets,bool network_partition,bool joint_wet){
+    Receipt patch_impl(const Sdf16Capture& f,std::uint64_t gen,const Root& dirty_lo,const Root& dirty_hi,const Sdf16Capture* slab,std::int64_t stock_ml,bool resolve_partition,bool reconcile_cuts,bool reconcile_banks,bool reconcile_outlets,bool network_partition,bool joint_wet,bool joint_cap=false){
         Receipt r;r.old_ml=r.new_ml=profile_.ml.back();
         r.old_floor_ticks=r.new_floor_ticks=profile_.floor_ticks;
         r.anchor_before=r.anchor_after=seed_;
@@ -2039,7 +2095,7 @@ private:
             }
             if(split&&network_partition&&!growing&&!same&&!partition_&&(retained_cuts_.empty()||cut_partition))
                 return wet_split(r,after,nd,next_exterior,f,stock_ml);
-            if(cut_partition)return patch(f,gen,dirty_lo,dirty_hi,slab,stock_ml,resolve_partition,reconcile_cuts,reconcile_banks,reconcile_outlets,false);
+            if(cut_partition&&!joint_cap)return patch(f,gen,dirty_lo,dirty_hi,slab,stock_ml,resolve_partition,reconcile_cuts,reconcile_banks,reconcile_outlets,false);
             if(split&&(!resolve_partition||!retained_cuts_.empty())){r.reason="WET_SPLIT_REQUIRES_STOCK_PARTITION";return r;}
             if(split||partition_){
                 namespace W=implicit_wet_partition;

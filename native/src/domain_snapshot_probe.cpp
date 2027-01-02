@@ -396,7 +396,7 @@ Dictionary DomainSnapshotProbe::network_cap_family_patch(const Array& children,c
             auto& child=next.models[k];
             Ref<DomainSnapshotProbe> model;model.instantiate();
             model->water_model_=std::make_unique<sandbox::clean_hydraulics::implicit_view::WaterModel>(child,child.profile(),0);
-            model->implicit_revision_=revision;model->implicit_generation_=generation;model->implicit_partitioned_=false;
+            model->implicit_revision_=revision;model->implicit_generation_=generation;model->implicit_partitioned_=!child.cuts().empty();
             const auto& o=child.origin();const auto& sz=child.size();
             model->water_origin_=Vector3i(o[0],o[1],o[2]);model->water_size_=Vector3i(sz[0],sz[1],sz[2]);
             model->editable_storage_=std::make_unique<R>(std::move(child));models.append(model);

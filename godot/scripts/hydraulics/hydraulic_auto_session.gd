@@ -915,8 +915,11 @@ func _rebind_control(id: int,event: Dictionary) -> bool:
 # transfer only canonical cuts and ordinary forward route dependencies.
 # Provisional/alias/reciprocal/cache ownership remains held.
 func _partition_enabled(id: int,e: Dictionary) -> bool:
+    return e.patches.size()==1 and _partition_inventory_ready(id)
+
+func _partition_inventory_ready(id:int)->bool:
     var n:=nodes[id]
-    if e.patches.size()!=1 or not n.model.has_method("network_partition_models") or not ledger.leaf_partition_allowed(id,true,not n.base):
+    if not n.model.has_method("network_partition_models") or not ledger.leaf_partition_allowed(id,true,not n.base):
         return false
     if n.base:
         if not n.mouths.is_empty() or not n.sections.is_empty() or not n.routes.is_empty():
@@ -1562,21 +1565,24 @@ func _try_cap_rejoin(e:Dictionary)->bool:
     return true
 
 # Joint cap-family transaction, including a nested division or reunion of
-# only a connected subset. Original route-bearing cut families continue
-# to use their existing independently qualified full-rejoin path.
+# only a connected subset, including retained ordinary external cuts.
+# Keep the previously qualified binary full-rejoin path first.
 func _try_cap_family_edit(e:Dictionary)->bool:
     if e.get("cap_family_done",false):
         return false
     var ids:=_rejoin_family_ids(e)
     if ids.is_empty() or not nodes[ids[0]].model.has_method("network_cap_family_patch"):
         return false
+    var cut_family:=false
     for id in ids:
-        var n:=nodes[id]
-        if not n.base or not n.sections.is_empty() or not n.mouths.is_empty() or not n.routes.is_empty() or not ledger.leaf_partition_allowed(id,true,false):
+        if not _partition_inventory_ready(id):
             return false
-        for key:Vector2i in ports:
-            if key.x==id:
-                return false
+        cut_family=cut_family or bool(ledger.profiles[id].get("partitioned_control",false))
+    if cut_family and ids.size()==2 and not e.get("rejoin_attempted",false):
+        e.rejoin_attempted=true
+        if _try_cap_rejoin(e):
+            e.cap_family_done=true
+            return true
     var r:=int(e.revision)
     var p:Dictionary=ledger.profiles[ids[0]]
     var lo:=Vector3i(e.bounds.position.floor())
@@ -1653,6 +1659,98 @@ func _try_cap_family_edit(e:Dictionary)->bool:
     e.rejoin_attempted=true
     return true
 
+# Compose the qualified split and full-rejoin port inventories for every
+# component of the joint cover. All maps are private until the ledger
+# accepts the complete current-stock and transport transaction.
+func _cap_family_outlets(ids:PackedInt32Array,models:Array,profiles:Array[Dictionary],parents:Array,e:Dictionary)->Dictionary:
+    var per_child:Array=[]
+    var mapped:Dictionary={}
+    var done:Dictionary={}
+    var r:=int(e.revision)
+    for k in models.size():
+        per_child.append([])
+    for k in models.size():
+        var group:PackedInt32Array=parents[k]
+        if group.is_empty():
+            return {"ok":false}
+        var group_ids:=PackedInt32Array()
+        for i in group:
+            if i<0 or i>=ids.size() or group_ids.has(ids[i]):
+                return {"ok":false}
+            group_ids.append(ids[i])
+        if group.size()==1:
+            var i:=int(group[0])
+            if done.has(i):
+                continue
+            done[i]=true
+            var slots:=PackedInt32Array()
+            var submodels:Array=[]
+            for j in models.size():
+                if parents[j]==group:
+                    slots.append(j)
+                    submodels.append(models[j])
+            var p:=_partition_outlets(ids[i],submodels,e)
+            if not p.ok:
+                return {"ok":false}
+            for j in slots.size():
+                per_child[slots[j]]=p.ports[j]
+            for edge in p.edges:
+                if mapped.has(edge):
+                    return {"ok":false}
+                var proof:Dictionary=p.edges[edge]
+                proof.child=slots[int(proof.child)]
+                mapped[edge]=proof
+        else:
+            var has_outlets:=false
+            for id in group_ids:
+                if done.has(ids.find(id)):
+                    return {"ok":false}
+                done[ids.find(id)]=true
+                has_outlets=has_outlets or not nodes[id].base
+            if not has_outlets:
+                continue
+            var p:=_rejoin_inventory(group_ids,models[k],e)
+            if not p.ok:
+                return {"ok":false}
+            per_child[k]=p.items
+            for edge in p.edges:
+                var m:Dictionary=p.edges[edge]
+                if not group_ids.has(int(m.old_a)):
+                    continue # Incoming is independently mapped over ALL outputs.
+                if mapped.has(edge):
+                    return {"ok":false}
+                mapped[edge]={"child":k,"port":m.port,"old_port":m.old_port,"identity":m.identity,"launch":m.route[0],"section":m.section,"revision":r,"generation":generation,"held":m.held}
+    if done.size()!=ids.size():
+        return {"ok":false}
+    # Even owners with no mouth retain native cut metadata. Check the
+    # exact positive-aperture list against the resulting port inventory.
+    var cut_ids:Dictionary={}
+    var identities:Dictionary={}
+    for k in models.size():
+        if not profiles[k].get("partitioned_control",false):
+            if not per_child[k].is_empty():
+                return {"ok":false}
+            continue
+        if not models[k].has_method("network_cut_receipts"):
+            return {"ok":false}
+        var receipt:Dictionary=models[k].network_cut_receipts(r,generation)
+        if receipt.get("status")!="OBSERVED_NATIVE_CUTS" or receipt.sections.size()!=per_child[k].size():
+            return {"ok":false}
+        for item in per_child[k]:
+            var cut_id:=int(item.section.get("native_cut_id",-1))
+            var identity:Vector2i=item.section.port_identity
+            if cut_id<0 or cut_ids.has(cut_id) or identities.has(identity):
+                return {"ok":false}
+            var count:=0
+            for cut in receipt.sections:
+                if int(cut.get("cut_id",-1))==cut_id and float(cut.area_m2)>0.0:
+                    count+=1
+            if count!=1:
+                return {"ok":false}
+            cut_ids[cut_id]=true
+            identities[identity]=true
+    return {"ok":true,"ports":per_child,"edges":mapped}
+
 func _publish_cap_family(ids:PackedInt32Array,receipt:Dictionary,e:Dictionary)->bool:
     var r:=int(e.revision)
     var models:Array=receipt.get("models",[])
@@ -1667,7 +1765,7 @@ func _publish_cap_family(ids:PackedInt32Array,receipt:Dictionary,e:Dictionary)->
             return false
         var p:Dictionary=model.storage_profile(r,generation)
         var seed:Vector3=p.get("hydraulic_anchor",Vector3.INF)
-        if not STORAGE.valid(p) or p.get("partitioned_water",false) or p.get("partitioned_control",false) or not seed.is_finite() or not model.water_contains(r,generation,seed):
+        if not STORAGE.valid(p) or p.get("partitioned_water",false) or not seed.is_finite() or not model.water_contains(r,generation,seed):
             return false
         for j in k:
             if model.water_overlaps(models[j]):
@@ -1687,7 +1785,10 @@ func _publish_cap_family(ids:PackedInt32Array,receipt:Dictionary,e:Dictionary)->
             if incoming.has(j):
                 return false
             incoming[j]=proof.edges[j]
-    var output:=ledger.reconcile_cap_family(ids,profiles,amounts,parents,incoming,r)
+    var inventory:=_cap_family_outlets(ids,models,profiles,parents,e)
+    if not inventory.ok:
+        return false
+    var output:=ledger.reconcile_cap_family(ids,profiles,amounts,parents,incoming,r,inventory.edges)
     if output.is_empty():
         return false
     # Only now replace display/control ownership. Ledger assigned every
@@ -1696,6 +1797,11 @@ func _publish_cap_family(ids:PackedInt32Array,receipt:Dictionary,e:Dictionary)->
     for id in ids:
         var n:=nodes[id]
         n.erase("partition_family")
+        for j in n.sections.size():
+            var key:=Vector2i(id,j)
+            ports.erase(key)
+            route_repairs.erase(key)
+            edit_index.remove(Vector3i(EDIT_INDEX.MOUTH,id,j))
         if output.has(id):
             continue
         edit_index.remove(Vector3i(EDIT_INDEX.BASIN,id,0))
@@ -1730,9 +1836,11 @@ func _publish_cap_family(ids:PackedInt32Array,receipt:Dictionary,e:Dictionary)->
             n.preview=null
         if output.size()>1:
             nodes[id].partition_family=family
-        _install_partition_ports(id,[],p,model,seed,amounts[k],e)
+        _install_partition_ports(id,inventory.ports[k],p,model,seed,amounts[k],e)
+    _interface_checked.clear()
     receipt.child_ids=output
     receipt.attribution=ledger.history[-1].attribution
+    receipt.outgoing_attribution=ledger.history[-1].outgoing_attribution
     print("HYD_LAB AUTO_CAP_FAMILY_RECONCILE PASS revision=",r," old=",ids," current=",output," parents=",parents," stock_ml=",amounts," conserved=",ledger.conserved())
     return ledger.conserved()
 
